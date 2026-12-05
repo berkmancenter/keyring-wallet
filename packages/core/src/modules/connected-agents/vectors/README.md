@@ -1,7 +1,7 @@
 # Agent connect vectors
 
 Shared by Keyring and the agent-connect plugin, so the sender and the reader cannot drift. Most are written here (by
-`scripts/agent-connect/*.py`); the two below are the plugin's, copied byte for byte.
+`scripts/agent-connect/*.py`); the four below are the plugin's, copied byte for byte.
 
 ## `hcp-binding.json`
 
@@ -30,3 +30,33 @@ vector, must give each case, and each payload Keyring's settings sender writes i
 | **Path**   | `tests/fixtures/agent-connect/settings-memories.json`                          |
 | **Commit** | `7638002cb3b84fc3d1835e2b34e00548c9274333` (the integration tip, #117's merge) |
 | **Copied** | 2026-12-05                                                                     |
+
+## `room-offer-1.2.json`
+
+The listing the plugin keeps of a room offer's `recordMembers` (room offer 1.2): none, valid, empty, unsorted and
+padded, not a list, an entry that is not a string, empty, blank or over 64 bytes, 64 and 65 entries, and an offer from a
+sender that is not the paired Keyring chat. Keyring reads it in `../chat/__tests__/control.test.ts`: the plugin's
+reading, written out from the vector, must give each case, and each offer `buildRoomOffer` builds and sends is read that
+way.
+
+|            |                                                                              |
+| ---------- | ---------------------------------------------------------------------------- |
+| **Source** | https://github.com/albertoleon7794/vta-agent-memory, PR #122                 |
+| **Path**   | `tests/fixtures/agent-connect/room-offer-1.2.json`                           |
+| **Commit** | `57438f74e006015437b2a1bbf0396e5f1b93002c` (the integration tip, after #124) |
+| **Copied** | 2026-12-05                                                                   |
+
+## `hcp-fetch.json`
+
+The one-scan fetch (`hcp/grants/fetch-request` 0.1 and `hcp/grants/issued` 0.1): the code a site shows (type
+`/vti/flow/hcp-fetch/0.1`), the fetch request Keyring would send its VTA as the Management Client (`legA`), and the legs
+the VTA and the site exchange (`legB` to `ack`). Keyring does not send the fetch request yet; it reads the vector in
+`../__tests__/hcpFetchVector.test.ts` for what it does with such a code today (never read as an HCP connect code, refused
+by the link reader), with the sender's cases marked pending.
+
+|            |                                                                              |
+| ---------- | ---------------------------------------------------------------------------- |
+| **Source** | https://github.com/albertoleon7794/vta-agent-memory, PR #124                 |
+| **Path**   | `tests/fixtures/agent-connect/hcp-fetch.json`                                |
+| **Commit** | `57438f74e006015437b2a1bbf0396e5f1b93002c` (the integration tip, after #124) |
+| **Copied** | 2026-12-05                                                                   |

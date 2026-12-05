@@ -1,0 +1,370 @@
+{
+  "_note": "Room offer 1.2 `recordMembers` vector. Written by the vta-agent-memory plugin, which owns it; Keyring copies this file unchanged and holds its own writer to the `expect` of every case (what the plugin takes from an offer is what Keyring should send). Each case applies the offer `base` plus `recordMembers` (omitted when the case has none) as the room offer of `from`, and `expect.recordMembers` is the listing the plugin keeps for the room: null for none (the agent then asks its VTA), a list for a listing. `from` is `owner` (the paired Keyring chat) or `other`.",
+  "chatDid": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+  "otherDid": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBJ1Az8cn4vkQWjvq",
+  "base": {
+    "version": "1.2",
+    "roomId": "did:webvh:QmRoom:rooms.example",
+    "hostDid": "did:webvh:QmHost:community.example",
+    "tier": "open",
+    "handleToMention": "notes-helper-qvi7",
+    "contexts": [
+      "keyring-memory-abcde12345"
+    ],
+    "roomName": "Garden club"
+  },
+  "cases": [
+    {
+      "name": "no listing (offers before 1.2 and offers where the phone could not read the profile)",
+      "from": "owner",
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "a valid listing",
+      "from": "owner",
+      "recordMembers": [
+        "kind",
+        "memberProfile"
+      ],
+      "expect": {
+        "recordMembers": [
+          "kind",
+          "memberProfile"
+        ]
+      }
+    },
+    {
+      "name": "an empty listing is a listing of nothing",
+      "from": "owner",
+      "recordMembers": [],
+      "expect": {
+        "recordMembers": []
+      }
+    },
+    {
+      "name": "unsorted, repeated and padded names are normalised: trimmed, sorted, de-duplicated",
+      "from": "owner",
+      "recordMembers": [
+        "memberProfile",
+        " kind ",
+        "kind"
+      ],
+      "expect": {
+        "recordMembers": [
+          "kind",
+          "memberProfile"
+        ]
+      }
+    },
+    {
+      "name": "not a list",
+      "from": "owner",
+      "recordMembers": "kind",
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "an object is not a list",
+      "from": "owner",
+      "recordMembers": {
+        "kind": true
+      },
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "a non-string entry voids the whole list",
+      "from": "owner",
+      "recordMembers": [
+        "kind",
+        7
+      ],
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "an empty entry voids the whole list",
+      "from": "owner",
+      "recordMembers": [
+        "kind",
+        ""
+      ],
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "a blank entry voids the whole list",
+      "from": "owner",
+      "recordMembers": [
+        "kind",
+        "  "
+      ],
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "an entry of 64 bytes is taken",
+      "from": "owner",
+      "recordMembers": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "expect": {
+        "recordMembers": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    },
+    {
+      "name": "an entry of 65 bytes voids the whole list",
+      "from": "owner",
+      "recordMembers": [
+        "kind",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "a multi-byte entry is measured in bytes (66 bytes in 33 characters)",
+      "from": "owner",
+      "recordMembers": [
+        "ééééééééééééééééééééééééééééééééé"
+      ],
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "64 entries are taken",
+      "from": "owner",
+      "recordMembers": [
+        "m00",
+        "m01",
+        "m02",
+        "m03",
+        "m04",
+        "m05",
+        "m06",
+        "m07",
+        "m08",
+        "m09",
+        "m10",
+        "m11",
+        "m12",
+        "m13",
+        "m14",
+        "m15",
+        "m16",
+        "m17",
+        "m18",
+        "m19",
+        "m20",
+        "m21",
+        "m22",
+        "m23",
+        "m24",
+        "m25",
+        "m26",
+        "m27",
+        "m28",
+        "m29",
+        "m30",
+        "m31",
+        "m32",
+        "m33",
+        "m34",
+        "m35",
+        "m36",
+        "m37",
+        "m38",
+        "m39",
+        "m40",
+        "m41",
+        "m42",
+        "m43",
+        "m44",
+        "m45",
+        "m46",
+        "m47",
+        "m48",
+        "m49",
+        "m50",
+        "m51",
+        "m52",
+        "m53",
+        "m54",
+        "m55",
+        "m56",
+        "m57",
+        "m58",
+        "m59",
+        "m60",
+        "m61",
+        "m62",
+        "m63"
+      ],
+      "expect": {
+        "recordMembers": [
+          "m00",
+          "m01",
+          "m02",
+          "m03",
+          "m04",
+          "m05",
+          "m06",
+          "m07",
+          "m08",
+          "m09",
+          "m10",
+          "m11",
+          "m12",
+          "m13",
+          "m14",
+          "m15",
+          "m16",
+          "m17",
+          "m18",
+          "m19",
+          "m20",
+          "m21",
+          "m22",
+          "m23",
+          "m24",
+          "m25",
+          "m26",
+          "m27",
+          "m28",
+          "m29",
+          "m30",
+          "m31",
+          "m32",
+          "m33",
+          "m34",
+          "m35",
+          "m36",
+          "m37",
+          "m38",
+          "m39",
+          "m40",
+          "m41",
+          "m42",
+          "m43",
+          "m44",
+          "m45",
+          "m46",
+          "m47",
+          "m48",
+          "m49",
+          "m50",
+          "m51",
+          "m52",
+          "m53",
+          "m54",
+          "m55",
+          "m56",
+          "m57",
+          "m58",
+          "m59",
+          "m60",
+          "m61",
+          "m62",
+          "m63"
+        ]
+      }
+    },
+    {
+      "name": "65 entries void the whole list",
+      "from": "owner",
+      "recordMembers": [
+        "m00",
+        "m01",
+        "m02",
+        "m03",
+        "m04",
+        "m05",
+        "m06",
+        "m07",
+        "m08",
+        "m09",
+        "m10",
+        "m11",
+        "m12",
+        "m13",
+        "m14",
+        "m15",
+        "m16",
+        "m17",
+        "m18",
+        "m19",
+        "m20",
+        "m21",
+        "m22",
+        "m23",
+        "m24",
+        "m25",
+        "m26",
+        "m27",
+        "m28",
+        "m29",
+        "m30",
+        "m31",
+        "m32",
+        "m33",
+        "m34",
+        "m35",
+        "m36",
+        "m37",
+        "m38",
+        "m39",
+        "m40",
+        "m41",
+        "m42",
+        "m43",
+        "m44",
+        "m45",
+        "m46",
+        "m47",
+        "m48",
+        "m49",
+        "m50",
+        "m51",
+        "m52",
+        "m53",
+        "m54",
+        "m55",
+        "m56",
+        "m57",
+        "m58",
+        "m59",
+        "m60",
+        "m61",
+        "m62",
+        "m63",
+        "m64"
+      ],
+      "expect": {
+        "recordMembers": null
+      }
+    },
+    {
+      "name": "a listing from a sender that is not the paired Keyring chat is not read",
+      "from": "other",
+      "recordMembers": [
+        "kind",
+        "memberProfile"
+      ],
+      "expect": {
+        "recordMembers": null
+      },
+      "why": "the offer is recorded under its sender and never read; only the current pairing's offers are"
+    }
+  ]
+}
