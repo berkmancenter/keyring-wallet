@@ -84,6 +84,10 @@ class IdentityError extends Error {}
 const fail = (message) => {
   throw new IdentityError(message)
 }
+// A build file no longer looks the way an edit expects. Whoever changed the file sees this (the script's own test
+// reads the real files), so it says what to do about it.
+const SCRIPT = 'scripts/app-identity/apply-app-identity.mjs'
+const shape = (file, message) => fail(`${file}: ${message}. If ${file} changed, change ${SCRIPT} with it.`)
 
 const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 // An Android string resource also needs its quotes escaped.
@@ -95,7 +99,7 @@ const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const replaceOnce = (text, pattern, replacement, file, what) => {
   const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
   const matches = [...text.matchAll(new RegExp(pattern.source, flags))]
-  if (matches.length !== 1) fail(`${file}: expected one ${what}, found ${matches.length}`)
+  if (matches.length !== 1) shape(file, `expected one ${what}, found ${matches.length}`)
   return text.replace(pattern, replacement)
 }
 
@@ -162,7 +166,7 @@ export const planIdentity = ({ root, config, configDir }) => {
     const rel = FILES[name]
     if (writes.has(rel)) return writes.get(rel)
     const full = path.join(root, rel)
-    if (!fs.existsSync(full)) fail(`${rel}: not found in ${root}`)
+    if (!fs.existsSync(full)) shape(rel, `not found in ${root}`)
     return fs.readFileSync(full, 'utf8')
   }
   const edit = (name, change, note) => {
@@ -192,7 +196,7 @@ export const planIdentity = ({ root, config, configDir }) => {
           const id = block.match(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/)?.[1]
           return id !== undefined && !id.includes(TEMPLATE_BUNDLE_ID)
         })
-        if (own.length !== 2) fail(`${file}: expected the app target's two build configurations, found ${own.length}`)
+        if (own.length !== 2) shape(file, `expected the app target's two build configurations, found ${own.length}`)
         let out = text
         for (const block of own) {
           let next = block
@@ -300,7 +304,7 @@ export const planIdentity = ({ root, config, configDir }) => {
   if (ios.appIcon !== undefined) {
     const from = source(ios.appIcon, 'ios.appIcon', 'dir')
     if (!fs.existsSync(path.join(from, 'Contents.json'))) fail(`"ios.appIcon": ${from} has no Contents.json`)
-    if (!fs.existsSync(path.join(root, FILES.appIcon))) fail(`${FILES.appIcon}: not found in ${root}`)
+    if (!fs.existsSync(path.join(root, FILES.appIcon))) shape(FILES.appIcon, `not found in ${root}`)
     replaceDirs.push({ from, to: FILES.appIcon })
     notes.push(`${FILES.appIcon}: replaced with ${walkFiles(from).length} files`)
   }
@@ -311,7 +315,7 @@ export const planIdentity = ({ root, config, configDir }) => {
       'buildGradle',
       (text, file) => {
         const namespaces = [...text.matchAll(/^[ \t]*namespace[ \t]+['"]([^'"]+)['"][ \t]*$/gm)]
-        if (namespaces.length !== 1) fail(`${file}: expected one namespace line, found ${namespaces.length}`)
+        if (namespaces.length !== 1) shape(file, `expected one namespace line, found ${namespaces.length}`)
         const namespace = namespaces[0][1]
         // react-native-config finds BuildConfig by the application id. BuildConfig stays in the namespace, so an
         // application id that differs from it needs this resource, or every Config value reads as empty.

@@ -79,12 +79,24 @@ const treeHash = (root) => {
   return { hash: hash.digest('hex'), count: files.length }
 }
 
-const quiet = { log: () => {}, error: () => {} }
 const capture = () => {
   const lines = []
   return { lines, log: (line) => lines.push(line), error: (line) => lines.push(line) }
 }
 const read = (fx, name) => fs.readFileSync(path.join(fx.root, FILES[name]), 'utf8')
+
+/** Applies `config`, which must work. When it does not, the failure carries what the script said. */
+const apply = (fx, config, extra = []) => {
+  const out = capture()
+  const code = main(['--root', fx.root, '--config', typeof config === 'string' ? config : writeConfig(fx, config), ...extra], {}, out)
+  assert.equal(
+    code,
+    0,
+    `apply-app-identity.mjs could not be applied to this repository's build files:\n${out.lines.join('\n')}\n` +
+      'A build file it edits has changed. Change scripts/app-identity/apply-app-identity.mjs in the same PR.',
+  )
+  return out
+}
 
 test('the fixture holds the real files (a control for every "unchanged" check below)', (t) => {
   const fx = fixture(t)
@@ -106,7 +118,7 @@ test('with no config it changes nothing', (t) => {
 test('an empty config changes nothing', (t) => {
   const fx = fixture(t)
   const before = treeHash(fx.root)
-  assert.equal(main(['--root', fx.root, '--config', writeConfig(fx, {})], {}, quiet), 0)
+  apply(fx, {})
   assert.deepEqual(treeHash(fx.root), before)
 })
 
@@ -114,7 +126,7 @@ test('a full config lands on every file', (t) => {
   const fx = fixture(t)
   const ownTeam = read(fx, 'xcconfig').match(/^DEVELOPMENT_TEAM=(\w+)$/m)[1]
   const pbxBefore = read(fx, 'pbxproj')
-  assert.equal(main(['--root', fx.root, '--config', writeConfig(fx, FULL)], {}, quiet), 0)
+  apply(fx, FULL)
 
   const pbx = read(fx, 'pbxproj')
   assert.equal(pbx.split(`PRODUCT_BUNDLE_IDENTIFIER = ${NEW_ID};`).length - 1, 2)
@@ -158,10 +170,9 @@ test('a full config lands on every file', (t) => {
 test('applying the same config twice gives the same tree', (t) => {
   const fx = fixture(t)
   const config = writeConfig(fx, FULL)
-  assert.equal(main(['--root', fx.root, '--config', config], {}, quiet), 0)
+  apply(fx, config)
   const once = treeHash(fx.root)
-  const out = capture()
-  assert.equal(main(['--root', fx.root, '--config', config], {}, out), 0)
+  apply(fx, config)
   assert.deepEqual(treeHash(fx.root), once)
   assert.equal(read(fx, 'buildGradle').split('"build_config_package", "asml.bkc.harvard.wallet"').length - 1, 2, 'ours once, the push-test one once')
 })
@@ -211,15 +222,14 @@ test('a file this script edits that has changed shape is named, not half-applied
   const before = treeHash(fx.root)
   const out = capture()
   assert.equal(main(['--root', fx.root, '--config', writeConfig(fx, FULL)], {}, out), 1)
-  assert.match(out.lines.join('\n'), /build\.gradle: expected one applicationId line, found 0/)
+  assert.match(out.lines.join('\n'), /build\.gradle: expected one applicationId line, found 0\. If app\/android\/app\/build\.gradle changed, change scripts\/app-identity\/apply-app-identity\.mjs with it\./)
   assert.deepEqual(treeHash(fx.root), before)
 })
 
 test('--dry-run says what would change and writes nothing', (t) => {
   const fx = fixture(t)
   const before = treeHash(fx.root)
-  const out = capture()
-  assert.equal(main(['--root', fx.root, '--config', writeConfig(fx, FULL), '--dry-run'], {}, out), 0)
+  const out = apply(fx, FULL, ['--dry-run'])
   assert.deepEqual(treeHash(fx.root), before)
   assert.ok(out.lines.length >= 10 && out.lines.every((line) => line.startsWith('would change ')), out.lines.join('\n'))
 })
