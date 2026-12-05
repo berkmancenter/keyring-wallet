@@ -92,10 +92,13 @@ export const OtherAgentsRequests: React.FC<{ shape: 'rows' | 'line' }> = ({ shap
     )
   }
 
-  if (!waiting.length) return null
+  // An agent that no longer exists, with nothing waiting, is not listed here: it is left to Agent settings, whose
+  // "Other agents" row unlinks it. One that only could not be reached is still listed, with its Unlink.
+  const rows = waiting.filter((o) => !(o.gone && o.count === 0))
+  if (!rows.length) return null
   return (
     <View style={{ gap: 8 }} testID={testIdWithKey('RequestsOtherAgents')}>
-      {waiting.map((o) => (
+      {rows.map((o) => (
         <View key={o.vtaDid} style={styles.card} testID={testIdWithKey(`RequestsOther_${o.vtaDid}`)}>
           <ThemedText variant="bold">
             {o.gone
@@ -114,7 +117,8 @@ export const OtherAgentsRequests: React.FC<{ shape: 'rows' | 'line' }> = ({ shap
           ) : null}
           {/* An agent that cannot be reached (its address not found at every start: run 1 on 283, M5) can be unlinked
               from here, through Agent settings' own confirmation under "Other agents" (in My VTA, from Requests in the
-              My Agent tab). */}
+              My Agent tab). One found gone, with nothing waiting, is no longer listed on Requests at all: it is left
+              to Agent settings; unreachable ones stay here. */}
           {!o.reachable ? (
             <Button
               title={t('VtaLink.Unlink')}
