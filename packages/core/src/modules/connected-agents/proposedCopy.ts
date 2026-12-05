@@ -38,9 +38,11 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   // Approved by Alberto 12-02 as a stopgap; removed with pairCommand.ts when D63 lands, never quoted in §6.
   PairCommandShareLine: 'stopgap until D63 (Alberto 12-02, after 283.4): the line beside Share for the pairing command',
   PairCommandHowTo: 'stopgap until D63 (Alberto 12-02): opens the getting-started page under the Share line',
-  PairShareStep1: 'stopgap until D63 (12-05): the first of the two steps Share sends, above the pairing command',
+  PairShareStep1: 'stopgap until D63 (12-05): the first of the three steps Share sends, above the pairing command',
   PairShareStep2:
     "stopgap until D63 (12-05): the second step Share sends, above the start command; the folder the plugin was added to Claude Code in, not the plugin's own",
+  PairShareStep3:
+    'stopgap until D63 (12-05): the third step Share sends, above the room-session command; a second terminal, both left running',
   // Run 1 F5 (Alberto, approved 12-01); §6 quotes it in the plan and canvas change that follows.
   ChatWhereItAnswers: 'run 1 F5 (approved 12-01): the way forward under the chat strip, never "not running"',
   AddRoomRefused: 'backlog 3 ruling 2 (step 7.13): the VTA refused the room add; §6 and §3.10 give no words',
