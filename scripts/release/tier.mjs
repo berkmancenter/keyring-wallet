@@ -134,6 +134,11 @@ export const RULES = [
   // consumers are gen-testids.mjs, e2e/ and CI. check-testids.mjs still holds the two copies together, both ways,
   // whatever the tier says.
   ['none', "core's e2e test-id manifest (generated from src; nothing the app ships reads it)", /^packages\/core\/testids\.json$/],
+  // The shared test vectors the plugin and Keyring both test against (connected-agents/vectors/*.json): only tests read
+  // them, from disk, and no source the app ships imports them, so Metro never bundles them. tier.test.mjs fails when
+  // any non-test source imports from that folder (import, export from, require, dynamic import), so this cannot quietly
+  // become false. Only the folder's own .json files: anything else in or beside it is graded as it would be.
+  ['none', 'shared test vectors (connected-agents/vectors/*.json; read only by tests, imported by nothing that ships)', /^packages\/core\/src\/modules\/connected-agents\/vectors\/[^/]+\.json$/],
   // Store: dependencies, policy.
   ['store', 'dependency manifest or patch (needs a native fingerprint check)', /(^|\/)(package\.json|yarn\.lock|Podfile\.lock)$|^\.yarn\/patches\/|^app\/patches\//],
   ['store', 'stored-data migration (policy: never OTA)', (f) => MIGRATION_PATHS.includes(f)],

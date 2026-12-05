@@ -441,3 +441,87 @@ test('the VTI protocol line reads strict whatever the case of its file names', (
   // A module file outside the line stays plain ota.
   assert.equal(verdict([module + 'cardVault.ts'], { added: {} }).tier, 'ota')
 })
+
+// The shared test vectors (connected-agents/vectors/*.json) are none only while nothing that ships imports them.
+const VECTORS_DIR = 'packages/core/src/modules/connected-agents/vectors/';
+// Every way a source can pull a file in: `import … from` and `export … from`, a bare `import '…'`, a dynamic `import(…)`
+// and `require(…)`. The specifier is resolved against the importing file, so `../vectors/x.json` is caught wherever it
+// is written from; a non-relative one is caught by naming the folder.
+const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"`])([^'"`]+)\1/g;
+const isTestPath = (f) => /(^|\/)(__tests__|__mocks__)\/|\.(test|spec)\.[jt]sx?$/.test(f);
+function vectorImports(file, text) {
+  const hits = [];
+  for (const m of text.matchAll(SPECIFIER)) {
+    const spec = m[2];
+    const resolved = spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)) : spec;
+    if (resolved.startsWith(VECTORS_DIR) || spec.includes('connected-agents/vectors/')) hits.push(`${file}: ${spec}`);
+  }
+  return hits;
+}
+/** The non-test sources under packages/<name>/src and app/src at `root`, as git lists them. */
+const shippedSources = (root) =>
+  execFileSync('git', ['-C', root, 'ls-files', '--', 'packages', 'app/src'], { encoding: 'utf8' })
+    .split('\n')
+    .filter((f) => /^(packages\/[^/]+\/src|app\/src)\//.test(f) && /\.(m|c)?[jt]sx?$/.test(f) && !isTestPath(f));
+/** Every one of them that imports from the vectors folder. */
+function vectorImporters(root) {
+  return shippedSources(root).flatMap((f) => vectorImports(f, readFileSync(path.join(root, f), 'utf8')));
+}
+
+test('the shared test vectors are none, and anything else in or beside their folder is not', () => {
+  assert.equal(tierOf(`${VECTORS_DIR}hcp-binding.json`), 'none');
+  assert.equal(tierOf(`${VECTORS_DIR}control-messages.json`, `${VECTORS_DIR}README.md`), 'none');
+  // Controls: a nested file, a script in the folder and a sibling file still ship.
+  assert.equal(tierOf(`${VECTORS_DIR}nested/x.json`), 'ota');
+  assert.equal(tierOf(`${VECTORS_DIR}load.ts`), 'ota');
+  assert.equal(tierOf('packages/core/src/modules/connected-agents/vectors.json'), 'ota');
+  // Beside an app change the change is still ota.
+  assert.equal(tierOf(`${VECTORS_DIR}hcp-binding.json`, 'packages/core/src/screens/PINEnter.tsx'), 'ota');
+});
+
+test('nothing the app ships imports the shared test vectors (what keeps their rule true)', () => {
+  const root = path.resolve(here, '..', '..');
+  // The scan reads the real tree, not an empty list: core's source, beside the vectors, is in it.
+  const scanned = shippedSources(root);
+  assert.ok(scanned.includes('packages/core/src/modules/connected-agents/chat/envelope.ts'), `scanned ${scanned.length} files`);
+  assert.ok(scanned.length > 500, `scanned ${scanned.length} files`);
+  assert.deepEqual(vectorImporters(root), []);
+});
+
+test('control: the vectors guard catches every import form, and not a comment or another folder', () => {
+  const from = 'packages/core/src/modules/connected-agents/chat/envelope.ts';
+  for (const line of [
+    "import vectors from '../vectors/hcp-binding.json'",
+    "export { default } from '../vectors/hcp-binding.json'",
+    "import '../vectors/hcp-binding.json'",
+    "const v = require('../vectors/hcp-binding.json')",
+    'const v = await import(`../vectors/hcp-binding.json`)',
+    "import v from '@bifold/core/src/modules/connected-agents/vectors/hcp-binding.json'",
+  ]) assert.equal(vectorImports(from, line).length, 1, line);
+  for (const line of [
+    "// the vector is `vectors/hcp-binding.json` (PR #98)",
+    "import x from '../myvectors/a.json'",
+    "import x from './vectors/a.json'", // chat/vectors/, another folder
+  ]) assert.equal(vectorImports(from, line).length, 0, line);
+  // Planted in a real tree: a shipped source that imports a vector is found; the same import in a test is not.
+  const root = mkdtempSync(path.join(tmpdir(), 'tier-vectors-'));
+  try {
+    const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8' });
+    git('init', '-q');
+    const write = (f, text) => {
+      mkdirSync(path.join(root, path.dirname(f)), { recursive: true });
+      writeFileSync(path.join(root, f), text);
+    };
+    write(`${VECTORS_DIR}hcp-binding.json`, '{}');
+    write('packages/core/src/modules/connected-agents/chat/__tests__/hcpBinding.test.ts', "import v from '../../vectors/hcp-binding.json'\n");
+    write('packages/core/src/modules/connected-agents/chat/hcpBinding.ts', 'export const x = 1\n');
+    git('add', '.');
+    assert.deepEqual(vectorImporters(root), [], 'a test may read a vector');
+    write('packages/core/src/modules/connected-agents/chat/hcpBinding.ts', "import v from '../vectors/hcp-binding.json'\n");
+    assert.deepEqual(vectorImporters(root), [
+      'packages/core/src/modules/connected-agents/chat/hcpBinding.ts: ../vectors/hcp-binding.json',
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
