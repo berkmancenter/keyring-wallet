@@ -13,7 +13,14 @@ import { testIdWithKey } from '../../../utils/testable'
 import en from '../../../localization/en/en.json'
 import { vtaAgent, type VtaAgentState } from '../../trust-tasks/module/vtaAgent'
 import PairCommandRow from '../components/PairCommandRow'
-import { GETTING_STARTED_URL, pairCommand, pairShareText, START_COMMAND, usePairCommand } from '../pairCommand'
+import {
+  GETTING_STARTED_URL,
+  pairCommand,
+  pairShareText,
+  ROOM_SESSION_COMMAND,
+  START_COMMAND,
+  usePairCommand,
+} from '../pairCommand'
 import ConnectAgentForm, { ConnectGuard } from '../screens/ConnectAgentForm'
 import ConnectScanView from '../screens/ConnectScanView'
 
@@ -30,6 +37,9 @@ const SHARED = [
   '',
   'ConnectedAgents.PairShareStep2',
   'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory',
+  '',
+  'ConnectedAgents.PairShareStep3',
+  'vta-agent-memory room-session',
 ].join('\n')
 
 afterEach(() => jest.restoreAllMocks())
@@ -62,8 +72,8 @@ describe('pairCommand', () => {
   })
 })
 
-describe('pairShareText: two numbered steps', () => {
-  it('in English, word for word: pair, then start the agent in the folder the plugin was added to', async () => {
+describe('pairShareText: three numbered steps', () => {
+  it('in English, word for word: pair, start the agent in the folder the plugin was added to, then the room session', async () => {
     const t = i18n.createInstance()
     await t.init({ lng: 'en', resources: { en: { translation: en } } })
     expect(pairShareText(COMMAND, t.t.bind(t))).toBe(
@@ -73,6 +83,9 @@ describe('pairShareText: two numbered steps', () => {
         '',
         "2. When that finishes, start your agent in the folder where you added the plugin to Claude Code (not the plugin's own folder), then say hi:",
         'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory',
+        '',
+        '3. For rooms, start this in a second terminal and leave both running:',
+        'vta-agent-memory room-session',
       ].join('\n')
     )
   })
@@ -81,8 +94,10 @@ describe('pairShareText: two numbered steps', () => {
     const lines = pairShareText(COMMAND, ((key: string) => key) as never).split('\n')
     expect(lines.filter((l) => l === COMMAND)).toHaveLength(1)
     expect(lines.filter((l) => l === START_COMMAND)).toHaveLength(1)
-    // Pair comes first: the agent reads the pairing when it starts.
+    expect(lines.filter((l) => l === ROOM_SESSION_COMMAND)).toHaveLength(1)
+    // Pair comes first: the agent reads the pairing when it starts. The room session comes last, beside the started agent.
     expect(lines.indexOf(COMMAND)).toBeLessThan(lines.indexOf(START_COMMAND))
+    expect(lines.indexOf(START_COMMAND)).toBeLessThan(lines.indexOf(ROOM_SESSION_COMMAND))
   })
 
   it("starts the agent with the plugin's own command at v0.8.4-fork.12 (its README; the getting-started page step 4)", () => {
@@ -91,13 +106,18 @@ describe('pairShareText: two numbered steps', () => {
       'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory'
     )
   })
+
+  it("starts the room session with the plugin's own command at v0.8.4-fork.12 (its README; the getting-started page step 6)", () => {
+    // Pinned here, as START_COMMAND is: the page's step 6 gives the same line, beside the session from step 4.
+    expect(ROOM_SESSION_COMMAND).toBe('vta-agent-memory room-session')
+  })
 })
 
 describe('PairCommandRow', () => {
   /** Every text on screen, joined: the command, or any DID in it, must not be among them. */
   const drawn = (tree: ReturnType<typeof show>) => JSON.stringify(tree.toJSON())
 
-  it('shows one line and Share, and Share hands the two steps to the share sheet; no command is drawn', () => {
+  it('shows one line and Share, and Share hands the three steps to the share sheet; no command is drawn', () => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction })
     const tree = show(<PairCommandRow command={COMMAND} />)
     expect(tree.getByText('ConnectedAgents.PairCommandShareLine')).toBeTruthy()

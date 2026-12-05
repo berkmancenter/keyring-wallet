@@ -45,13 +45,29 @@ export function pairCommand(vtaDid: string | undefined, granterDid: string | und
 export const START_COMMAND = 'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory'
 
 /**
- * What Share sends: two numbered steps, pair and then start the agent, each command alone on its own line so that
- * copying the line copies only the command. The step lines are in the phone's language; the commands never are.
+ * The room-only session that answers the owner's mentions in rooms, started in a second terminal beside the session
+ * from {@link START_COMMAND}, with both left running: the room session holds no VTA connection and only queues its
+ * replies, and the first session, which holds the one connection, reads the rooms and sends them. As the plugin's
+ * README gives it (v0.8.4-fork.12, `room-session`); the getting-started page's step 6 shows the same line.
+ */
+export const ROOM_SESSION_COMMAND = 'vta-agent-memory room-session'
+
+/**
+ * What Share sends: three numbered steps, pair, start the agent, then the room session, each command alone on its own
+ * line so that copying the line copies only the command. The step lines are in the phone's language; the commands never
+ * are.
  */
 export function pairShareText(command: string, t: TFunction): string {
-  return [t('ConnectedAgents.PairShareStep1'), command, '', t('ConnectedAgents.PairShareStep2'), START_COMMAND].join(
-    '\n'
-  )
+  return [
+    t('ConnectedAgents.PairShareStep1'),
+    command,
+    '',
+    t('ConnectedAgents.PairShareStep2'),
+    START_COMMAND,
+    '',
+    t('ConnectedAgents.PairShareStep3'),
+    ROOM_SESSION_COMMAND,
+  ].join('\n')
 }
 
 const linkedVta = () => {

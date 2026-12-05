@@ -2,8 +2,9 @@
  * One row on the connect form and on the scan view's paste step: the terminal icon, "Send the pairing command to your
  * computer and run it. It shows a code to scan.", and Share; under it, "How to set it up", which opens the
  * getting-started page. Share opens the phone's own share sheet (React Native's `Share`, so Copy, AirDrop or Android's
- * targets) with two numbered steps as its text (`pairShareText`): the filled-in pairing command, then the command that
- * starts the agent in the folder where the plugin was added; neither command is drawn on the screen. Without a command (not
+ * targets) with three numbered steps as its text (`pairShareText`): the filled-in pairing command, the command that
+ * starts the agent in the folder where the plugin was added, and the room session for rooms; no command is drawn on the
+ * screen. Without a command (not
  * linked, or a value that is not shell-safe, `pairCommand.ts`) the row has no Share, and the link stands. A stopgap
  * until D63: TODO(D63): remove with `pairCommand.ts`.
  *
