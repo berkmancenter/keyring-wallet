@@ -518,7 +518,10 @@ describe('ConnectedAgents words', () => {
       'screens/agents/YourProfileScreen.tsx -> hcp/screens/useHcpCopy',
       'screens/agents/YourProfileScreen.tsx -> hcp/status',
       'screens/agents/YourProfileScreen.tsx -> hcp/types',
+      // Your profile's note deletes (12-05): the logic and hook, and the question asked first.
+      'screens/agents/YourProfileScreen.tsx -> profileNoteDelete',
       'screens/agents/YourProfileScreen.tsx -> revoke',
+      'screens/agents/YourProfileScreen.tsx -> screens/ProfileNoteDeleteSheet',
       'screens/agents/YourProfileScreen.tsx -> screens/YourProfileView',
       // 283.9 (eb): a room's persona held by another VTA, named as the picker names one.
       'screens/agents/actingAsOtherVta.ts -> personaNames',

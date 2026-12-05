@@ -127,6 +127,17 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   ProfileWhoReads: 'Your profile (12-05): the heading over the readers (apps, schools, an AI agent reading by HCP)',
   ProfileNoReaders: 'Your profile (12-05): the readers were read and there is none',
   ProfileLoadFailed: 'Your profile (12-05): the readers could not be read, or not within their wait; with TryAgain',
+  // Your profile (12-05, the lead): deleting the notes on it (a soft delete, by withdraw). ProfileNoteDelete and
+  // ProfileNoteDeleteConfirm ("Delete") are not listed: §6 already quotes "Delete", so they are settled words.
+  ProfileNoteDeleteTitle: 'Your profile (12-05): the confirm before one note is deleted',
+  ProfileNoteDeleteBody: 'Your profile (12-05): what deleting one note changes for the readers the person approved',
+  ProfileNoteDeleteFailed: 'Your profile (12-05): under a note whose delete failed; the note stays listed',
+  ProfileDeleteAll: 'Your profile (12-05): the link under the notes, only while at least one is listed',
+  ProfileDeleteAllTitle_one: 'Your profile (12-05): the confirm before every listed note is deleted, with one listed',
+  ProfileDeleteAllTitle_other: 'Your profile (12-05): as above, with more than one listed',
+  ProfileDeleteAllBody: 'Your profile (12-05): what deleting every note changes for the readers the person approved',
+  ProfileDeleteAllConfirm: "Your profile (12-05): the confirm's button for deleting every listed note",
+  ProfileDeleteAllPartly: 'Your profile (12-05): after a Delete all that left some, with Try again for only those',
   ReaderUntil: "Your profile (12-05): a reader's temporary access, with its end time",
   ReaderKept: 'Your profile (12-05): a reader kept connected, with no end time',
   ReaderEnded: 'Your profile (12-05): a revoked or expired reader, with Remove',
