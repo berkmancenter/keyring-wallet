@@ -3055,7 +3055,8 @@ export class VtaAgentController {
       try {
         await client.connect()
       } catch (error) {
-        if (connectFailureRevokes(error)) throw this.refused(error)
+        // Worded as this agent's refusal, and kept to it: the current link is another agent's.
+        if (connectFailureRevokes(error)) throw this.refused(error, vtaDid)
         throw new DeviceActionRefused('unreachable', error instanceof Error ? error.message : String(error))
       }
       return await use(client)
@@ -3671,12 +3672,17 @@ export class VtaAgentController {
     if (answer?.ok !== true) throw new OwnerNotConfirmed(answer?.reason ?? 'failed')
   }
 
-  /** An owner act's failure, worded; an agent that no longer knows this phone also moves the link. */
-  private refused(error: unknown): DeviceActionRefused {
+  /**
+   * An owner act's failure, worded; an agent that no longer knows this phone also moves the link, when it is the
+   * linked agent. `from` is the agent whose session refused: a refusal from any other agent leaves the link as it is.
+   * Without `from`, the refusal came from the link's own session.
+   */
+  private refused(error: unknown, from?: string): DeviceActionRefused {
     const refusal = deviceRefusalOf(error)
+    const link = this.state.link
     // Only a working link is ended: while a phone is being linked its key is not on the ACL yet, and a refusal then is
     // the link's own business (not yet granted), never a removal.
-    if (refusal.reason === 'accessRevoked' && this.state.link.kind === 'linked') {
+    if (refusal.reason === 'accessRevoked' && link.kind === 'linked' && (from === undefined || from === link.vtaDid)) {
       this.dispatch({ type: 'accessRevoked', reason: refusal.detail ?? refusal.message })
     }
     return refusal
