@@ -2314,6 +2314,7 @@
     "RoomFeatureCard_": ["src/modules/rooms/components/RoomFeatureCard.tsx"],
     "RoomFileChip_": ["src/modules/rooms/components/RoomFileChip.tsx"],
     "RoomFileRow_": ["src/modules/rooms/components/RoomListRows.tsx"],
+    "RoomMemberViewCard_": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomMember_": ["src/modules/rooms/components/RoomMembersTab.tsx"],
     "RoomName_": ["src/modules/rooms/components/RoomRow.tsx"],
     "RoomNoteRow_": ["src/modules/rooms/components/RoomListRows.tsx"],

@@ -404,26 +404,38 @@ const RoomScreen: React.FC = () => {
   const petnames = usePetnames(communityDid)
   // The names other authors wrote on their own directory cards, where they show them to members.
   const directory = useDirectoryService()
-  const authors = useMemo(
-    () => (feed.posts ?? []).flatMap((p) => (!p.mine && p.author ? [p.author.did] : [])),
-    [feed.posts]
-  )
-  const directoryNames = useDirectoryNames(directory, communityDid, authors)
-  // The people "@" offers (283.14): the room's other authors this phone has a name for, the member's own name for them
-  // first, else the one on their directory card. Agents are not people here (they are offered by handle), and an author
-  // known only as "Member …xxxx" is left out: that is not a name anyone would write. Plain text when picked.
-  const mentionPeople = useMemo(() => {
-    const seen = new Set<string>()
-    const people: { name: string }[] = []
+  // The room's other writers: the posts drawn, then everyone else the room's listing names, such as a member who only
+  // reacted, wrote a note or posted further up. Agents are not people here (they are offered by handle).
+  const { listedAuthors } = feed
+  const writers = useMemo(() => {
+    const agents = new Set<string>()
+    const people: string[] = []
     for (const p of feed.posts ?? []) {
       const did = p.author?.did
-      if (p.mine || p.byAgent || !did || seen.has(did)) continue
-      seen.add(did)
+      if (p.mine || !did) continue
+      if (p.byAgent) agents.add(did)
+      else if (!people.includes(did)) people.push(did)
+    }
+    for (const did of listedAuthors) if (!agents.has(did) && !people.includes(did)) people.push(did)
+    return people.filter((did) => !agents.has(did))
+  }, [feed.posts, listedAuthors])
+  // The posts' authors as before, then only the writers not among them: the list is unchanged where no one else wrote.
+  const authors = useMemo(() => {
+    const drawn = (feed.posts ?? []).flatMap((p) => (!p.mine && p.author ? [p.author.did] : []))
+    return drawn.concat(writers.filter((did) => !drawn.includes(did)))
+  }, [feed.posts, writers])
+  const directoryNames = useDirectoryNames(directory, communityDid, authors)
+  // The people "@" offers (283.14): the room's other writers this phone has a name for, the member's own name for them
+  // first, else the one on their directory card. One known only as "Member …xxxx" is left out: that is not a name
+  // anyone would write. Plain text when picked.
+  const mentionPeople = useMemo(() => {
+    const people: { name: string }[] = []
+    for (const did of writers) {
       const name = petnames.get(did) ?? directoryNames.get(did)
       if (name) people.push({ name })
     }
     return people.length > 0 ? people : undefined
-  }, [feed.posts, petnames, directoryNames])
+  }, [writers, petnames, directoryNames])
   const { reload } = state
   // A room that could not be read is read again while it is in view, at the posts' pace: nothing else reads it (the
   // posts poll waits for the room). useRoom reads it again the moment the agent's session opens; this is the fallback
