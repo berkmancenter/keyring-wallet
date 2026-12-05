@@ -80,6 +80,7 @@ jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({
   useHcpLane: () =>
     mockLane.current ??
     (jest.requireActual('../../../modules/connected-agents/hcp/hcpFlag').isHcpEnabled() ? 'hcp' : 'base'),
+  useHcpPullRecheck: () => () => undefined,
 }))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({

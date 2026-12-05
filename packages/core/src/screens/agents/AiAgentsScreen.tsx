@@ -35,7 +35,7 @@ import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/con
 import { belongsToOtherVta } from '../../modules/connected-agents/revoke'
 import { hcpHandle } from '../../modules/connected-agents/hcp/status'
 import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
-import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
+import { useHcpLane, useHcpPullRecheck } from '../../modules/connected-agents/hcp/useHcpLane'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
@@ -309,6 +309,13 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
   const pullAll = useCallback(async () => {
     await Promise.all([pull(), memoryPull?.().catch(() => undefined)])
   }, [pull, memoryPull])
+  // Without the Memory access side, a pull also asks the VTA again whether it serves it now (after an upgrade). The
+  // spinner does not wait for that answer; the list stays drawn meanwhile.
+  const recheckLane = useHcpPullRecheck()
+  const pullBase = useCallback(async () => {
+    recheckLane()
+    await pull()
+  }, [pull, recheckLane])
   // What each agent is here for, where the list has two kinds.
   const kind = memory
     ? (t(isAgentRoomsEnabled() ? 'ConnectedAgents.RowChatRooms' : 'ConnectedAgents.RowChat') as string)
@@ -329,7 +336,7 @@ const BaseAgentList: React.FC<AiAgentsScreenProps & OneListProps> = ({ navigatio
       read={read}
       failed={failed}
       onTryAgain={tryAgain}
-      onPull={memory ? pullAll : pull}
+      onPull={memory ? pullAll : pull ? pullBase : undefined}
       other={memory}
       actionLines={lines}
       onOpen={(id) => {

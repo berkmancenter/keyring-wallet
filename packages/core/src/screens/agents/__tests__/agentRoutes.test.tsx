@@ -63,10 +63,13 @@ jest.mock('react-native-toast-message', () => ({ __esModule: true, default: { sh
 // The tab's list: by default as the Developer switch drew it (HCP on means a VTA that serves the lane); a test may
 // set the lane itself (hcpServed.test and useHcpLane.test cover the discovery).
 const mockLane: { current?: 'checking' | 'hcp' | 'base' } = {}
+// A pull asks the VTA again whether it serves the lane: useHcpLane.test covers the ask itself.
+const mockPullRecheck = jest.fn()
 jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({
   useHcpLane: () =>
     mockLane.current ??
     (jest.requireActual('../../../modules/connected-agents/hcp/hcpFlag').isHcpEnabled() ? 'hcp' : 'base'),
+  useHcpPullRecheck: () => mockPullRecheck,
 }))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
@@ -1680,6 +1683,30 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
         // One kind, so no row says which it is.
         expect(view.queryByTestId(id('AgentRowKind'))).toBeNull()
+      })
+
+      it('a VTA without the lane: a pull also asks it again whether it serves the lane, once', async () => {
+        setAgentConnectEnabled(true)
+        setHcpEnabled(true)
+        mockLane.current = 'base'
+        mockPullRecheck.mockClear()
+        const held = heldPull()
+        mockHooks.useAgentConnections = jest.fn(() => ({
+          agents: [agentView()],
+          loading: false,
+          read: true,
+          refresh: jest.fn(async () => undefined),
+          pull: held.pull,
+        }))
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        // CONTROL: drawn, and no pull yet: nothing asked.
+        expect(mockPullRecheck).not.toHaveBeenCalled()
+        act(() => pullable(view)[0].props.refreshControl.props.onRefresh())
+        expect(mockPullRecheck).toHaveBeenCalledTimes(1)
+        expect(held.pull).toHaveBeenCalledTimes(1)
+        await act(async () => held.release())
+        await waitFor(() => expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(false))
+        expect(mockPullRecheck).toHaveBeenCalledTimes(1)
       })
 
       it('the answer not in yet: a neutral check, neither list, no list hook', () => {
