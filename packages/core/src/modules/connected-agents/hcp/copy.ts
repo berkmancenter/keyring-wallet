@@ -69,6 +69,7 @@ export type HcpCopyKey =
   | 'ApproveClientName'
   | 'ApproveShowFullId'
   | 'ApproveHideFullId'
+  | 'WaitingTooLong'
 
 /**
  * The keys for a refusal (added after the brief, at review): unlike `RevokeUnreachable` and `MemoryNotSaved`, the
@@ -445,6 +446,14 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: 'Cancelled. Nothing was connected.',
     fr: "Annulé. Rien n'a été connecté.",
     ptBr: 'Cancelado. Nada foi conectado.',
+    source: 'PROPOSED',
+  },
+  // The connect's wait for the agent's request, past its time on screen (`HCP_WAIT_SHOWN_MS`), with "Try again". It
+  // says only what is known: nothing has arrived yet. It is no failure, since the flow keeps waiting.
+  WaitingTooLong: {
+    en: "Keyring hasn't heard from the agent yet. Check that this phone is online, then try again.",
+    fr: "Keyring n'a encore rien reçu de l'agent. Vérifiez que ce téléphone est en ligne, puis réessayez.",
+    ptBr: 'O Keyring ainda não recebeu nada do agente. Verifique se este telefone está online e tente de novo.',
     source: 'PROPOSED',
   },
 }

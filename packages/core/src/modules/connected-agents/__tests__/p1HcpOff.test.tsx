@@ -282,6 +282,8 @@ const HCP_TEST_IDS: string[] = [
   'HcpConnectNameContinue',
   'HcpConnectNameField',
   'HcpConnectWaiting',
+  'HcpConnectWaitLate',
+  'HcpConnectWaitTryAgain',
   'HcpNewMemory',
   'HcpNewMemoryField',
   'HcpNewMemoryOutcome',

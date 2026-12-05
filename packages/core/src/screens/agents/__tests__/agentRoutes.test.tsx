@@ -54,6 +54,8 @@ import { formatAgentTime, retryPendingTitle } from '../AgentDetailsScreen'
 import { hcpAnswersView } from '../../../modules/connected-agents/hcp/answersOn/view'
 import { HCP_DIRECTIVES_SET } from '../../../modules/connected-agents/hcp/answersOn/directive'
 import { HCP_LANE_TASKS } from '../../../modules/connected-agents/hcp/hcpServed'
+import { hcpText } from '../../../modules/connected-agents/hcp/copy'
+import { HCP_WAIT_SHOWN_MS } from '../../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
 import { removalsForTests } from '../../../modules/connected-agents/removals'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
@@ -2058,6 +2060,66 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     it('a cancelled flow goes back to the list', () => {
       const { nav } = named({ state: 'cancelled', message: { key: 'ApproveCancelled' } })
       expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
+    })
+
+    // The scan's wait had no end on the screen: a spinner until the flow's own 5-minute limit. Past HCP_WAIT_SHOWN_MS
+    // it says nothing has arrived yet, with "Try again".
+    describe('the wait for the agent, past its time on screen', () => {
+      beforeEach(() => jest.useFakeTimers())
+      afterEach(() => jest.useRealTimers())
+      const late = (view: ReturnType<typeof connect>) => view.queryByTestId(id('HcpConnectWaitLate'))
+
+      it.each([['idle'], ['waiting']])(
+        'control: %s spins with no line until the limit, then says so with Try again',
+        (state) => {
+          const { view } = named({ state })
+          act(() => jest.advanceTimersByTime(HCP_WAIT_SHOWN_MS - 1))
+          expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
+          expect(late(view)).toBeNull()
+          act(() => jest.advanceTimersByTime(1))
+          expect(view.queryByTestId(id('HcpConnectWaiting'))).toBeNull()
+          expect(view.getByText(hcpText('WaitingTooLong', 'en'))).toBeTruthy()
+          expect(view.getByTestId(id('HcpConnectWaitTryAgain'))).toBeTruthy()
+        }
+      )
+
+      it('waiting: Try again reconnects the VTA now, and spins again for the full limit', () => {
+        const retry = jest.spyOn(vtaAgent, 'tryAgainNow').mockResolvedValue(undefined)
+        try {
+          const { view, flow } = named({ state: 'waiting' })
+          act(() => jest.advanceTimersByTime(HCP_WAIT_SHOWN_MS))
+          expect(retry).not.toHaveBeenCalled()
+          fireEvent.press(view.getByTestId(id('HcpConnectWaitTryAgain')))
+          expect(retry).toHaveBeenCalledTimes(1)
+          // the flow is not started a second time: it is still waiting
+          expect(flow.start).toHaveBeenCalledTimes(1)
+          expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
+          act(() => jest.advanceTimersByTime(HCP_WAIT_SHOWN_MS - 1))
+          expect(late(view)).toBeNull()
+          act(() => jest.advanceTimersByTime(1))
+          expect(late(view)).toBeTruthy()
+        } finally {
+          retry.mockRestore()
+        }
+      })
+
+      it('idle (the start never got to waiting): Try again starts the flow again with the same name and link', () => {
+        const retry = jest.spyOn(vtaAgent, 'tryAgainNow').mockResolvedValue(undefined)
+        try {
+          const { view, flow } = named({ state: 'idle' })
+          expect(flow.start).toHaveBeenCalledTimes(1)
+          act(() => jest.advanceTimersByTime(HCP_WAIT_SHOWN_MS))
+          fireEvent.press(view.getByTestId(id('HcpConnectWaitTryAgain')))
+          expect(flow.start).toHaveBeenCalledTimes(2)
+          expect(flow.start).toHaveBeenLastCalledWith({
+            name: 'Notes helper',
+            link: { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` },
+          })
+          expect(retry).not.toHaveBeenCalled()
+        } finally {
+          retry.mockRestore()
+        }
+      })
     })
   })
 

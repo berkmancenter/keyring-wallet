@@ -991,6 +991,8 @@
     "HcpConnectNameCancel": ["src/screens/agents/HcpConnectScreen.tsx"],
     "HcpConnectNameContinue": ["src/screens/agents/HcpConnectScreen.tsx"],
     "HcpConnectNameField": ["src/screens/agents/HcpConnectScreen.tsx"],
+    "HcpConnectWaitLate": ["src/modules/connected-agents/hcp/screens/HcpConnectFlowView.tsx"],
+    "HcpConnectWaitTryAgain": ["src/modules/connected-agents/hcp/screens/HcpConnectFlowView.tsx"],
     "HcpConnectWaiting": ["src/modules/connected-agents/hcp/screens/HcpConnectFlowView.tsx"],
     "HcpNewMemory": ["src/modules/connected-agents/hcp/screens/HcpNewMemoryView.tsx"],
     "HcpNewMemoryField": ["src/modules/connected-agents/hcp/screens/HcpNewMemoryView.tsx"],
