@@ -8,11 +8,12 @@ import { act, renderHook, waitFor } from '@testing-library/react-native'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { setHcpEnabled } from '../hcpFlag'
 import { HCP_DISCOVERY_TIMEOUT_MS, HCP_LANE_TASKS, resetHcpServedForTests } from '../hcpServed'
-import { useHcpLane } from '../useHcpLane'
+import { useHcpLane, useHcpPullRecheck } from '../useHcpLane'
 
 const mockState = { vta: undefined as string | undefined, linkRestored: true }
 const mockListeners = new Set<() => void>()
 const mockServedTypes = jest.fn()
+const mockServedTypesNow = jest.fn()
 const mockAgent = { current: {} as object | undefined }
 
 jest.mock('../../../trust-tasks/module/vtaAgent', () => ({
@@ -24,6 +25,7 @@ jest.mock('../../../trust-tasks/module/vtaAgent', () => ({
       return () => mockListeners.delete(l)
     },
     servedTypes: (...args: unknown[]) => mockServedTypes(...args),
+    servedTypesNow: (...args: unknown[]) => mockServedTypesNow(...args),
   },
 }))
 jest.mock('../../ConnectedAgentsRoot', () => ({ administeredVtaDid: (s: { vta?: string }) => s.vta }))
@@ -40,6 +42,7 @@ const administer = (vta: string | undefined) =>
 beforeEach(() => {
   resetHcpServedForTests()
   mockServedTypes.mockReset()
+  mockServedTypesNow.mockReset()
   mockState.vta = VTA
   mockState.linkRestored = true
   mockAgent.current = {}
@@ -179,5 +182,72 @@ describe('the AI agents tab follows what the VTA serves', () => {
     const { result } = renderHook(() => useHcpLane())
     expect(result.current).toBe('base')
     expect(mockServedTypes).not.toHaveBeenCalled()
+  })
+})
+
+describe('a pull to refresh asks a VTA kept as "not served" again, live', () => {
+  const WHOAMI = ['https://trusttasks.org/spec/auth/whoami/0.1']
+  /** The tab, shown, and its pull; every lane drawn is recorded. */
+  const tab = async (kept: readonly string[]) => {
+    mockServedTypes.mockResolvedValue(kept)
+    const drawn: string[] = []
+    const hook = renderHook(
+      ({ focused }: { focused: boolean }) => {
+        const lane = useHcpLane(focused)
+        drawn.push(lane)
+        return { lane, pull: useHcpPullRecheck() }
+      },
+      { initialProps: { focused: true } }
+    )
+    await waitFor(() => expect(hook.result.current.lane).not.toBe('checking'))
+    drawn.length = 0
+    return { ...hook, drawn }
+  }
+
+  it('the VTA now serves the lane: the HCP list comes in, and the list shown never goes blank meanwhile', async () => {
+    const { result, drawn } = await tab(WHOAMI)
+    expect(result.current.lane).toBe('base')
+    let answer: (types: readonly string[]) => void = () => undefined
+    mockServedTypesNow.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    await act(async () => result.current.pull())
+    expect(mockServedTypesNow).toHaveBeenCalledTimes(1)
+    expect(mockServedTypesNow).toHaveBeenCalledWith(mockAgent.current)
+    expect(result.current.lane).toBe('base')
+    await act(async () => answer(HCP_LANE_TASKS))
+    expect(result.current.lane).toBe('hcp')
+    expect(drawn).not.toContain('checking')
+    // The kept list was asked only for the first draw.
+    expect(mockServedTypes).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, () => Promise<readonly string[] | undefined>]>([
+    ['still without the lane', async () => WHOAMI],
+    ['cannot be asked', () => Promise.reject(new Error('offline'))],
+    ['gives no list', async () => undefined],
+  ])('the VTA %s: the base list stays, after one live ask', async (_, fresh) => {
+    const { result, drawn } = await tab(WHOAMI)
+    mockServedTypesNow.mockImplementationOnce(fresh)
+    await act(async () => result.current.pull())
+    expect(result.current.lane).toBe('base')
+    expect(drawn).not.toContain('checking')
+    expect(drawn).not.toContain('hcp')
+    expect(mockServedTypesNow).toHaveBeenCalledTimes(1)
+  })
+
+  it('CONTROL: a VTA kept as serving the lane is not asked again on a pull', async () => {
+    const { result } = await tab(HCP_LANE_TASKS)
+    expect(result.current.lane).toBe('hcp')
+    await act(async () => result.current.pull())
+    expect(result.current.lane).toBe('hcp')
+    expect(mockServedTypesNow).not.toHaveBeenCalled()
+  })
+
+  it('CONTROL: shown again, with no pull, asks nothing live', async () => {
+    const { result, rerender } = await tab(WHOAMI)
+    rerender({ focused: false })
+    rerender({ focused: true })
+    await act(async () => undefined)
+    expect(result.current.lane).toBe('base')
+    expect(mockServedTypesNow).not.toHaveBeenCalled()
   })
 })

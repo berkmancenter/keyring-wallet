@@ -3029,7 +3029,7 @@
   },
   "VtaAsk": {
     "ConfirmTitle": "Tell {{site}} which VTA to ask?",
-    "ConfirmBody": "The site will learn your VTA's address. It still can't see anything until you approve it in the next step. Nothing is sent until you tap Yes.",
+    "ConfirmBody": "Keyring sends the site your VTA's address right now, before you approve anything. The site still can't see anything in your VTA until you approve it. If you tap No, the site is only told no.",
     "ThisSite": "this site",
     "Name": "The site's name",
     "NameChecked": "Is this name checked?",
@@ -3047,8 +3047,10 @@
     "Failed": "Your VTA's address could not be sent. Check your connection, then scan the code again.",
     "Done": "Done",
     "WhatIsSent": "What is sent",
-    "OnlyTheAddress": "Your VTA's address only. It is sent from a one-time address, not from any of your identities.",
-    "Used": "You already answered this code. Nothing was sent again."
+    "OnlyTheAddress": "Your VTA's address, now, before you approve anything. Nothing else. It comes from a one-time address, not from any of your identities.",
+    "Used": "You already answered this code. Nothing was sent again.",
+    "Then": "Then",
+    "ThenConnect": "You connect the site's agent: give it a name, type the number the site shows, and approve."
   },
   "SharedConnectInvite": {
     "Button": "Show a code for any wallet app",
@@ -4420,6 +4422,9 @@
     "CodeWaits": "Finish what you have open in AI agents first. This code waits 5 minutes.",
     "CodeNotServed": "This code is for Memory access. Your VTA doesn't offer it yet.",
     "CodeNotChecked": "We couldn't check if your VTA offers Memory access. Scan the code again.",
+    "HcpNotesTitle": "Notes about you",
+    "HcpNotesHelper": "Notes are about you, not for one tool. Any tool you let see your general preferences can read them.",
+    "HcpAddNote": "Add a note",
     "PersonasUnreadTitle": "Couldn't check your community identities",
     "PersonasUnreadBody": "This phone couldn't read its community identities just now, so it can't tell yet whether you have one. Nothing was changed.",
     "CheckAgain": "Check again",

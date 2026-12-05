@@ -23,7 +23,8 @@
  * `Retry-After`: until then a send is answered `paced` without touching the network, never retried at once);
  * `unreachable` (no mediator to send through, the sign-in failed, the agent has no account there yet, the
  * transport failed, or the session stopped before the send settled), with its reason. A refusal is decided on what the error carried, a status or the mediator's
- * code, never on its words ({@link mediatorRefusalOf}); only an error carrying neither is `transport`.
+ * code, never on its words ({@link mediatorRefusalOf}); only an error carrying neither is `transport`. One more,
+ * `keyChanged`, is this phone's own: the stored record says the agent's key changed, so nothing is sent.
  *
  * **Receiving.** {@link AgentChatCarrier.onMessage} delivers what arrives for a `chatDid` on its session. The handlers
  * are awaited before the session acknowledges the message, so a handler that throws leaves it queued at the mediator
@@ -153,6 +154,12 @@ export type CarrierResult =
       retryAfterMs: number
     }
   | { result: 'unreachable'; reason: UnreachableReason; detail?: string; step?: SendStep }
+  /**
+   * Nothing was sent: the stored record says the agent's key changed (`keyChanged`). Read just before the send, so a
+   * change written while the session signed in is seen. Nothing goes to that agent until the owner decides (Revoke, or
+   * connect again). Not offered again.
+   */
+  | { result: 'keyChanged' }
 
 /** Where a send that did not go stopped: finding the mediator, signing in there, the self-grant, or the send itself. */
 export type SendStep = 'mediator' | 'signIn' | 'selfGrant' | 'send'
@@ -195,6 +202,8 @@ export function sendOutcomeName(result: CarrierResult): string {
       return withCode(`closedMediator/${result.refused}`, result.code)
     case 'unreachable':
       return result.step ? `unreachable/${result.reason}@${result.step}` : `unreachable/${result.reason}`
+    case 'keyChanged':
+      return 'keyChanged'
   }
 }
 
@@ -476,6 +485,11 @@ export class AgentChatCarrier {
       if (grant.refused) return { result: 'closedMediator', refused: 'selfGrant', code: grant.code }
       return { result: 'unreachable', reason: 'transport', detail: grant.detail, step: 'selfGrant' }
     }
+
+    // The last moment before anything goes to the agent, and the one place every send passes: the record as it is
+    // stored now (as handed in, if it was removed meanwhile). An agent whose key changed is sent nothing.
+    const atSend = (await this.deps.store.get(record.id)) ?? record
+    if (atSend.keyChanged) return { result: 'keyChanged' }
 
     const id = plaintext.id ?? `urn:uuid:${utils.uuid()}`
     const message: DidCommV2PlaintextMessage = {

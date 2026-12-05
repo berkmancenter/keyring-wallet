@@ -6,7 +6,9 @@
  * - **served:** it lists both of the lane's tasks (`HCP_LANE_TASKS`): the tab draws the HCP list, as it did with the
  *   Developer switch on.
  * - **notServed:** it answered with a list that lacks them: the tab draws the base list and its Connect, exactly as with
- *   HCP off. A definite answer, kept for that VTA.
+ *   HCP off. Kept for that VTA, but not trusted when a Memory access code arrives: the list may be one kept from
+ *   before the VTA was upgraded, so the VTA is asked once more, live, before the person is told it lacks the lane
+ *   (`recheckHcpServed`). A pull to refresh on the tab asks once more too, keeping the list shown meanwhile.
  * - **failed:** no list (nothing listed, cannot be asked, an error, or no answer within `HCP_DISCOVERY_TIMEOUT_MS`): the
  *   tab draws the base list too, so it fails closed and is never stuck. Not kept as an answer: the next ask (the tab
  *   shown again) asks again, up to `HCP_DISCOVERY_MAX_ASKS` asks per VTA per run.
@@ -58,6 +60,39 @@ export const isHcpServedFor = (vtaDid: string | undefined): boolean =>
 export const isHcpServedNow = (): boolean => known.served === 'served'
 
 /**
+ * Ask `listTypes`, and keep the answer: no list counts as `noList`. Shown as "checking" meanwhile, unless `keepShown`:
+ * then the answer kept stays as it is until the new one is in.
+ */
+async function ask(
+  vtaDid: string,
+  listTypes: () => Promise<readonly string[] | undefined>,
+  timeoutMs: number,
+  asks: number,
+  noList: HcpServed,
+  keepShown = false
+): Promise<HcpServed> {
+  const mine = ++asked
+  if (!keepShown) set({ vtaDid, served: 'checking', asks })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<HcpServed>((resolve) => {
+    timer = setTimeout(() => resolve(noList), timeoutMs)
+  })
+  // A list that throws at once, or gives no promise, is no list too: the ask never stays "checking".
+  const listed = Promise.resolve()
+    .then(listTypes)
+    .then(
+      (types): HcpServed =>
+        !types || types.length === 0 ? noList : HCP_LANE_TASKS.every((t) => types.includes(t)) ? 'served' : 'notServed',
+      (): HcpServed => noList
+    )
+  const served = await Promise.race([listed, late])
+  if (timer) clearTimeout(timer)
+  // Only the latest ask, for the VTA still asked about, may set the answer.
+  if (mine === asked && known.vtaDid === vtaDid) set({ vtaDid, served, asks: known.asks })
+  return served
+}
+
+/**
  * Ask whether `vtaDid` serves the lane, through `listTypes` (the agent's task list), unless a definite answer for it is
  * kept, or it has been asked `HCP_DISCOVERY_MAX_ASKS` times with no list. No VTA: not served, nothing asked. No list, an
  * error or a timeout answers "failed".
@@ -78,22 +113,25 @@ export async function checkHcpServed(
   }
   const asks = same ? known.asks : 0
   if (same && known.served === 'failed' && asks >= HCP_DISCOVERY_MAX_ASKS) return 'failed'
-  const mine = ++asked
-  set({ vtaDid, served: 'checking', asks: asks + 1 })
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<HcpServed>((resolve) => {
-    timer = setTimeout(() => resolve('failed'), timeoutMs)
-  })
-  const listed = listTypes().then(
-    (types): HcpServed =>
-      !types || types.length === 0 ? 'failed' : HCP_LANE_TASKS.every((t) => types.includes(t)) ? 'served' : 'notServed',
-    (): HcpServed => 'failed'
-  )
-  const served = await Promise.race([listed, late])
-  if (timer) clearTimeout(timer)
-  // Only the latest ask, for the VTA still asked about, may set the answer.
-  if (mine === asked && known.vtaDid === vtaDid) set({ vtaDid, served, asks: known.asks })
-  return served
+  return ask(vtaDid, listTypes, timeoutMs, asks + 1, 'failed')
+}
+
+/**
+ * Ask once more about a VTA kept as "notServed", because a Memory access code just arrived for it: the kept answer may
+ * come from a list the phone kept from before the VTA was upgraded. Shown as "checking" meanwhile. Only a list with
+ * both of the lane's tasks makes it "served"; no list, an error or a timeout leaves it "notServed", as it was before
+ * this ask. Any other answer kept, or one for another VTA, is left alone and nothing is asked.
+ *
+ * `keepShown` (a pull to refresh): "notServed" stays shown while the VTA is asked, so the tab keeps its list.
+ */
+export async function recheckHcpServed(
+  vtaDid: string,
+  listTypes: () => Promise<readonly string[] | undefined>,
+  timeoutMs: number = HCP_DISCOVERY_TIMEOUT_MS,
+  { keepShown = false }: { keepShown?: boolean } = {}
+): Promise<HcpServed> {
+  if (known.vtaDid !== vtaDid || known.served !== 'notServed') return known.vtaDid === vtaDid ? known.served : 'failed'
+  return ask(vtaDid, listTypes, timeoutMs, known.asks, 'notServed', keepShown)
 }
 
 /** Tests only: forget the answer kept. */

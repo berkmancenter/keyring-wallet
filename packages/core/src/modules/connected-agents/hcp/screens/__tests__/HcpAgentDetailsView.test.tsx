@@ -29,7 +29,13 @@ const formatTime = (iso: string) => `at ${iso.slice(11, 16)}`
 
 const details = (
   connection: HcpConnection,
-  extra: { whatItSaw?: boolean; noNewMemory?: boolean; answers?: 'off' | 'on' | 'offForGood' } = {}
+  extra: {
+    whatItSaw?: boolean
+    noNewMemory?: boolean
+    answers?: 'off' | 'on' | 'offForGood'
+    /** Whether the VTA lists the directive's task; true unless a test says otherwise. */
+    offered?: boolean
+  } = {}
 ) => {
   const onNewMemory = jest.fn()
   const onRevoke = jest.fn()
@@ -51,6 +57,7 @@ const details = (
             ? { view: hcpAnswersView(extra.answers, connection.name), onChange: onAnswersChange }
             : undefined
         }
+        answersOnOffered={extra.offered ?? true}
       />
     </BasicAppContext>
   )
@@ -154,11 +161,38 @@ describe('HcpAgentDetailsView', () => {
     expect(details(HCP_EXPIRED, { answers: 'offForGood' }).tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
   })
 
+  it('"Answers on" is not drawn when the VTA does not list its task; everything else stays', () => {
+    const { tree } = details(HCP_CONNECTED, { answers: 'off', whatItSaw: true, offered: false })
+    expect(tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
+    for (const key of [
+      'HcpAgentDetails',
+      'HcpAgentDetailsStatus',
+      'HcpAgentDetailsMemories',
+      'HcpAgentDetailsNewMemory',
+      'HcpAgentDetailsWhatItSaw',
+      'HcpAgentDetailsRevoke',
+    ])
+      expect(tree.getByTestId(id(key))).toBeTruthy()
+    // control: the same details, with the task listed, draw the row.
+    const shown = details(HCP_CONNECTED, { answers: 'off', whatItSaw: true, offered: true }).tree
+    expect(shown.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+  })
+
   it("a grant approved from Requests says no number was checked and that the name is the agent's own", () => {
     const { tree } = details({ ...HCP_CONNECTED, unchecked: true })
     expect(tree.getByTestId(id('HcpAgentDetailsUnchecked'))).toHaveTextContent(
       en('ConnectionUnchecked', { name: HCP_CONNECTED.name })
     )
+  })
+
+  it("a grant read from the VTA's grant list says it was found there, not the Requests line", () => {
+    const { tree } = details({ ...HCP_CONNECTED, unchecked: true, listed: true })
+    expect(tree.getByTestId(id('HcpAgentDetailsUnchecked'))).toHaveTextContent(
+      en('ConnectionListed', { name: HCP_CONNECTED.name })
+    )
+    // control: the Requests line is not the one drawn.
+    expect(tree.queryByText(en('ConnectionUnchecked', { name: HCP_CONNECTED.name }))).toBeNull()
   })
 
   it('a grant approved by the scan says nothing of the kind', () => {

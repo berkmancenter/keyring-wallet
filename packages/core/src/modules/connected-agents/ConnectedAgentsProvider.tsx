@@ -24,6 +24,7 @@ import { countNotice } from './memories'
 import type { AgentConnectChoice, NumberEntry, PairingLink, PairingState } from './pairing'
 import { personaInText } from './personaNames'
 import type { RevokeDeps } from './revoke'
+import type { LinkedRevokeAnswer } from './linked/revoke'
 import { agentContacts, viewOf, type Reachability } from './status'
 import type { AgentConnection, AgentView, CreateMemoryResult, PickerMemory } from './types'
 import { usePersonaNames } from './usePersonaNames'
@@ -69,6 +70,11 @@ export interface ConnectedAgentsServices {
    * the HCP ports, HCP approvals left in flight are completed or revoked too. One asked while another runs joins it.
    */
   reconcile(): Promise<void>
+  /**
+   * With the HCP ports: the next reconcile asks the VTA for its grant list (`hcp/listedGrants.ts`) even inside its
+   * 5-minute limit. A pull to refresh of the HCP list calls this before it reconciles.
+   */
+  askListedGrantsNow?(): void
   /** The contexts the agent's entry held at the last reconcile, for drift; undefined when nothing was proved. */
   entryContexts?(agentId: string): readonly string[] | undefined
   /** Step 7.16's confirmation: the memory's count and the agents bound to it. Sends no delete. */
@@ -151,6 +157,12 @@ export interface AgentActionsPort {
    * the control's intent. Optional, so services built without it (tests, the HCP lane's fakes) still type.
    */
   setAnswersOthers?(agentId: string, on: boolean): Promise<AnswersOthersResult>
+  /**
+   * Q11's combined Revoke for an agent linked both ways (`connected-agents/linked/revoke.ts`): the grant, then the
+   * entry, each half answered as where it stands. A half that already ended is not sent again, so it is also "Try
+   * again". Optional, so services built without it (tests, fakes) still type.
+   */
+  revokeLinked?(agentId: string): Promise<LinkedRevokeAnswer>
 }
 
 const ServicesContext = createContext<ConnectedAgentsServices | undefined>(undefined)

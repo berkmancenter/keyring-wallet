@@ -169,6 +169,12 @@ export type HcpConnection = {
    * and `name` is the agent's own claim (the request's), not one the person gave.
    */
   unchecked?: true
+  /**
+   * The record was made from the VTA's own grant list, not from an approval on this phone (`./listedGrants.ts`): the
+   * grant was approved before the phone kept a record of it, or from Requests while no agent screen was open, or by
+   * another Management Client. Always set with `unchecked`; the screens then draw their own line for it.
+   */
+  listed?: true
   /** The name the person gave. */
   name: string
   /**

@@ -1934,6 +1934,72 @@ exports[`Developer Screen screen renders correctly 1`] = `
       <View
         style={
           {
+            "backgroundColor": "#F5F5F5",
+          }
+        }
+      >
+        <View
+          style={
+            {
+              "borderBottomColor": "#F5F5F5",
+              "borderBottomWidth": 1,
+              "marginHorizontal": 24,
+            }
+          }
+        />
+      </View>
+      <View
+        style={
+          {
+            "backgroundColor": "#F5F5F5",
+            "padding": 24,
+          }
+        }
+        testID="com.ariesbifold:id/DeveloperVtaRow"
+      >
+        <Text
+          style={
+            {
+              "color": "#4A4A4A",
+              "flex": 1,
+              "flexWrap": "wrap",
+              "fontFamily": "SourceSans3-Regular",
+              "fontSize": 21,
+              "fontWeight": "normal",
+            }
+          }
+        >
+          VTA
+        </Text>
+        <View
+          style={
+            {
+              "alignItems": "center",
+              "flexDirection": "row",
+              "marginTop": 10,
+            }
+          }
+        >
+          <Text
+            style={
+              {
+                "color": "#4A4A4A",
+                "flex": 1,
+                "flexWrap": "wrap",
+                "fontFamily": "SourceSans3-Regular",
+                "fontSize": 21,
+                "fontWeight": "normal",
+              }
+            }
+            testID="com.ariesbifold:id/DeveloperVtaNone"
+          >
+            no VTA linked
+          </Text>
+        </View>
+      </View>
+      <View
+        style={
+          {
             "marginBottom": 10,
           }
         }

@@ -228,7 +228,8 @@ export class HcpConnectionStore {
 
   /**
    * Make a confirmed approval a connection without retiring a grant that is still live: where client `record.id` has a
-   * live connection for another thread (not revoked, not ended), the new one is kept beside it under its own key, so
+   * live connection for another thread (not revoked, and kept connected or not past its end), the new one is kept
+   * beside it under its own key, so
    * both are listed and each can be revoked. Otherwise it is the client's connection as {@link complete} makes it.
    * Returns the record as written. The approval in flight for its thread is removed.
    */
@@ -240,7 +241,8 @@ export class HcpConnectionStore {
         existing &&
         existing.threadId !== record.threadId &&
         !existing.revokedAt &&
-        Date.parse(existing.expiresAt) > now.getTime()
+        // A grant kept connected has no end, whatever its `expiresAt` says (`./keepConnected.ts` keeps the old one).
+        (existing.persistence === 'persistent' || Date.parse(existing.expiresAt) > now.getTime())
       if (!live) {
         await this.completeLocked(record, now)
         return (await this.get(record.id)) ?? record
@@ -260,6 +262,38 @@ export class HcpConnectionStore {
       await this.drop(HCP_APPROVAL_IN_FLIGHT_KIND, record.id, record.threadId)
       return kept
     })
+  }
+
+  /**
+   * Keep grants the VTA's own grant list names for client `clientId` (`./listedGrants.ts`), only if this phone holds no
+   * record of the client at all: no connection (a second grant's included), no approval in flight and no retiring
+   * grant, whatever VTA it was made through, and pre-§5.1 records included. Checked again under the client's lock, so an
+   * approval written for the client meanwhile wins and nothing is written.
+   *
+   * The first record is the client's connection, keyed by its VID; any other is kept beside it under
+   * `<VID>|<threadId>`, as {@link addGrant} keeps a second live grant. Writes only: nothing is removed, retired or
+   * replaced. Returns how many records were written (0 when the client has a record, or a record names another client).
+   */
+  public addListedGrants(clientId: string, records: HcpConnection[]): Promise<number> {
+    return this.locked(clientId, async () => {
+      if (records.length === 0 || records.some((r) => r.id !== clientId)) return 0
+      if (await this.holdsClient(clientId)) return 0
+      for (const [i, r] of records.entries()) {
+        const { key: _given, ...record } = r
+        await this.write(this.stamp(i === 0 ? record : { ...record, key: `${clientId}|${record.threadId}` }))
+      }
+      return records.length
+    })
+  }
+
+  /** Whether any record of any kind names client `id` (not filtered: an older or another VTA's record counts too). */
+  private async holdsClient(id: string): Promise<boolean> {
+    const [connections, flights, retiring] = await Promise.all([
+      this.list(),
+      listKeyed<{ id?: string }>(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_APPROVAL_IN_FLIGHT_KIND),
+      listKeyed<{ id?: string }>(this.agent, HCP_CONNECTION_RECORD_TYPE, HCP_RETIRING_KIND),
+    ])
+    return [...connections, ...flights, ...retiring].some((r) => r.id === id)
   }
 
   /**

@@ -33,6 +33,7 @@ import {
   setStateVerifiedApproversEnabled,
   setTrustTestStateEnabled,
   setStateCardEnabled,
+  setD63PairingEnabled,
   setDemoStateHost,
   setSediDemoSide,
   ownerChecks,
@@ -413,6 +414,7 @@ export class AppContainer implements Container {
         enableStateVerifiedApprovers,
         enableTrustTestState,
         enableStateCard,
+        enableD63Pairing,
         demoStateHost,
         sediDemoSide,
       } = initialState.developer
@@ -459,6 +461,8 @@ export class AppContainer implements Container {
         loadSwitch(BCLocalStorageKeys.EnableTrustTestState, (val) => (enableTrustTestState = val)),
         // As above: isStateCardEnabled() (with STATE_CARD_REMOTE_OFF and SEDI_KERI_REMOTE_OFF) is the only kill path.
         loadSwitch(BCLocalStorageKeys.EnableStateCard, (val) => (enableStateCard = val)),
+        // D63 pairing: saved by its Developer toggle, so read back here like the switches above.
+        loadSwitch(BCLocalStorageKeys.EnableD63Pairing, (val) => (enableD63Pairing = val)),
         // "Confirm it's you" is not loaded here any more: it is part of the app, with no setting, and bifold's own
         // switch decides it (on as shipped; CONFIRM_ITS_YOU_REMOTE_OFF or SEDI_KERI_REMOTE_OFF turns it off). The
         // value a phone saved while it was a Developer switch is left where it is and ignored.
@@ -506,6 +510,7 @@ export class AppContainer implements Container {
           enableStateVerifiedApprovers,
           enableTrustTestState,
           enableStateCard,
+          enableD63Pairing,
           demoStateHost,
           sediDemoSide,
         },
@@ -524,6 +529,8 @@ export class AppContainer implements Container {
       setTrustTestStateEnabled(state.developer.enableTrustTestState)
       // Before Credentials first draws: the state card reads it at each render.
       setStateCardEnabled(state.developer.enableStateCard)
+      // Before a scanned agent link is routed: triggerLink picks the D63 flow while this is on.
+      setD63PairingEnabled(state.developer.enableD63Pairing)
       setDemoStateHost(state.developer.demoStateHost || null)
       // Before the codes screen first opens: it shows only this side's code (both with no side).
       setSediDemoSide(state.developer.sediDemoSide || null)

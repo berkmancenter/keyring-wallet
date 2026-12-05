@@ -12,6 +12,7 @@ import { BasicAppContext } from '../../../../__tests__/helpers/app'
 import { testIdWithKey } from '../../../utils/testable'
 import MemoryAccessRow, { type MemoryAccessRowProps } from '../components/MemoryAccessRow'
 import { hcpText } from '../hcp/copy'
+import { hcpConnectionFromListedGrant } from '../hcp/listedGrants'
 import { hcpHandle } from '../hcp/status'
 import type { HcpConnection } from '../hcp/types'
 
@@ -177,6 +178,54 @@ it('a row being removed shows "Removing…" in place of its actions; another kee
   expect(one.getAllByTestId(id('HcpAgentRowWhatItSaw'))).toHaveLength(1)
 })
 
+describe('a grant kept connected (no end time)', () => {
+  // The base list's word (`ConnectedAgents.StatusConnected`, "Connected"); the test app shows i18n keys as they are.
+  const CONNECTED = 'ConnectedAgents.StatusConnected'
+  /** As "Keep it connected" leaves a record: its old end date, which has passed by now. */
+  const kept: HcpConnection = { ...HCP_EXPIRED, persistence: 'persistent' }
+  /** A listed grant with no end, as `adoptListedHcpGrants` keeps it. */
+  const listed = hcpConnectionFromListedGrant(
+    {
+      grantId: 'urn:uuid:9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d',
+      status: 'active',
+      issuedAt: '2026-11-27T09:00:00.000Z',
+      expiresAt: null,
+      clientId: 'did:key:z6MkKept',
+      clientName: 'Kept helper',
+    },
+    { vtaDid: 'did:webvh:QmVta:vta.example', now: HCP_LIST_NOW, unnamed: 'Unnamed agent' }
+  ) as HcpConnection
+
+  it.each([
+    ['kept connected on this phone (old end date, now past)', kept],
+    ['listed by the VTA with no end', listed],
+  ])('%s reads "Connected" with no end time, offers Revoke, and never Remove', (_case, connection) => {
+    const { tree } = rows([connection], { onRemove: jest.fn() })
+    expect(tree.getByText(CONNECTED)).toBeTruthy()
+    expect(tree.queryByText(/until|9999/i)).toBeNull()
+    expect(tree.queryByText(en('StatusExpired'))).toBeNull()
+    expect(tree.getByTestId(id('HcpAgentRowRevoke'))).toBeTruthy()
+    expect(tree.queryByTestId(id('HcpAgentRowRemove'))).toBeNull()
+  })
+
+  it('control: the same grant without "kept connected", past its end, reads expired: Remove, no Revoke', () => {
+    const { tree } = rows([HCP_EXPIRED], { onRemove: jest.fn() })
+    expect(tree.getByText(en('StatusExpired'))).toBeTruthy()
+    expect(tree.queryByText(CONNECTED)).toBeNull()
+    expect(tree.queryByTestId(id('HcpAgentRowRevoke'))).toBeNull()
+    expect(tree.getByTestId(id('HcpAgentRowRemove'))).toBeTruthy()
+  })
+
+  it('control: a kept-connected grant that was revoked reads revoked: Remove once told, no Revoke', () => {
+    const { tree } = rows([{ ...kept, revokedAt: '2026-11-27T12:00:00.000Z', notice: { state: 'nothingDisclosed' } }], {
+      onRemove: jest.fn(),
+    })
+    expect(tree.getByText(en('StatusRevoked'))).toBeTruthy()
+    expect(tree.queryByTestId(id('HcpAgentRowRevoke'))).toBeNull()
+    expect(tree.getByTestId(id('HcpAgentRowRemove'))).toBeTruthy()
+  })
+})
+
 describe('a grant approved from Requests', () => {
   const first: HcpConnection = { ...HCP_CONNECTED, unchecked: true }
   const second: HcpConnection = {
@@ -189,6 +238,14 @@ describe('a grant approved from Requests', () => {
     expect(rows([first]).tree.getByTestId(id('HcpAgentRowUnchecked'))).toHaveTextContent(
       en('ConnectionUnchecked', { name: first.name })
     )
+  })
+
+  it("a row read from the VTA's grant list says it was found there, not approved on this phone", () => {
+    const listed: HcpConnection = { ...first, listed: true }
+    const { tree } = rows([listed])
+    expect(tree.getByTestId(id('HcpAgentRowUnchecked'))).toHaveTextContent(en('ConnectionListed', { name: first.name }))
+    // control: the Requests line is not the one drawn.
+    expect(tree.queryByText(en('ConnectionUnchecked', { name: first.name }))).toBeNull()
   })
 
   it('says nothing of the kind on a grant from the scan', () => {

@@ -61,6 +61,8 @@ const KEYS: HcpCopyKey[] = [
   'ApproveHideFullId',
   // Added for the VTI hcp.md §5.1 contract: "not signing in" is Keyring's own line, no longer an effect.
   'ApproveNotSignIn',
+  // Added with the time limit on the connect's wait: nothing has come from the agent yet, with "Try again".
+  'WaitingTooLong',
   // Added for the "Telling…" rule: not told with the time past; already expired; already disconnected.
   'RevokeNotToldPast',
   'RevokeAlreadyEnded',
@@ -68,6 +70,9 @@ const KEYS: HcpCopyKey[] = [
   // Added at review of the §5.1 alignment: a revoke with nothing sent, the grant not yet issued or not told apart.
   'RevokeNotYetIssued',
   'RevokeGrantAmbiguous',
+  // Added for the grants read from the VTA's own list: the card's line, and the name kept when the list gives none.
+  'ConnectionListed',
+  'UnnamedAgent',
 ]
 const APPROVE_ENDINGS = [
   'ApproveNotApproved',

@@ -17,6 +17,8 @@ let mockRestored = true
 let mockServed: { vtaDid?: string; served: string; asks: number } = { served: 'notServed', asks: 1 }
 const mockListeners = new Set<() => void>()
 jest.mock('../../../modules/connected-agents/ConnectedAgentsRoot', () => ({ administeredVtaDid: () => mockVta }))
+// No agent here, so a kept "notServed" is never asked again: the fresh ask is in agentCodeArrivalLane.test.tsx.
+jest.mock('../../../utils/agent', () => ({ useAppAgent: () => ({ agent: undefined }) }))
 jest.mock('../../../modules/connected-agents/hcp/hcpServed', () => ({
   ...jest.requireActual('../../../modules/connected-agents/hcp/hcpServed'),
   hcpServedKnown: () => mockServed,

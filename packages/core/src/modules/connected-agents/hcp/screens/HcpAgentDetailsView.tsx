@@ -8,7 +8,7 @@ import { testIdWithKey } from '../../../../utils/testable'
 import { AgentAvatar, AgentTag } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import type { HcpAnswersChange, HcpAnswersView } from '../answersOn/view'
-import { hcpStatus } from '../status'
+import { hcpStatusKept, hcpStatusLive } from '../status'
 import type { HcpConnection } from '../types'
 import { hcpWhatItSawText } from '../whatItSaw/view'
 
@@ -52,7 +52,7 @@ const styles = StyleSheet.create({
 export interface HcpAgentDetailsViewProps {
   /** The HCP connection shown. */
   connection: HcpConnection
-  /** The time the status is read at (`hcpStatus`). */
+  /** The time the status is read at (`hcpStatusKept`). */
   now: Date
   /** Formats an ISO-8601 instant for this phone. */
   formatTime: (iso: string) => string
@@ -71,21 +71,27 @@ export interface HcpAgentDetailsViewProps {
    * still reading) draws no row.
    */
   answers?: { view: HcpAnswersView; onChange: (turn: 'on' | 'off') => Promise<HcpAnswersChange> }
+  /**
+   * Whether the person's VTA lists `hcp/directives/set/0.1`, the task "Answers other people" sends (the wiring asks,
+   * `useHcpTaskServed`). False, the row is not drawn: an older VTA cannot take the change, so there is nothing to turn.
+   */
+  answersOnOffered: boolean
 }
 
 /**
  * An HCP agent's details (plan §6 "HCP lane screens", decided by Brendan on 2026-11-25 for Alberto's review; backlog 5
  * part 5, HCP-DET). The header title is the agent's name, set by the navigator.
  *
- * - The status, in words on a chip (`hcpStatus`), as on its list row. A revoked connection adds its notice line
+ * - The status, in words on a chip (`hcpStatusKept`), as on its list row. A revoked connection adds its notice line
  *   (`HcpNoticeLine`, frame 55): the after-revoke line is a status line on the details and on the list row.
  * - "What <name> remembers" (`ConnectedAgents.WhatItRemembers`), with "New memory" (`ConnectedAgents.NewMemory`) under
  *   it, which opens the new memory (frame 51). No memories are listed: the HCP lane has no read of them in P0.
  * - "Revoke" only while connected, as on the list row. "What <name> remembers" also only while connected: a memory
  *   added "for" an agent that was revoked or has expired would never reach it (decided here, backlog 5 part 5).
  *
- * - "Answers other people" (C5, `HcpAnswersRow` with its own sheet) while connected, when `answers` is given: a
- *   directive set on an ended connection would reach no one.
+ * - "Answers other people" (C5, `HcpAnswersRow` with its own sheet) while connected, when `answers` is given and
+ *   `answersOnOffered` is true: a directive set on an ended connection would reach no one, and a VTA that does not
+ *   list the task cannot take it.
  * - "What it saw" (C4, frame 52's short label, read aloud as the screen's title) in every state, when `onWhatItSaw`
  *   is given: what the agent read stays worth seeing after a revoke. The design's other way in is the list row.
  *
@@ -99,15 +105,21 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
   onRevoke,
   onWhatItSaw,
   answers,
+  answersOnOffered,
 }) => {
   const { t, i18n } = useTranslation()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
   const hcp = useHcpCopy()
-  const status = hcpStatus(connection, now)
+  const status = hcpStatusKept(connection, now)
+  // A grant kept connected has no end time: the base list's "Connected".
   const words =
-    status.key === 'StatusConnectedUntil' ? hcp(status.key, { time: formatTime(status.params.time) }) : hcp(status.key)
+    status.key === 'StatusConnected'
+      ? t('ConnectedAgents.StatusConnected')
+      : status.key === 'StatusConnectedUntil'
+        ? hcp(status.key, { time: formatTime(status.params.time) })
+        : hcp(status.key)
   const tone = HCP_CHIP_TONE[status.key]
-  const connected = status.key === 'StatusConnectedUntil'
+  const connected = hcpStatusLive(status)
   const remembers = t('ConnectedAgents.WhatItRemembers', { name: connection.name })
   const newMemory = t('ConnectedAgents.NewMemory')
   const revokeWord = hcp('Revoke')
@@ -140,7 +152,7 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
 
       {connection.unchecked ? (
         <ThemedText testID={testIdWithKey('HcpAgentDetailsUnchecked')}>
-          {hcp('ConnectionUnchecked', { name: connection.name })}
+          {hcp(connection.listed ? 'ConnectionListed' : 'ConnectionUnchecked', { name: connection.name })}
         </ThemedText>
       ) : null}
 
@@ -162,7 +174,9 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
         </View>
       ) : null}
 
-      {connected && answers ? <HcpAnswersRow view={answers.view} onChange={answers.onChange} /> : null}
+      {connected && answers && answersOnOffered ? (
+        <HcpAnswersRow view={answers.view} onChange={answers.onChange} />
+      ) : null}
 
       {onWhatItSaw ? (
         <View style={styles.group}>

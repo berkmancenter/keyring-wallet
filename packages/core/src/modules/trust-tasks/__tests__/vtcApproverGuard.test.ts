@@ -12,7 +12,7 @@ const ROOT = path.resolve(__dirname, '../../../../../..')
 const MAY_IMPORT: Record<string, string[]> = {
   outgoing: ['approverStatement', 'enrolRequest', 'gate', 'identitySignature', 'signedDocument'],
   signedDocument: ['communityPost', 'identitySignature'],
-  identitySignature: ['approveFlow'],
+  identitySignature: ['approveFlow', 'enrolFlow'],
 }
 /** The only files that may take these names. Nobody outside its own file may call the rest. */
 const MAY_TAKE: Record<string, string[]> = {
@@ -21,7 +21,7 @@ const MAY_TAKE: Record<string, string[]> = {
   signedOnce: [],
   spendSigned: ['communityPost'],
   signAsIdentity: [],
-  withIdentityAgent: ['approveFlow'],
+  withIdentityAgent: ['approveFlow', 'enrolFlow'],
 }
 const PROTECTED = new RegExp(`(^|/)(${Object.keys(MAY_IMPORT).join('|')})(\\.[jt]sx?)?$`)
 const moduleOf = (specifier: string) => PROTECTED.exec(specifier)?.[2]

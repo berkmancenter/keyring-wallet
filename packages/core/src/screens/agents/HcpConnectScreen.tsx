@@ -10,6 +10,10 @@
  *   2). The flow starts once with that name and the link.
  * - From then on the flow's state picks the view (`HcpConnectFlowView`). Approve asks the owner to confirm with face,
  *   fingerprint or passcode (`askOwner`, which runs `confirmOwner`: the same check as the base path's Approve).
+ * - The wait for the agent's request says so after 30 s, with "Try again" (`HcpConnectFlowView`). Try again starts the
+ *   flow again if it never got past its start (a read it needed failed), and otherwise asks the VTA connection to
+ *   reconnect now, as Requests' "Try again" does (`vtaAgent.tryAgainNow`): the request reaches the phone through it.
+ *   Already online, that sends nothing, and the flow simply keeps waiting.
  * - Cancel, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done opens the new
  *   connection's details (`HcpAgentDetails`) in place of this screen, as the base path's "See details" does, so Back
  *   from the details is the list (backlog 5 part 5).
@@ -17,6 +21,7 @@
  * Registered only when `isHcpEnabled()` (`MyAgentStack.tsx`), which is also when `ConnectedAgentsRoot` mounts the
  * HCP ports this screen's hook needs.
  */
+import { useAgent } from '@bifold/react-hooks'
 import { HeaderHeightContext } from '@react-navigation/elements'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
@@ -30,6 +35,7 @@ import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
+import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { useMeasuredKeyboardOffset } from '../../modules/trust-tasks/screens/keyboardOffset'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
@@ -132,6 +138,7 @@ const HCP_RUNNING: ReadonlySet<string> = new Set(['idle', 'waiting', 'numberEntr
 const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }) => {
   const { t } = useTranslation()
   const flow = useHcpApproveFlow()
+  const { agent } = useAgent()
   const link = useMemo(() => readHcpConnectLink(route.params.link), [route.params.link])
   const [name, setName] = useState<string | undefined>()
   const { state } = flow
@@ -155,6 +162,16 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
     [flow, link]
   )
 
+  // "Try again" on a wait that has shown too long. Still idle, the start never got as far as waiting: start again.
+  // Waiting, the request comes through the VTA connection: reconnect it now if it is down.
+  const tryAgain = useCallback(() => {
+    if (state.state === 'idle' && link && name !== undefined) {
+      void flow.start({ name, link }).catch(() => undefined)
+      return
+    }
+    if (agent) void vtaAgent.tryAgainNow(agent).catch(() => undefined)
+  }, [state.state, flow, link, name, agent])
+
   // The end of the grant, for Done's "Connected until": the `hcpGrantTerm` effect's `expiresAt` (#1130's view model),
   // the same instant the record keeps.
   const until = state.state === 'approved' ? formatAgentTime(Date.parse(state.view.expiresAt)) : ''
@@ -176,6 +193,7 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       onSubmitNumber={(digits) => void flow.typeNumber(digits).catch(() => undefined)}
       onCancel={() => void flow.cancel().catch(() => undefined)}
       onClose={back}
+      onTryAgain={tryAgain}
       onSeeDetails={() =>
         state.state === 'approved'
           ? navigation.replace(Screens.HcpAgentDetails, { connectionId: state.view.clientVid, name })

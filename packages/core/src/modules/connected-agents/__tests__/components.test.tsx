@@ -272,6 +272,9 @@ describe('ConnectedAgents words', () => {
       'components/InAppMessageNotifier.tsx -> chat/chatIdentity',
       'components/InAppMessageNotifier.tsx -> store',
       'container-impl.ts -> components/AgentContactCard',
+      // The Developer screen's VTA line (Diagnostics) reads the administered VTA and the kept HCP answer. Read only,
+      // no words, and it starts no check.
+      'index.ts -> ConnectedAgentsRoot',
       'index.ts -> agentConnectFlag',
       // P1's rooms switch (agentRoomsFlag.ts), exported for the Developer screen's "Agents in rooms (P1)" row (B3-Z):
       // a switch, like agentConnectFlag, with no words.
@@ -279,6 +282,7 @@ describe('ConnectedAgents words', () => {
       // D63 pairing's switch (d63Flag.ts), exported for its Developer row: a switch, like the two above, with no words.
       'index.ts -> d63Flag',
       'index.ts -> hcp/hcpFlag',
+      'index.ts -> hcp/hcpServed',
       // T1's add flow (backlog 3, Section B): fb's room hooks in, the views out; mounted by RoomInfo behind the switch.
       'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',
       'modules/rooms/components/AddAgentFlow.tsx -> screens/WhatItRemembersSheet',
@@ -321,6 +325,8 @@ describe('ConnectedAgents words', () => {
       // pairing's own mediator list. No words.
       'modules/trust-tasks/module/triggerLink.ts -> d63Flag',
       'modules/trust-tasks/module/triggerLink.ts -> pairClaim/mediators',
+      // A "which VTA?" code that also names an agent builds its HCP connect link, for "Connect an agent".
+      'modules/trust-tasks/module/vtaAsk.ts -> hcp/connectLink',
       // The "which VTA?" code reads only while agent connect is on.
       'modules/trust-tasks/module/vtaAskFlow.ts -> agentConnectFlag',
       'modules/trust-tasks/module/vtiLinks.ts -> agentConnectFlag',
@@ -329,6 +335,8 @@ describe('ConnectedAgents words', () => {
       'modules/trust-tasks/screens/DeviceRow.tsx -> components/AgentMark',
       // 7.16's second entrance (backlog 4 part 1): the VTA home's "Your memories" row, drawn only with the P1 switch on.
       'modules/trust-tasks/screens/VtaAgentHome.tsx -> agentRoomsFlag',
+      // The "which VTA?" screen goes on to "Connect an agent" only while HCP is on (it is registered only then).
+      'modules/trust-tasks/screens/VtaAsk.tsx -> hcp/hcpFlag',
       // My devices leaves a row to "AI agents" when this phone lists it there (listedAgents.ts): a read of the stored
       // records behind the agent-connect switch, and the list row's own rule for what it offers (`rowActions`, a pure
       // function in the list view's file). No words, and nothing drawn.
@@ -424,6 +432,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> revoke',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
+      // Notes about you, under the Memory access rows of the one list.
+      'screens/agents/AiAgentsScreen.tsx -> screens/NotesAboutYou',
       // The Requests row above the AI agents: the tab badge's target.
       'screens/agents/AiAgentsWithRequests.tsx -> components/RequestsWaitingRow',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
@@ -442,11 +452,14 @@ describe('ConnectedAgents words', () => {
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectedView',
       // 283.9 (eb): "Acting as" names each persona by the person's name there and its community, never its label.
       'screens/agents/ConnectAgentScreen.tsx -> usePersonaNames',
+      // The "Answers other people" row is drawn only when the VTA lists the task it sends (hcp/directives/set/0.1).
+      'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/answersOn/directive',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/hooks',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpAgentDetailsView',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/useHcpCopy',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/status',
+      'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/useHcpTaskServed',
       'screens/agents/HcpConnectScreen.tsx -> agentCodeHooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',

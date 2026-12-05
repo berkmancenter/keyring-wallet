@@ -85,6 +85,7 @@ export const RULES = [
   // framework's lint config, moved to where ESLint reads it: lint never ships.
   ['none', 'repository dotfile', /^(packages\/)?\.(gitignore|gitattributes|editorconfig|nvmrc|prettierrc[^/]*|prettierignore|eslintrc[^/]*|eslintignore|commitlintrc[^/]*|lintstagedrc[^/]*)$|^eslint\.config\.[cm]?js$/],
   ['none', 'the .env template (builds read their own .env)', /^app\/\.env\.sample$/],
+  ['none', "GitHub's list of code owners (who reviews what; never in the app)", /^(\.github\/|docs\/)?CODEOWNERS$/],
   // jestSetup*.js: jest's setupFiles / setupFilesAfterEnv (named by jest.config); only tests and that config reference
   // them, nothing in src imports them, so they never reach the bundle.
   // packages/tsconfig-base.json is the framework's shared type-check base, at the root of its subtree since the move.

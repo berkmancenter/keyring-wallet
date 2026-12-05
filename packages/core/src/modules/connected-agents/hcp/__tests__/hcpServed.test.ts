@@ -11,6 +11,7 @@ import {
   hcpServedKnown,
   isHcpServedFor,
   isHcpServedNow,
+  recheckHcpServed,
   resetHcpServedForTests,
   subscribeHcpServed,
 } from '../hcpServed'
@@ -123,5 +124,50 @@ describe('which VTAs serve the HCP lane', () => {
     const list = jest.fn(async () => HCP_LANE_TASKS)
     expect(await checkHcpServed(undefined, list)).toBe('notServed')
     expect(list).not.toHaveBeenCalled()
+  })
+})
+
+describe('asking once more about a VTA kept as not serving the lane', () => {
+  it('a fresh list with the lane makes it served', async () => {
+    await checkHcpServed(VTA, async () => BASE)
+    const fresh = jest.fn(async () => [...BASE, ...HCP_LANE_TASKS])
+    expect(await recheckHcpServed(VTA, fresh)).toBe('served')
+    expect(fresh).toHaveBeenCalledTimes(1)
+    expect(isHcpServedFor(VTA)).toBe(true)
+  })
+
+  it('a fresh list still without it: not served', async () => {
+    await checkHcpServed(VTA, async () => BASE)
+    expect(await recheckHcpServed(VTA, async () => BASE)).toBe('notServed')
+    expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'notServed' })
+  })
+
+  it('no list, an empty one, a failure, or no answer in time: stays not served, never served', async () => {
+    await checkHcpServed(VTA, async () => BASE)
+    expect(await recheckHcpServed(VTA, async () => undefined)).toBe('notServed')
+    expect(await recheckHcpServed(VTA, async () => [])).toBe('notServed')
+    expect(await recheckHcpServed(VTA, () => Promise.reject(new Error('offline')))).toBe('notServed')
+    jest.useFakeTimers()
+    try {
+      const answer = recheckHcpServed(VTA, () => new Promise<string[]>(() => undefined))
+      expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'checking' })
+      jest.advanceTimersByTime(HCP_DISCOVERY_TIMEOUT_MS)
+      expect(await answer).toBe('notServed')
+    } finally {
+      jest.useRealTimers()
+    }
+    expect(hcpServedKnown()).toMatchObject({ vtaDid: VTA, served: 'notServed', asks: 1 })
+    expect(isHcpServedFor(VTA)).toBe(false)
+  })
+
+  it('CONTROL: a VTA kept as serving it, one never asked, or another VTA: nothing is asked', async () => {
+    const fresh = jest.fn(async () => HCP_LANE_TASKS)
+    expect(await recheckHcpServed(VTA, fresh)).toBe('failed')
+    await checkHcpServed(VTA, async () => HCP_LANE_TASKS)
+    expect(await recheckHcpServed(VTA, fresh)).toBe('served')
+    await checkHcpServed(OTHER, async () => BASE)
+    expect(await recheckHcpServed(VTA, fresh)).toBe('failed')
+    expect(fresh).not.toHaveBeenCalled()
+    expect(hcpServedKnown()).toMatchObject({ vtaDid: OTHER, served: 'notServed' })
   })
 })

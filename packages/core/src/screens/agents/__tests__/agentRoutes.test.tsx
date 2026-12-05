@@ -52,6 +52,10 @@ import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDet
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
 import { formatAgentTime, retryPendingTitle } from '../AgentDetailsScreen'
 import { hcpAnswersView } from '../../../modules/connected-agents/hcp/answersOn/view'
+import { HCP_DIRECTIVES_SET } from '../../../modules/connected-agents/hcp/answersOn/directive'
+import { HCP_LANE_TASKS } from '../../../modules/connected-agents/hcp/hcpServed'
+import { hcpText } from '../../../modules/connected-agents/hcp/copy'
+import { HCP_WAIT_SHOWN_MS } from '../../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
 import { removalsForTests } from '../../../modules/connected-agents/removals'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
@@ -63,10 +67,13 @@ jest.mock('react-native-toast-message', () => ({ __esModule: true, default: { sh
 // The tab's list: by default as the Developer switch drew it (HCP on means a VTA that serves the lane); a test may
 // set the lane itself (hcpServed.test and useHcpLane.test cover the discovery).
 const mockLane: { current?: 'checking' | 'hcp' | 'base' } = {}
+// A pull asks the VTA again whether it serves the lane: useHcpLane.test covers the ask itself.
+const mockPullRecheck = jest.fn()
 jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({
   useHcpLane: () =>
     mockLane.current ??
     (jest.requireActual('../../../modules/connected-agents/hcp/hcpFlag').isHcpEnabled() ? 'hcp' : 'base'),
+  useHcpPullRecheck: () => mockPullRecheck,
 }))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 
@@ -1297,6 +1304,19 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(memory.getByLabelText('Notes helper, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess')).toBeTruthy()
       })
 
+      it('the one list has "Notes about you", and "Add a note" opens the new note screen with no tool named', async () => {
+        on()
+        baseList([baseAgent])
+        const nav = navigation()
+        const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+        await act(async () => undefined)
+        const notes = view.getByTestId(id('NotesAboutYou'))
+        expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesTitle/)
+        expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesHelper/)
+        fireEvent.press(view.getByTestId(id('NotesAboutYouAdd')))
+        expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory)
+      })
+
       it('a base agent says "Chat, rooms" where the rooms are on', async () => {
         on()
         setAgentRoomsEnabled(true)
@@ -1680,6 +1700,32 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
         // One kind, so no row says which it is.
         expect(view.queryByTestId(id('AgentRowKind'))).toBeNull()
+        // No notes about you either: they belong to memory access.
+        expect(view.queryByTestId(id('NotesAboutYou'))).toBeNull()
+      })
+
+      it('a VTA without the lane: a pull also asks it again whether it serves the lane, once', async () => {
+        setAgentConnectEnabled(true)
+        setHcpEnabled(true)
+        mockLane.current = 'base'
+        mockPullRecheck.mockClear()
+        const held = heldPull()
+        mockHooks.useAgentConnections = jest.fn(() => ({
+          agents: [agentView()],
+          loading: false,
+          read: true,
+          refresh: jest.fn(async () => undefined),
+          pull: held.pull,
+        }))
+        const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+        // CONTROL: drawn, and no pull yet: nothing asked.
+        expect(mockPullRecheck).not.toHaveBeenCalled()
+        act(() => pullable(view)[0].props.refreshControl.props.onRefresh())
+        expect(mockPullRecheck).toHaveBeenCalledTimes(1)
+        expect(held.pull).toHaveBeenCalledTimes(1)
+        await act(async () => held.release())
+        await waitFor(() => expect(pullable(view)[0].props.refreshControl.props.refreshing).toBe(false))
+        expect(mockPullRecheck).toHaveBeenCalledTimes(1)
       })
 
       it('the answer not in yet: a neutral check, neither list, no list hook', () => {
@@ -2057,6 +2103,66 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const { nav } = named({ state: 'cancelled', message: { key: 'ApproveCancelled' } })
       expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
     })
+
+    // The scan's wait had no end on the screen: a spinner until the flow's own 5-minute limit. Past HCP_WAIT_SHOWN_MS
+    // it says nothing has arrived yet, with "Try again".
+    describe('the wait for the agent, past its time on screen', () => {
+      beforeEach(() => jest.useFakeTimers())
+      afterEach(() => jest.useRealTimers())
+      const late = (view: ReturnType<typeof connect>) => view.queryByTestId(id('HcpConnectWaitLate'))
+
+      it.each([['idle'], ['waiting']])(
+        'control: %s spins with no line until the limit, then says so with Try again',
+        (state) => {
+          const { view } = named({ state })
+          act(() => jest.advanceTimersByTime(HCP_WAIT_SHOWN_MS - 1))
+          expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
+          expect(late(view)).toBeNull()
+          act(() => jest.advanceTimersByTime(1))
+          expect(view.queryByTestId(id('HcpConnectWaiting'))).toBeNull()
+          expect(view.getByText(hcpText('WaitingTooLong', 'en'))).toBeTruthy()
+          expect(view.getByTestId(id('HcpConnectWaitTryAgain'))).toBeTruthy()
+        }
+      )
+
+      it('waiting: Try again reconnects the VTA now, and spins again for the full limit', () => {
+        const retry = jest.spyOn(vtaAgent, 'tryAgainNow').mockResolvedValue(undefined)
+        try {
+          const { view, flow } = named({ state: 'waiting' })
+          act(() => jest.advanceTimersByTime(HCP_WAIT_SHOWN_MS))
+          expect(retry).not.toHaveBeenCalled()
+          fireEvent.press(view.getByTestId(id('HcpConnectWaitTryAgain')))
+          expect(retry).toHaveBeenCalledTimes(1)
+          // the flow is not started a second time: it is still waiting
+          expect(flow.start).toHaveBeenCalledTimes(1)
+          expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
+          act(() => jest.advanceTimersByTime(HCP_WAIT_SHOWN_MS - 1))
+          expect(late(view)).toBeNull()
+          act(() => jest.advanceTimersByTime(1))
+          expect(late(view)).toBeTruthy()
+        } finally {
+          retry.mockRestore()
+        }
+      })
+
+      it('idle (the start never got to waiting): Try again starts the flow again with the same name and link', () => {
+        const retry = jest.spyOn(vtaAgent, 'tryAgainNow').mockResolvedValue(undefined)
+        try {
+          const { view, flow } = named({ state: 'idle' })
+          expect(flow.start).toHaveBeenCalledTimes(1)
+          act(() => jest.advanceTimersByTime(HCP_WAIT_SHOWN_MS))
+          fireEvent.press(view.getByTestId(id('HcpConnectWaitTryAgain')))
+          expect(flow.start).toHaveBeenCalledTimes(2)
+          expect(flow.start).toHaveBeenLastCalledWith({
+            name: 'Notes helper',
+            link: { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` },
+          })
+          expect(retry).not.toHaveBeenCalled()
+        } finally {
+          retry.mockRestore()
+        }
+      })
+    })
   })
 
   describe('HcpNewMemoryScreen', () => {
@@ -2068,6 +2174,19 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       fireEvent.changeText(view.getByTestId(id('HcpNewMemoryField')), text)
       fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
     }
+
+    it('opens with no tool named, from "Add a note", and saves the same way', async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
+      const nav = navigation()
+      const view = show(<HcpNewMemoryScreen {...screenProps(nav)} />)
+      save(view, "I'm vegetarian")
+      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
+      expect(hcpActions.newMemory).toHaveBeenCalledWith({
+        text: "I'm vegetarian",
+        language: 'en',
+        now: expect.any(Date),
+      })
+    })
 
     it("Save adds the text through useHcpActions().newMemory, in the app's language, and goes back once saved", async () => {
       hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
@@ -2107,6 +2226,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
   describe('HcpAgentDetailsScreen (backlog 5 part 5)', () => {
     let hcpAnswers: { change: jest.Mock }
+    // The VTA's task list, as `vtaAgent.servedTypes` gives it (the same list hcpServed.ts reads): by default it lists
+    // `hcp/directives/set/0.1`, so "Answers other people" may be drawn; a test may change it. It answers on a timer, so
+    // a test that never waits for it has unmounted before it lands.
+    let served: jest.SpyInstance
     beforeEach(() => {
       hcpAnswers = {
         change: jest.fn(async () => ({ ok: true, view: hcpAnswersView('on', 'Notes helper'), sent: true })),
@@ -2116,6 +2239,14 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         change: hcpAnswers.change,
         reload: jest.fn(),
       }))
+      mockVta.did = 'did:web:vta'
+      served = jest
+        .spyOn(vtaAgent, 'servedTypes')
+        .mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([HCP_DIRECTIVES_SET]), 0)))
+    })
+    afterEach(() => {
+      served.mockRestore()
+      mockVta.did = undefined
     })
     const details = (nav = navigation(), connectionId = HCP_CONNECTION.id) =>
       show(<HcpAgentDetailsScreen {...screenProps(nav, { connectionId, name: 'Notes helper' })} />)
@@ -2143,14 +2274,14 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
     })
 
-    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', () => {
+    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', async () => {
       mockHooks.useHcpConnections = jest.fn(() => ({
         connections: [{ ...HCP_CONNECTION, operator: { id: 'did:web:labs.example', name: 'Example Labs' } }],
         loading: false,
         refresh: jest.fn(async () => undefined),
       }))
       const view = details()
-      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
       expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(
         { connectionId: HCP_CONNECTION.id, name: 'Notes helper', operatorId: 'did:web:labs.example' },
         'en'
@@ -2178,7 +2309,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
     it('"Answers on" asks first, then turns on through useHcpAnswers().change', async () => {
       const view = details()
-      fireEvent.press(view.getByTestId(id('HcpAnswersSwitch')))
+      fireEvent.press(await view.findByTestId(id('HcpAnswersSwitch')))
       expect(view.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
       expect(hcpAnswers.change).not.toHaveBeenCalled()
       await act(async () => {
@@ -2186,6 +2317,54 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       })
       expect(hcpAnswers.change).toHaveBeenCalledTimes(1)
       expect(hcpAnswers.change).toHaveBeenCalledWith('on')
+    })
+
+    // What else the details draw while connected: none of it hangs on whether the VTA lists the directive's task.
+    const others = ['HcpAgentDetails', 'HcpAgentDetailsStatus', 'HcpAgentDetailsWhatItSaw', 'HcpAgentDetailsRevoke']
+
+    it('the VTA lists hcp/directives/set/0.1: "Answers other people" is drawn, with the rest of the details', async () => {
+      const view = details()
+      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+      expect(served).toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        'lists other tasks but not hcp/directives/set/0.1 (an older VTA)',
+        () => served.mockResolvedValue([...HCP_LANE_TASKS]),
+      ],
+      ['answers with no list', () => served.mockResolvedValue(undefined)],
+      ['cannot be asked (the ask fails)', () => served.mockRejectedValue(new Error('unreachable'))],
+    ])('the VTA %s: no "Answers other people" row, and the rest of the details stay', async (_, set) => {
+      set()
+      const view = details()
+      await act(async () => undefined)
+      expect(served).toHaveBeenCalled()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      expect(view.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+    })
+
+    it('while the VTA\'s list is still being read, no "Answers other people" row; it comes once the list names the task', async () => {
+      let answer: (types: string[] | undefined) => void = () => undefined
+      served.mockReturnValue(new Promise<string[] | undefined>((resolve) => (answer = resolve)))
+      const view = details()
+      await waitFor(() => expect(served).toHaveBeenCalled())
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+      // control: the same screen draws the row once the list comes back with the task in it.
+      await act(async () => answer([HCP_DIRECTIVES_SET]))
+      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+    })
+
+    it('with no VTA administered, the list is not asked and no "Answers other people" row is drawn', async () => {
+      mockVta.did = undefined
+      const view = details()
+      await act(async () => undefined)
+      expect(served).not.toHaveBeenCalled()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
     })
 
     it('control: no answers view (no operator id, or still reading) draws no "Answers on" row', () => {
@@ -3637,7 +3816,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
   })
 
-  it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled New memory', () => {
+  it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled Add a note', () => {
     setAgentConnectEnabled(true)
     setHcpEnabled(true)
     const screens = stack()
@@ -3647,7 +3826,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((memory?.component as React.FC).displayName).toBe(
       'InConnectedAgentsRoot(HoldingAgentCode(HcpNewMemoryScreen))'
     )
-    expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
+    expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.HcpAddNote')
   })
 
   it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, titled "What it read"', () => {

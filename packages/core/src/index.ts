@@ -393,6 +393,11 @@ export {
   membershipFromVerdict,
   vtaAgent,
 } from './modules/trust-tasks'
+// Read-only, for the Developer screen's VTA line under Diagnostics: the administered VTA's version and whether it
+// serves the HCP lane, as already kept. Nothing here asks the VTA anything new.
+export { agentVersion } from './modules/trust-tasks/module/vtaRotation'
+export { administeredVtaDid } from './modules/connected-agents/ConnectedAgentsRoot'
+export { hcpServedKnown, subscribeHcpServed } from './modules/connected-agents/hcp/hcpServed'
 export { setStateCardEnabled, isStateCardEnabled, STATE_CARD_REMOTE_OFF } from './modules/sedi/holder/stateCardFlag'
 // The SEDI State roots' demo and test marks, for screens that show the "Demo" or "Test" label (Who approves, the
 // holder's state card).
