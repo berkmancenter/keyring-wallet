@@ -11,6 +11,7 @@
  *
  * @module connected-agents/pairCommand
  */
+import type { TFunction } from 'i18next'
 import { useSyncExternalStore } from 'react'
 
 import { vtaAgent } from '../trust-tasks/module/vtaAgent'
@@ -34,6 +35,23 @@ const SHELL_SAFE_DID = /^did:[A-Za-z0-9._%:+-]+$/
 export function pairCommand(vtaDid: string | undefined, granterDid: string | undefined): string | undefined {
   if (!vtaDid || !granterDid || !SHELL_SAFE_DID.test(vtaDid) || !SHELL_SAFE_DID.test(granterDid)) return undefined
   return `vta-agent-memory pair --vta-did ${vtaDid} --granter-did ${granterDid}`
+}
+
+/**
+ * How the agent is started once it is paired: Claude Code with the plugin's chat channel, in the folder where the plugin
+ * was added to Claude Code (the getting-started page's steps 2 and 4), never the plugin's own folder, where the agent
+ * cannot start. As the plugin's README gives it (v0.8.4-fork.12); the page shows the same line.
+ */
+export const START_COMMAND = 'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory'
+
+/**
+ * What Share sends: two numbered steps, pair and then start the agent, each command alone on its own line so that
+ * copying the line copies only the command. The step lines are in the phone's language; the commands never are.
+ */
+export function pairShareText(command: string, t: TFunction): string {
+  return [t('ConnectedAgents.PairShareStep1'), command, '', t('ConnectedAgents.PairShareStep2'), START_COMMAND].join(
+    '\n'
+  )
 }
 
 const linkedVta = () => {

@@ -33,6 +33,21 @@ export type AgentDetailsData = AgentRowData & {
   pending: NoticeMemory[]
 }
 
+/**
+ * The agent's own profile access (12-05): the HCP connection its binding joins to it (`linked/rows.ts`,
+ * `profileAccessOf`). The words are drafts in PROPOSED_COPY.
+ */
+export type ProfileAccessData = {
+  /** While its grant is live: when it ends, formatted for this phone, or undefined when it has no end. */
+  live?: { until?: string }
+  /** "Stop profile access": the caller asks first, then ends only the grant. */
+  onStop: () => void
+  /** A stop is running: the button cannot be pressed again. */
+  stopping?: boolean
+  /** What the last stop came to when it was not confirmed, in the HCP revoke's own words. */
+  line?: string
+}
+
 export interface AgentDetailsViewProps {
   agent: AgentDetailsData
   /** Per memory id; undefined while they are counted. */
@@ -89,6 +104,12 @@ export interface AgentDetailsViewProps {
   namesFailed?: boolean
   /** "Try again" under the names' failure line: lists the names again. */
   onRetryNames?: () => void
+  /**
+   * The agent's own profile access (12-05): "Can read your profile until <time>" (or "Can read your profile" with no
+   * end) and "Stop profile access" while `live`, and the last stop's line when it was not confirmed. Left out, or with
+   * neither, nothing is drawn.
+   */
+  profileAccess?: ProfileAccessData
 }
 
 export type { AgentActionLine, AgentActionLineKey, AgentActionName } from '../components/AgentActionNotice'
@@ -130,6 +151,7 @@ const styles = StyleSheet.create({
   link: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
   entryText: { flex: 1, gap: 2 },
   two: { flexDirection: 'row', gap: 10 },
+  profile: { gap: 8 },
   half: { flex: 1 },
 })
 
@@ -167,6 +189,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   answersOthers,
   namesFailed,
   onRetryNames,
+  profileAccess,
 }) => {
   const { t } = useTranslation()
   // Each pending memory has its own "Try again": the phone check's line is drawn under the one that was pressed.
@@ -299,6 +322,45 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
       ) : null}
 
       {answersOthers ? <AnswersOthersRow {...answersOthers} /> : null}
+
+      {profileAccess?.live || profileAccess?.line ? (
+        <View style={styles.profile} testID={testIdWithKey('AgentDetailsProfileAccess')}>
+          {profileAccess.live ? (
+            <>
+              <View style={styles.fact} accessible>
+                <Icon
+                  name="card-account-details-outline"
+                  size={22}
+                  color={AGENT_COLORS.primary}
+                  accessibilityElementsHidden
+                />
+                <ThemedText style={styles.factText}>
+                  {profileAccess.live.until
+                    ? t('ConnectedAgents.ProfileAccessUntil', { time: profileAccess.live.until })
+                    : t('ConnectedAgents.ProfileAccess')}
+                </ThemedText>
+              </View>
+              <Button
+                title={t('ConnectedAgents.StopProfileAccess')}
+                buttonType={ButtonType.Secondary}
+                onPress={profileAccess.onStop}
+                disabled={profileAccess.stopping === true}
+                testID={testIdWithKey('AgentDetailsStopProfileAccess')}
+                accessibilityLabel={t('ConnectedAgents.StopProfileAccess')}
+              />
+            </>
+          ) : null}
+          {profileAccess.line ? (
+            <ThemedText
+              style={styles.small}
+              accessibilityRole="alert"
+              testID={testIdWithKey('AgentDetailsProfileAccessLine')}
+            >
+              {profileAccess.line}
+            </ThemedText>
+          ) : null}
+        </View>
+      ) : null}
 
       <View style={styles.group} testID={testIdWithKey('AgentDetailsMemories')}>
         {/* With memories, each has its own row below, so the group does not name them a second time (F9, 12-01). */}

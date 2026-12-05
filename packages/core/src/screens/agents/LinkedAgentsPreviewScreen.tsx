@@ -107,9 +107,10 @@ const LinkedAgentsPreviewScreen: React.FC = () => {
       aiAgentRows(
         [...examples.linked.map((e) => e.record), examples.unlinkedRecord],
         [...examples.linked.map((e) => e.connection), examples.unlinkedConnection],
-        true
+        true,
+        now.getTime()
       ),
-    [examples]
+    [examples, now]
   )
   const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)

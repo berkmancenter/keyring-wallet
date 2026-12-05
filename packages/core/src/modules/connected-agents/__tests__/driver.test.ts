@@ -758,6 +758,21 @@ describe('Connect again on a revoked agent', () => {
     return t.connections.records.get(K_A) as AgentConnection
   }
   const withoutGrant = ({ vdcGrant: _grant, ...rest }: AgentConnection) => rest
+  /** What of a replaced record a new pairing's record never carries. */
+  const GONE = [
+    'persistentElectedAt',
+    'chatDid',
+    'mediatorDid',
+    'chatConnectionId',
+    'vdcAcceptance',
+    'rooms',
+    'introduction',
+    'firstSent',
+    'clearOwnContext',
+    'hcpLink',
+    'lastSeenAt',
+    'pairingInFlight',
+  ]
 
   it('same key: the new pairing replaces the revoked record, starts fresh, and keeps only previousRevokedAt', async () => {
     const control = await brandNew()
@@ -767,21 +782,7 @@ describe('Connect again on a revoked agent', () => {
     // Every member is the new pairing's, as for an agent never seen before; the one addition is the history.
     expect(withoutGrant(record)).toEqual({ ...withoutGrant(control), previousRevokedAt: REVOKED_AT })
     expect(record).toMatchObject({ state: 'active', answersOthers: false, grantType: 'temporary', keyChanged: false })
-    for (const gone of [
-      'persistentElectedAt',
-      'chatDid',
-      'mediatorDid',
-      'chatConnectionId',
-      'vdcAcceptance',
-      'rooms',
-      'introduction',
-      'firstSent',
-      'clearOwnContext',
-      'hcpLink',
-      'lastSeenAt',
-      'pairingInFlight',
-    ])
-      expect(record).not.toHaveProperty(gone)
+    for (const gone of GONE) expect(record).not.toHaveProperty(gone)
     // A new grant, issued to the new pairing; not the old one.
     expect(record.vdcGrant).not.toHaveProperty('old')
     expect((record.vdcGrant as { credentialSubject?: { id?: string } }).credentialSubject?.id).toBe(K_A)
@@ -951,5 +952,132 @@ describe('Connect again on a revoked agent', () => {
     await t.driver.settled()
     expect(t.vta.grants).toHaveLength(0)
     expect([...t.connections.records.values()]).toEqual([before])
+  })
+
+  // 12-05: a new pairing under a key that already has a record writes over it exactly when that record's access has
+  // ended, as the list reads it (`accessEnded`: revoked, expired by its state or by the clock, or its entry gone), or
+  // when it is Not finished, or `pairing` (the waiting row's write only). Never over an active, reachable record.
+  describe('the same key: a record is written over only when its access has ended', () => {
+    const past = new Date(T0 - 60_000).toISOString()
+    // After the driver's clock, but long before the wall clock: only the driver's clock reads it as still connected.
+    const toCome = new Date(T0 + 60 * 60_000).toISOString()
+    const EARLIER_REVOKE = '2026-11-02T08:00:00.000Z'
+    /** A filled record, with a revoke time of its own from an earlier revoke, which only a revoked record passes on. */
+    const old = (id: string, over: Partial<AgentConnection>) =>
+      revoked(id, { handle: 'old-k3qa', previousRevokedAt: EARLIER_REVOKE, ...over })
+    const replaced: Array<[string, string | undefined, (id: string) => AgentConnection]> = [
+      ['revoked', 'revoked', (id) => old(id, {})],
+      [
+        'expired by its state',
+        'expired',
+        (id) => old(id, { state: 'expired', grantType: 'temporary', expiresAt: past }),
+      ],
+      [
+        'active but expired by the clock',
+        'expired',
+        (id) => old(id, { state: 'active', grantType: 'temporary', expiresAt: past }),
+      ],
+      ['active with its entry gone', 'accessEnded', (id) => old(id, { state: 'active', entryGoneAt: past })],
+      ['Not finished', 'notFinished', (id) => old(id, { state: 'notFinished', previousRevokedAt: undefined })],
+    ]
+    const historyFor = (status: string | undefined) => (status === 'revoked' ? REVOKED_AT : undefined)
+    const expectFresh = (record: AgentConnection, control: AgentConnection, history: string | undefined) => {
+      expect(withoutGrant(record)).toEqual(
+        history ? { ...withoutGrant(control), previousRevokedAt: history } : withoutGrant(control)
+      )
+      for (const gone of GONE) expect(record).not.toHaveProperty(gone)
+      expect(record.vdcGrant).not.toHaveProperty('old')
+      expect(record.vdcGrant).toMatchObject({ credentialSubject: { id: K_A } })
+    }
+    /** The record stored under `id`, which the test expects to be there. */
+    const stored = (t: Awaited<ReturnType<typeof setup>>, id: string): AgentConnection => {
+      const record = t.connections.records.get(id)
+      if (!record) throw new Error(`no record under ${id}`)
+      return record
+    }
+    async function toWaiting(t: Awaited<ReturnType<typeof setup>>) {
+      await t.driver.start(choice())
+      await t.driver.scan(fallbackLink())
+      await t.driver.approve()
+      return t.driver.settled()
+    }
+
+    it.each(replaced)('the confirmed write replaces a record that is %s, starting fresh', async (_, status, make) => {
+      const before = make(K_A)
+      expect(statusOf(before, T0)).toBe(status)
+      const control = await brandNew()
+      const t = await setup([before])
+      expect(await pairToConfirmed(t)).toEqual({ state: 'active' })
+      expectFresh(stored(t, K_A), control, historyFor(status))
+      expect(t.connections.records.size).toBe(1)
+    })
+
+    // The waiting row's write may also write over a `pairing` record, as before; the confirmed write keeps one (it is
+    // this pairing's own record, taken up again after a stop, which must not start over).
+    const replacedByTheWaitingRow: typeof replaced = [
+      ...replaced,
+      ['pairing', undefined, (id) => old(id, { state: 'pairing', previousRevokedAt: undefined })],
+    ]
+
+    it.each(replacedByTheWaitingRow)(
+      "the waiting row's write replaces a record that is %s, and the pairing ends as one fresh record",
+      async (_, status, make) => {
+        const before = make(K_T)
+        expect(statusOf(before, T0)).toBe(status)
+        const control = await brandNew()
+        const t = await setup([before])
+        expect(await toWaiting(t)).toEqual({ state: 'waiting', subject: K_T })
+        const waiting = stored(t, K_T)
+        expect(waiting.state).toBe('notFinished')
+        expect(waiting.previousRevokedAt).toBe(historyFor(status))
+        expect(waiting.pairingInFlight).toBeDefined()
+        for (const gone of GONE.filter((g) => g !== 'pairingInFlight')) expect(waiting).not.toHaveProperty(gone)
+        t.vta.rotate()
+        await t.driver.poll()
+        expect(await t.driver.settled()).toEqual({ state: 'active' })
+        expect([...t.connections.records.keys()]).toEqual([K_A])
+        expectFresh(stored(t, K_A), control, historyFor(status))
+      }
+    )
+
+    it.each([
+      ['expired by its state', (id: string) => old(id, { state: 'expired', grantType: 'temporary', expiresAt: past })],
+      ['active with its entry gone', (id: string) => old(id, { state: 'active', entryGoneAt: past })],
+    ])('a record replaced while %s leaves no previousRevokedAt, even one it carried', async (_, make) => {
+      const t = await setup([make(K_A)])
+      expect(await pairToConfirmed(t)).toEqual({ state: 'active' })
+      const record = stored(t, K_A)
+      expect(record).not.toHaveProperty('previousRevokedAt')
+      for (const gone of GONE) expect(record).not.toHaveProperty(gone)
+    })
+
+    const standing: Array<[string, (id: string) => AgentConnection]> = [
+      ['connected', (id) => connected(id)],
+      ['connected until a time to come', (id) => connected(id, { grantType: 'temporary', expiresAt: toCome })],
+      ['revoking (revoke not confirmed)', (id) => old(id, { state: 'revoking' })],
+    ]
+
+    it.each(standing)(
+      'CONTROL: the confirmed write never writes over a record that is %s, and the pairing is kept',
+      async (_, make) => {
+        const before = make(K_A)
+        expect(isContactStatus(statusOf(before, T0))).toBe(true)
+        const t = await setup([before])
+        expect(await pairToConfirmed(t)).toEqual({ state: 'kept', subject: K_A })
+        expect(t.connections.records.get(K_A)).toEqual(before)
+        expect(t.connections.records.size).toBe(1)
+      }
+    )
+
+    it.each(standing)("CONTROL: the waiting row's write never writes over a record that is %s", async (_, make) => {
+      const before = make(K_T)
+      const t = await setup([before])
+      expect(await toWaiting(t)).toEqual({ state: 'kept', subject: K_T })
+      expect(t.connections.records.get(K_T)).toEqual(before)
+      t.vta.rotate()
+      await t.driver.poll()
+      await t.driver.settled()
+      expect(t.connections.records.get(K_T)).toEqual(before)
+    })
   })
 })

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
@@ -8,7 +8,15 @@ import { testIdWithKey } from '../../../../utils/testable'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import ConnectNotice from '../../components/ConnectNotice'
 import type { HcpCopyLanguage } from '../copy'
-import { hcpWhatItSawText, type HcpWhatItSawResult, type WhatItSawRow } from '../whatItSaw/view'
+import type { HcpNoteState, HcpWhatItSawNotes } from '../whatItSaw/notes'
+import {
+  hcpWhatItSawText,
+  whatItSawNoteKey,
+  whatItSawNotesShown,
+  type HcpWhatItSawResult,
+  type WhatItSawNote,
+  type WhatItSawRow,
+} from '../whatItSaw/view'
 
 import { hcpLanguageOf } from './useHcpCopy'
 
@@ -39,6 +47,14 @@ const styles = StyleSheet.create({
   quiet: { fontFamily: 'SourceSans3-Regular', fontSize: 16, lineHeight: 22, color: AGENT_COLORS.muted },
   retry: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   retryText: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
+  // An opened read's notes, under its row, in from the row's icon.
+  notes: { paddingLeft: 40, paddingBottom: 14, gap: 12 },
+  note: { gap: 2 },
+  noteLoading: { alignSelf: 'flex-start' },
+  noteTitle: { fontFamily: 'SourceSans3-Bold', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
+  noteText: { fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
+  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  linkText: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
 })
 
 /**
@@ -81,6 +97,61 @@ export interface HcpWhatItSawViewProps {
    * Never offered on a refusal, which the same read would meet again.
    */
   onRetry?: () => void
+  /**
+   * The notes behind the reads (`useHcpReadNotes`). Given, a read that names notes opens on a tap: the view then asks
+   * `load` for its first notes, and for the rest on "Show all", and never before. Left out, no row opens.
+   */
+  notes?: HcpWhatItSawNotes
+}
+
+/** One note of an opened read: its text (and "Changed since it was read"), "deleted", a failure, or nothing. */
+const NoteLine: React.FC<{
+  state?: HcpNoteState
+  words: (line: Line) => string
+  onRetry: () => void
+  retryWord: string
+}> = ({ state, words, onRetry, retryWord }) => {
+  if (state === undefined || state.kind === 'loading') {
+    return <ActivityIndicator size="small" style={styles.noteLoading} />
+  }
+  if (state.kind === 'hidden') return null
+  if (state.kind === 'deleted') {
+    return (
+      <ThemedText style={styles.quiet} testID={testIdWithKey('HcpWhatItSawNoteDeleted')}>
+        {words({ key: 'WhatItSawNoteDeleted' })}
+      </ThemedText>
+    )
+  }
+  if (state.kind === 'failed') {
+    return (
+      <View>
+        <ThemedText style={styles.quiet} testID={testIdWithKey('HcpWhatItSawNoteFailed')}>
+          {words({ key: 'WhatItSawNoteFailed' })}
+        </ThemedText>
+        <TouchableOpacity
+          style={styles.link}
+          onPress={onRetry}
+          accessibilityRole="button"
+          accessibilityLabel={retryWord}
+          testID={testIdWithKey('HcpWhatItSawNoteRetry')}
+        >
+          <ThemedText style={styles.linkText}>{retryWord}</ThemedText>
+        </TouchableOpacity>
+      </View>
+    )
+  }
+  // Plain text only: the note's words as strings in a Text, never read as markup.
+  return (
+    <View style={styles.note} accessible testID={testIdWithKey('HcpWhatItSawNote')}>
+      {state.title ? <ThemedText style={styles.noteTitle}>{state.title}</ThemedText> : null}
+      <ThemedText style={styles.noteText}>{state.text}</ThemedText>
+      {state.changed ? (
+        <ThemedText style={styles.quiet} testID={testIdWithKey('HcpWhatItSawNoteChanged')}>
+          {words({ key: 'WhatItSawNoteChanged' })}
+        </ThemedText>
+      ) : null}
+    </View>
+  )
 }
 
 /**
@@ -96,15 +167,26 @@ export interface HcpWhatItSawViewProps {
  * - `more`: "Showing the earliest 500." under the rows.
  * - `error`: the unreachable line, with "Try again" when `onRetry` is given, or the refusal, with no retry. Whatever
  *   was read is still drawn.
+ * - A read that names notes opens on a tap (with `notes`): its first five notes are fetched then, and the rest on "Show
+ *   all"; each shows its text, "A note you've since deleted", "Couldn't load this note" with "Try again", or nothing
+ *   (`../whatItSaw/notes.ts` decides which). Nothing is fetched for a read not opened.
  * - `off` (the HCP flags were found off): nothing. No copy exists for it, on purpose (see the view model): with the
  *   flags off this screen is not reachable.
  *
  * A view: it reads nothing and calls nothing but its props. `HcpWhatItSawScreen` draws it, opened from "What it saw" on
  * the agent's list row (frame 52); the agent's details, the design's other way in, do not exist on the HCP lane yet.
  */
-const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, onRetry }) => {
+const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, onRetry, notes }) => {
   const { t, i18n } = useTranslation()
   const lang = hcpLanguageOf(i18n?.language ?? 'en')
+  // The rows opened, and those whose notes are all shown, by the row's place in the view.
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set())
+  const [all, setAll] = useState<ReadonlySet<number>>(() => new Set())
+  // A new view (a read again) may place its rows differently: every row starts closed.
+  useEffect(() => {
+    setOpen(new Set())
+    setAll(new Set())
+  }, [view])
   if (view === undefined) {
     return (
       <View style={styles.screen} testID={testIdWithKey('HcpWhatItSaw')}>
@@ -119,6 +201,21 @@ const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, o
   const hasRowsCard = view.rows.length > 0 || view.empty !== undefined
   const errorWords = view.error ? words(view.error) : undefined
   const canRetry = view.error?.key === 'WhatItSawUnreachable' && onRetry !== undefined
+  const retryWord = t('ConnectedAgents.TryAgain')
+
+  const toggle = (i: number, rowNotes: readonly WhatItSawNote[]) => {
+    // Opening is the only time a read's notes are asked for: its first ones, or all once "Show all" was pressed.
+    if (!open.has(i)) notes?.load(whatItSawNotesShown(rowNotes, all.has(i)))
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(i)) next.add(i)
+      return next
+    })
+  }
+  const showAll = (i: number, rowNotes: readonly WhatItSawNote[]) => {
+    notes?.load(rowNotes)
+    setAll((prev) => new Set(prev).add(i))
+  }
 
   return (
     <View style={styles.screen} testID={testIdWithKey('HcpWhatItSaw')}>
@@ -161,22 +258,75 @@ const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, o
           <View style={styles.card} testID={testIdWithKey('HcpWhatItSawRows')}>
             {view.rows.map((row, i) => {
               const text = words(row)
+              const rowNotes = 'notes' in row ? row.notes : undefined
+              const icon = (
+                <Icon
+                  name={WHAT_IT_SAW_ICONS[row.key]}
+                  size={26}
+                  color={AGENT_COLORS.primary}
+                  accessibilityElementsHidden
+                />
+              )
+              if (notes === undefined || rowNotes === undefined || rowNotes.length === 0) {
+                return (
+                  <View
+                    // Rows have no id of their own; their order is the view model's and never changes under the view.
+                    key={`${i}-${row.key}`}
+                    style={[styles.row, i > 0 && styles.rowRule]}
+                    accessible
+                    accessibilityLabel={text}
+                    testID={testIdWithKey('HcpWhatItSawRow')}
+                  >
+                    {icon}
+                    <ThemedText style={styles.rowText}>{text}</ThemedText>
+                  </View>
+                )
+              }
+              const cache: HcpWhatItSawNotes = notes
+              const expanded = open.has(i)
+              const shown = whatItSawNotesShown(rowNotes, all.has(i))
               return (
-                <View
-                  // Rows have no id of their own; their order is the view model's and never changes under the view.
-                  key={`${i}-${row.key}`}
-                  style={[styles.row, i > 0 && styles.rowRule]}
-                  accessible
-                  accessibilityLabel={text}
-                  testID={testIdWithKey('HcpWhatItSawRow')}
-                >
-                  <Icon
-                    name={WHAT_IT_SAW_ICONS[row.key]}
-                    size={26}
-                    color={AGENT_COLORS.primary}
-                    accessibilityElementsHidden
-                  />
-                  <ThemedText style={styles.rowText}>{text}</ThemedText>
+                <View key={`${i}-${row.key}`} style={i > 0 && styles.rowRule}>
+                  <TouchableOpacity
+                    style={styles.row}
+                    onPress={() => toggle(i, rowNotes)}
+                    accessibilityRole="button"
+                    accessibilityLabel={text}
+                    accessibilityState={{ expanded }}
+                    testID={testIdWithKey('HcpWhatItSawRow')}
+                  >
+                    {icon}
+                    <ThemedText style={styles.rowText}>{text}</ThemedText>
+                    <Icon
+                      name={expanded ? 'chevron-up' : 'chevron-down'}
+                      size={24}
+                      color={AGENT_COLORS.muted}
+                      accessibilityElementsHidden
+                    />
+                  </TouchableOpacity>
+                  {expanded ? (
+                    <View style={styles.notes} testID={testIdWithKey('HcpWhatItSawNotes')}>
+                      {shown.map((note) => (
+                        <NoteLine
+                          key={whatItSawNoteKey(note)}
+                          state={cache.states.get(whatItSawNoteKey(note))}
+                          words={words}
+                          onRetry={() => cache.retry(note)}
+                          retryWord={retryWord}
+                        />
+                      ))}
+                      {shown.length < rowNotes.length ? (
+                        <TouchableOpacity
+                          style={styles.link}
+                          onPress={() => showAll(i, rowNotes)}
+                          accessibilityRole="button"
+                          testID={testIdWithKey('HcpWhatItSawShowAll')}
+                        >
+                          <ThemedText style={styles.linkText}>{words({ key: 'WhatItSawShowAll' })}</ThemedText>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  ) : null}
                 </View>
               )
             })}

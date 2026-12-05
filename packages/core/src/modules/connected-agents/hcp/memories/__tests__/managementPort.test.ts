@@ -179,6 +179,36 @@ describe('the memories management port', () => {
       expect(validators[HCP_ENTRIES_GET_02].response(getAnswer(entry('Vegan', 2)))).toBe(true)
     })
 
+    it('sends the version asked for, beside the entryId, on 0.3 and 0.2 alike, valid against each schema', async () => {
+      const cases: [string[], string][] = [
+        [[...ALL, HCP_ENTRIES_GET_03], HCP_ENTRIES_GET_03],
+        [ALL, HCP_ENTRIES_GET_02],
+      ]
+      for (const [listing, type] of cases) {
+        const { port, sent } = fake(listing, () => getAnswer(entry('Vegan', 1)))
+        const result = await hcpManagementPort({ port }).get(ID, 1)
+        expect(result).toEqual({
+          ok: true,
+          value: { id: ID, version: 1, status: 'active', text: 'Vegan', language: 'en' },
+        })
+        expect(sent).toHaveLength(1)
+        expect(sent[0]).toMatchObject({ type, payload: { entryId: ID, version: 1 } })
+        expect(validators[type].request(sent[0].payload)).toBe(true)
+      }
+    })
+
+    // control: without a version, none is sent; a version that is not an integer of at least 1 sends nothing at all.
+    it('control: sends no version member when none is given, and nothing for a version that is not one', async () => {
+      const { port, sent } = fake([...ALL, HCP_ENTRIES_GET_03], () => getAnswer(entry('Vegan', 2)))
+      const svc = hcpManagementPort({ port })
+      await svc.get(ID)
+      expect(sent).toEqual([{ type: HCP_ENTRIES_GET_03, payload: { entryId: ID } }])
+      for (const bad of [0, -1, 1.5, Number.NaN]) {
+        expect(await svc.get(ID, bad)).toEqual({ ok: false, kind: 'invalidInput' })
+      }
+      expect(sent).toHaveLength(1)
+    })
+
     it('maps permissionDenied to notAvailable on 0.3 and 0.2 alike: one code, never "no such entry"', async () => {
       for (const listing of [[...ALL, HCP_ENTRIES_GET_03], ALL]) {
         const { port, sent } = fake(listing, () => refusal('permissionDenied'))

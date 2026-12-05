@@ -2,10 +2,10 @@
  * Agent connect, "What <name> saw" on the HCP lane as a view (step 7.29, C4; backlog 4 part 11; canvas frame 53).
  * A view only: nothing here reads the VTA.
  */
-import { fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render } from '@testing-library/react-native'
 import { readFileSync } from 'fs'
 import path from 'path'
-import React from 'react'
+import React, { useMemo, useSyncExternalStore } from 'react'
 import { ActivityIndicator } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
@@ -25,7 +25,10 @@ import {
   WHAT_IT_SAW_SUMMARY,
   WHAT_IT_SAW_VIEWS,
 } from '../../../__tests__/fixtures/screenStatesHcpWhatItSaw'
+import type { HcpManagementResult, HcpMemoryEntry } from '../../memories/managementPort'
+import type { HcpAuditEvent } from '../../whatItSaw/audit'
 import { WHAT_IT_SAW_COPY } from '../../whatItSaw/copy'
+import { createHcpNotesCache, type HcpNotesPort } from '../../whatItSaw/notes'
 import { hcpWhatItSawText, hcpWhatItSawView, type HcpWhatItSawView as ViewModel } from '../../whatItSaw/view'
 import HcpWhatItSawView, { WHAT_IT_SAW_ICONS, whatItSawWords } from '../HcpWhatItSawView'
 
@@ -200,6 +203,195 @@ describe('HcpWhatItSawView', () => {
     const tree = show(<HcpWhatItSawView view={v} formatTime={formatTime} />)
     expect(tree.getAllByTestId(id('HcpWhatItSawRow'))).toHaveLength(3)
     expect(tree.queryByText(/at 11:45/)).toBeNull()
+  })
+})
+
+describe('HcpWhatItSawView: the notes a read disclosed', () => {
+  const GRANT = WHAT_IT_SAW_AGENT.grantIds[0]
+  const note = (n: number) => `urn:uuid:00000000-0000-4000-9000-${String(n).padStart(12, '0')}`
+  const until = '2026-11-27T12:30:00.000Z'
+  const readOf = (n: number, timestamp: string, entries: number[]): HcpAuditEvent => ({
+    eventId: `urn:uuid:00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    eventType: 'context.read',
+    timestamp,
+    grantId: GRANT,
+    categories: ['general_preferences'],
+    purpose: 'https://registry.trustoverip.org/dtg/purpose/personalisation/1',
+    outcome: null,
+    disclosed: entries.map((e) => ({ entryId: note(e), version: 1, useUntil: until })),
+  })
+  // Newest first on the screen: the read of notes 1 to 7, then the read of note 8.
+  const notesView = (first: number[] = [1, 2, 3, 4, 5, 6, 7], second: number[] = [8]): ViewModel => {
+    const v = hcpWhatItSawView(
+      WHAT_IT_SAW_AGENT,
+      {
+        events: [readOf(1, '2026-11-27T11:20:00.000Z', second), readOf(2, '2026-11-27T11:42:00.000Z', first)],
+        cut: false,
+      },
+      { ok: true, value: undefined },
+      WHAT_IT_SAW_NOW
+    )
+    if ('off' in v) throw new Error('off')
+    return v
+  }
+
+  type Answer = HcpManagementResult<HcpMemoryEntry>
+  const text = (id: string, version: number, value: string, status = 'active'): Answer => ({
+    ok: true,
+    value: { id, version, status, text: value, language: 'en' },
+  })
+  /** The person's own notes: note n, version 1, reads "Note n", unless `answer` says otherwise. */
+  function notesPort(answer: (entryId: string, version?: number) => Answer | undefined = () => undefined) {
+    const calls: { entryId: string; version?: number }[] = []
+    const port: HcpNotesPort = {
+      get: async (entryId, version) => {
+        calls.push(version === undefined ? { entryId } : { entryId, version })
+        return answer(entryId, version) ?? text(entryId, 1, `Note ${Number(entryId.slice(-12))}`)
+      },
+    }
+    return { port, calls }
+  }
+
+  const Harness: React.FC<{ view: ViewModel; port: HcpNotesPort }> = ({ view, port }) => {
+    const cache = useMemo(() => createHcpNotesCache(port), [port])
+    const states = useSyncExternalStore(cache.subscribe, cache.snapshot)
+    return (
+      <HcpWhatItSawView view={view} formatTime={formatTime} notes={{ states, load: cache.load, retry: cache.retry }} />
+    )
+  }
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  const openRow = async (tree: ReturnType<typeof show>, i: number) => {
+    fireEvent.press(tree.getAllByTestId(id('HcpWhatItSawRow'))[i])
+    await settle()
+  }
+  const W = (key: keyof typeof WHAT_IT_SAW_COPY) => WHAT_IT_SAW_COPY[key].en
+
+  it('fetches nothing until a read is opened, then only its first five, the rest on "Show all", never twice', async () => {
+    const vta = notesPort()
+    const view = notesView()
+    const tree = show(<Harness view={view} port={vta.port} />)
+    await settle()
+    // control: drawing the list asks for no note.
+    expect(vta.calls).toEqual([])
+    expect(tree.queryByTestId(id('HcpWhatItSawNotes'))).toBeNull()
+
+    await openRow(tree, 0)
+    expect(vta.calls).toEqual([1, 2, 3, 4, 5].map((n) => ({ entryId: note(n), version: 1 })))
+    expect(tree.getAllByTestId(id('HcpWhatItSawNote'))).toHaveLength(5)
+    expect(tree.getByText('Note 5')).toBeTruthy()
+    expect(tree.queryByText('Note 6')).toBeNull()
+
+    fireEvent.press(tree.getByTestId(id('HcpWhatItSawShowAll')))
+    await settle()
+    expect(vta.calls.map((c) => c.entryId)).toEqual([1, 2, 3, 4, 5, 6, 7].map(note))
+    expect(tree.getByText('Note 7')).toBeTruthy()
+    expect(tree.queryByTestId(id('HcpWhatItSawShowAll'))).toBeNull()
+
+    // A redraw, and closing and opening the read again, fetch nothing more; the other read was never fetched.
+    tree.rerender(
+      <BasicAppContext>
+        <Harness view={view} port={vta.port} />
+      </BasicAppContext>
+    )
+    await openRow(tree, 0)
+    await openRow(tree, 0)
+    expect(tree.getByText('Note 7')).toBeTruthy()
+    expect(vta.calls).toHaveLength(7)
+    expect(vta.calls.some((c) => c.entryId === note(8))).toBe(false)
+  })
+
+  it('a read of five notes or fewer shows them all, with no "Show all"', async () => {
+    const vta = notesPort()
+    const tree = show(<Harness view={notesView()} port={vta.port} />)
+    await openRow(tree, 1)
+    expect(vta.calls).toEqual([{ entryId: note(8), version: 1 }])
+    expect(tree.getByText('Note 8')).toBeTruthy()
+    expect(tree.queryByTestId(id('HcpWhatItSawShowAll'))).toBeNull()
+  })
+
+  it('shows the version read; a newer current one (the version refused) says "Changed since it was read"', async () => {
+    const vta = notesPort((entryId, version) => {
+      if (entryId === note(1)) return text(entryId, 1, 'Name: Maya Rivera')
+      if (entryId === note(2))
+        return version === undefined ? text(entryId, 3, 'Grade: 11') : { ok: false, kind: 'notAvailable' }
+      return undefined
+    })
+    const tree = show(<Harness view={notesView([1, 2])} port={vta.port} />)
+    await openRow(tree, 0)
+    expect(tree.getByText('Name: Maya Rivera')).toBeTruthy()
+    expect(tree.getByText('Grade: 11')).toBeTruthy()
+    // One "changed" line: under the newer note only (control: the version read has none).
+    expect(tree.getAllByText(W('WhatItSawNoteChanged'))).toHaveLength(1)
+    const [exact, newer] = tree.getAllByTestId(id('HcpWhatItSawNote'))
+    expect(exact.findAll((n) => n.props.testID === id('HcpWhatItSawNoteChanged'))).toHaveLength(0)
+    expect(newer.findAll((n) => n.props.testID === id('HcpWhatItSawNoteChanged')).length).toBeGreaterThan(0)
+    expect(vta.calls).toEqual([
+      { entryId: note(1), version: 1 },
+      { entryId: note(2), version: 1 },
+      { entryId: note(2) },
+    ])
+  })
+
+  it('a note the person withdrew reads "A note you\'ve since deleted"', async () => {
+    const vta = notesPort((entryId) => text(entryId, 1, 'Grade: 10', 'deleted'))
+    const tree = show(<Harness view={notesView([1])} port={vta.port} />)
+    await openRow(tree, 0)
+    expect(tree.getByTestId(id('HcpWhatItSawNoteDeleted'))).toBeTruthy()
+    expect(tree.getByText(W('WhatItSawNoteDeleted'))).toBeTruthy()
+    expect(tree.queryByText('Grade: 10')).toBeNull()
+    expect(tree.queryByTestId(id('HcpWhatItSawNoteFailed'))).toBeNull()
+  })
+
+  it("a note refused as not the person's own shows nothing at all; control: their own note shows its text", async () => {
+    const vta = notesPort((entryId) =>
+      entryId === note(1)
+        ? { ok: false, kind: 'notAvailable' }
+        : entryId === note(2)
+          ? text(note(9), 1, 'Not yours')
+          : undefined
+    )
+    const tree = show(<Harness view={notesView([1, 2, 3])} port={vta.port} />)
+    await openRow(tree, 0)
+    expect(tree.getAllByTestId(id('HcpWhatItSawNote'))).toHaveLength(1)
+    expect(tree.getByText('Note 3')).toBeTruthy()
+    expect(tree.queryByText('Not yours')).toBeNull()
+    for (const key of ['HcpWhatItSawNoteDeleted', 'HcpWhatItSawNoteFailed', 'HcpWhatItSawNoteChanged']) {
+      expect(tree.queryByTestId(id(key))).toBeNull()
+    }
+    // The row keeps its own words.
+    expect(tree.getAllByTestId(id('HcpWhatItSawRow'))[0].props.accessibilityLabel).toBe(
+      'Read your general preferences to personalize its answers for you, at 11:42'
+    )
+  })
+
+  it('a failed fetch says "Couldn\'t load this note", and "Try again" fetches it again', async () => {
+    let up = false
+    const vta = notesPort(() => (up ? undefined : { ok: false, kind: 'unreachable' }))
+    const tree = show(<Harness view={notesView([1])} port={vta.port} />)
+    await openRow(tree, 0)
+    expect(tree.getByText(W('WhatItSawNoteFailed'))).toBeTruthy()
+    expect(tree.queryByText('Note 1')).toBeNull()
+    up = true
+    fireEvent.press(tree.getByTestId(id('HcpWhatItSawNoteRetry')))
+    await settle()
+    expect(tree.getByText('Note 1')).toBeTruthy()
+    expect(tree.queryByTestId(id('HcpWhatItSawNoteFailed'))).toBeNull()
+    expect(vta.calls).toEqual([
+      { entryId: note(1), version: 1 },
+      { entryId: note(1), version: 1 },
+    ])
+  })
+
+  // control: with no notes given, a row is no button and opens nothing.
+  it('control: without notes, a read row is not a button and opens nothing', () => {
+    const tree = show(<HcpWhatItSawView view={notesView()} formatTime={formatTime} />)
+    const row = tree.getAllByTestId(id('HcpWhatItSawRow'))[0]
+    expect(row.props.accessibilityRole).toBeUndefined()
+    fireEvent.press(row)
+    expect(tree.queryByTestId(id('HcpWhatItSawNotes'))).toBeNull()
   })
 })
 

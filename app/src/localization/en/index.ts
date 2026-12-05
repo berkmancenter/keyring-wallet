@@ -204,6 +204,7 @@ const translation = {
     "EnableSharedConnect": "Connect from a shared code (experimental)",
     "EnableSharedConnectInvite": "Show a code for others to scan (experimental; needs the switch above)",
     "EnableD63Pairing": "Pair agents with a number from the terminal (experimental)",
+    "EnableOpenIdLinks": "Open OpenID credential offers and presentation requests (experimental)",
     "EnableRoomNameWriting": "Let me give myself a name in rooms (experimental)",
     "LinkedAgentsPreview": "Preview linked agents (example data)",
     "EnableTrustedApprovers": "Trusted approvers: someone you trust approves for you (experimental). Turn it on on both phones: while it's off, requests to be an approver are ignored.",

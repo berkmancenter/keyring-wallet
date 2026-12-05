@@ -38,6 +38,9 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   // Approved by Alberto 12-02 as a stopgap; removed with pairCommand.ts when D63 lands, never quoted in §6.
   PairCommandShareLine: 'stopgap until D63 (Alberto 12-02, after 283.4): the line beside Share for the pairing command',
   PairCommandHowTo: 'stopgap until D63 (Alberto 12-02): opens the getting-started page under the Share line',
+  PairShareStep1: 'stopgap until D63 (12-05): the first of the two steps Share sends, above the pairing command',
+  PairShareStep2:
+    "stopgap until D63 (12-05): the second step Share sends, above the start command; the folder the plugin was added to Claude Code in, not the plugin's own",
   // Run 1 F5 (Alberto, approved 12-01); §6 quotes it in the plan and canvas change that follows.
   ChatWhereItAnswers: 'run 1 F5 (approved 12-01): the way forward under the chat strip, never "not running"',
   AddRoomRefused: 'backlog 3 ruling 2 (step 7.13): the VTA refused the room add; §6 and §3.10 give no words',
@@ -144,6 +147,14 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     'one scan (12-05): the name the scanned code gave, used as the name with nothing to type; never "AI agent"',
   HcpChangeName: "one scan (12-05): opens the name field, pre-filled with the code's name, under that title",
   HcpNameThisSite: 'one scan (12-05): the HCP name step with no name from the code, where "Name this agent" was',
+  // Agent's own profile access, 12-05 (approved as written, kept here until §6 quotes them): the agent's details while
+  // the HCP connection its binding joins to it is live (`linked/rows.ts`, `profileAccessOf`).
+  ProfileAccessUntil: "agent's own profile access, 12-05: the details line while its grant is live, with its end",
+  ProfileAccess: "agent's own profile access, 12-05: as above, for a grant with no end",
+  StopProfileAccess: "agent's own profile access, 12-05: the button that ends only the grant, under that line",
+  StopProfileAccessTitle: "agent's own profile access, 12-05: the question before it, naming the agent",
+  StopProfileAccessBody: "agent's own profile access, 12-05: its body, saying the agent stays connected",
+  StopProfileAccessStop: "agent's own profile access, 12-05: the question's Stop button, beside Cancel",
 }
 
 /**

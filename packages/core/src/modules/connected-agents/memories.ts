@@ -89,6 +89,13 @@ export function isUnrestrictedAdministrator(who: { roles?: string[]; scopes?: st
   return !!who && Array.isArray(who.roles) && who.roles.includes('admin') && (who.scopes ?? []).length === 0
 }
 
+/**
+ * Whether `id` is a memory an agent may be told it holds (settings 1.0 `memories`): an agent's own memory, or a context
+ * that is a memory by {@link isMemoryContext}. Never the persona context, its children (a room's persona context among
+ * them) or the VTA's default.
+ */
+export const isAgentMemoryId = (id: string): boolean => isOwnMemory(id) || isMemoryContext(id)
+
 const isMemoryContext = (id: string) =>
   !NOT_MEMORIES.includes(id) &&
   !id.startsWith(AGENT_CONTEXT_PREFIX) &&
