@@ -8,6 +8,11 @@
  * **The revoke** is this file's own `revokeAgentConnection(deps, agentId)`, with `deps` from `useRevokeDeps()`, imported
  * by a relative path: the release gate (`connected-agents/__tests__/releaseGate.test.ts`) counts Revoke as wired only
  * for a call in a routed file outside the module, and a wrapper hook inside the module would not count.
+ *
+ * **Its own profile access (12-05).** Where the VTA serves HCP, an agent whose binding joins an HCP connection to it
+ * (`linked/rows.ts`, `profileAccessOf`) shows "Can read your profile until <time>" while that grant is live, with "Stop
+ * profile access", which asks first and then ends only the grant, through the HCP revoke of that one connection
+ * (`useHcpActions().revoke`, `revokeHcpGrant`). The agent stays connected.
  */
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -19,6 +24,7 @@ import {
   useAgentConnection,
   useAgentConnections,
   useAnswersOthers,
+  useConnectedAgentsServices,
   useKeepConnectedOffered,
   useMemories,
   useMemoryCounts,
@@ -28,6 +34,13 @@ import {
 import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFlag'
 import AnswersOthersConfirmSheet from '../../modules/connected-agents/screens/AnswersOthersConfirmSheet'
 import { useAgentChatService } from '../../modules/connected-agents/chat/useAgentChat'
+import { useHcpActions, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
+import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
+import { hcpHandle } from '../../modules/connected-agents/hcp/status'
+import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
+import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
+import { profileAccessOf } from '../../modules/connected-agents/linked/rows'
+import type { AgentConnection } from '../../modules/connected-agents/types'
 import { MEMORY_COUNT_WARNING } from '../../modules/connected-agents/memories'
 import { useAgentOwnerName } from '../../modules/connected-agents/ownerName'
 import { TEMPORARY_GRANT_MS } from '../../modules/connected-agents/pairing'
@@ -35,6 +48,7 @@ import { revokeAgentConnection } from '../../modules/connected-agents/revoke'
 import AgentDetailsView, {
   type AgentDetailsData,
   type MemoryCountData,
+  type ProfileAccessData,
 } from '../../modules/connected-agents/screens/AgentDetailsView'
 import ChangeMemoriesView from '../../modules/connected-agents/screens/ChangeMemoriesView'
 import ExtendSheet from '../../modules/connected-agents/screens/ExtendSheet'
@@ -412,6 +426,102 @@ const AnswersOthersWiring: React.FC<{
   )
 }
 
+/** Names as typed in a question: i18next's escaping would print an apostrophe as &#39;. */
+const RAW = { interpolation: { escapeValue: false } }
+
+type HcpRevokeAnswer = Awaited<ReturnType<ReturnType<typeof useHcpActions>['revoke']>>
+
+/**
+ * The agent's own profile access (12-05), for its details: mounted only where the VTA serves HCP (`useHcpLane()` is
+ * `hcp`, where the HCP ports are). It reads the agent-connect records and the phone's own HCP records (no VTA), on
+ * mount, on each return to the screen and after each stop, and gives the view `profileAccessOf`'s live connection.
+ *
+ * "Stop profile access" asks first ("Stop “<name>” reading your profile?"); Cancel does nothing. Stop ends only that
+ * connection's grant (`useHcpActions().revoke`): the agent-connect record is not touched. When it went through, the
+ * line goes with the re-read. When it did not, the HCP revoke's own words say why (`RevokeRefused`,
+ * `RevokeUnreachable`, …), as the HCP Revoke sheet words them; a throw or an answer with no words is `FailGeneric`, as
+ * there. A record or connection that could not be read draws nothing: never a guessed access.
+ */
+const ProfileAccessWiring: React.FC<{
+  agentId: string
+  name: string
+  navigation: AgentDetailsScreenProps['navigation']
+  children: (profileAccess: ProfileAccessData | undefined) => React.ReactNode
+}> = ({ agentId, name, navigation, children }) => {
+  const { t } = useTranslation()
+  const hcpWords = useHcpCopy()
+  const services = useConnectedAgentsServices()
+  const { store } = useHcpPorts()
+  const actions = useHcpActions()
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
+  const [read, setRead] = useState<{ records: AgentConnection[]; connections: HcpConnection[] }>()
+  const load = useCallback(async () => {
+    try {
+      const [records, connections] = await Promise.all([services.listConnections(), store.list()])
+      if (live.current) setRead({ records, connections })
+    } catch {
+      // Not read: what was read last stands (nothing at first).
+    }
+  }, [services, store])
+  useEffect(() => {
+    void load()
+  }, [load])
+  useEffect(() => navigation.addListener('focus', () => void load()), [navigation, load])
+  const [stopping, setStopping] = useState(false)
+  const [line, setLine] = useState<string>()
+  const access = read ? profileAccessOf(agentId, read.records, read.connections, services.clock()) : undefined
+  const handle = access ? hcpHandle(access.connection) : undefined
+  const stop = useCallback(
+    async (id: string) => {
+      setStopping(true)
+      setLine(undefined)
+      let result: HcpRevokeAnswer | undefined
+      try {
+        result = await actions.revoke(id)
+      } catch {
+        result = undefined
+      }
+      if (!live.current) return
+      setStopping(false)
+      // `missing` is closed as a success is, as the HCP Revoke sheet does: the re-read shows what is there.
+      if (result && (result.ok || 'missing' in result)) setLine(undefined)
+      else if (result && 'message' in result) setLine(hcpWords(result.message.key, result.message.params))
+      else setLine(t('ConnectedAgents.FailGeneric'))
+      void load()
+    },
+    [actions, hcpWords, t, load]
+  )
+  const ask = useCallback(() => {
+    if (!handle || stopping) return
+    Alert.alert(
+      t('ConnectedAgents.StopProfileAccessTitle', { name, ...RAW }),
+      t('ConnectedAgents.StopProfileAccessBody'),
+      [
+        { text: t('Global.Cancel'), style: 'cancel' },
+        { text: t('ConnectedAgents.StopProfileAccessStop'), style: 'destructive', onPress: () => void stop(handle) },
+      ]
+    )
+  }, [handle, stopping, t, name, stop])
+  const given: ProfileAccessData | undefined =
+    access || line
+      ? {
+          live: access
+            ? { until: access.until === undefined ? undefined : formatAgentTime(Date.parse(access.until)) }
+            : undefined,
+          onStop: ask,
+          stopping,
+          line,
+        }
+      : undefined
+  return <>{children(given)}</>
+}
+
 type Sheet = 'memories' | 'extend' | 'revoke' | 'keepConnected' | undefined
 
 type AgentDetailsScreenProps = StackScreenProps<MyAgentStackParams, Screens.AgentDetails>
@@ -429,6 +539,8 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   const keepConnectedOffered = useKeepConnectedOffered(agentId)
   // "Message" only while the chat service is mounted (fb-C4's AgentChatProvider): never a button to a chat that isn't.
   const chat = useAgentChatService()
+  // The agent's own profile access (12-05), only where the VTA serves HCP: elsewhere no HCP hook is called.
+  const hcpServed = useHcpLane() === 'hcp'
   const contextIds = useMemo(() => agent?.memories.map((m) => m.id) ?? [], [agent])
   const counted = useMemoryCounts(agentId, contextIds)
   // The names' listing failed (283.7): the view says so, and "Try again" lists them, then reads the agent again.
@@ -586,9 +698,10 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
   // until it lands the details said "Connected" with Revoke still offered. Revoked is final, so it is kept.
   const revoked = revokedHere === agentId || agent.status === 'revoked'
   const row = revoked ? { ...agentRow(agent), status: 'revoked' as const } : agentRow(agent)
-  const details = (p1?: AgentDetailsP1) => (
+  const details = (p1?: AgentDetailsP1, profileAccess?: ProfileAccessData) => (
     <AgentDetailsView
       {...p1}
+      profileAccess={profileAccess}
       agent={{ ...row, ownerName: ownerName ?? agent.ownerName ?? '' }}
       counts={counts}
       warnAbove={MEMORY_COUNT_WARNING}
@@ -614,14 +727,22 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
       onOpenMemories={memoriesList ? () => openInAgentsTab(tabNavigation, Screens.AgentMemories) : undefined}
     />
   )
+  const withRooms = (profileAccess?: ProfileAccessData) =>
+    rooms ? (
+      <AnswersOthersWiring agentId={agentId} name={agent.name}>
+        {(answersOthers) => details({ handle: agent.handle, persona, actNames, answersOthers }, profileAccess)}
+      </AnswersOthersWiring>
+    ) : (
+      details(undefined, profileAccess)
+    )
   return (
     <>
-      {rooms ? (
-        <AnswersOthersWiring agentId={agentId} name={agent.name}>
-          {(answersOthers) => details({ handle: agent.handle, persona, actNames, answersOthers })}
-        </AnswersOthersWiring>
+      {hcpServed ? (
+        <ProfileAccessWiring agentId={agentId} name={agent.name} navigation={navigation}>
+          {withRooms}
+        </ProfileAccessWiring>
       ) : (
-        details()
+        withRooms()
       )}
       {sheet === 'memories' ? <ChangeMemoriesSheet agent={agent} onChanged={refresh} onClose={close} /> : null}
       {sheet === 'extend' ? (
