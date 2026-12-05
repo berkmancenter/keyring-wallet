@@ -1149,7 +1149,7 @@
     "Join": "Entrar em uma comunidade",
     "VtaClaim": "Configurar seu VTA",
     "SharedConnect": "Conectar com alguém",
-    "VtaAsk": "Qual VTA?",
+    "VtaAsk": "Conectar um site",
     "VtaTrustedApprovers": "Quem aprova",
     "VtaApproverPerson": "Aprovador",
     "GuardianCardReceive": "Cartão de responsável",
@@ -2903,8 +2903,8 @@
     "Done": "Concluído"
   },
   "VtaAsk": {
-    "ConfirmTitle": "Dizer a {{site}} qual VTA consultar?",
-    "ConfirmBody": "O Keyring envia agora ao site o endereço do seu VTA, antes de você aprovar qualquer coisa. O site ainda não pode ver nada no seu VTA até você aprovar. Se você tocar em Não, o site só fica sabendo que a resposta é não.",
+    "ConfirmTitle": "Conectar {{site}} ao seu VTA?",
+    "ConfirmBody": "O Keyring dá agora a {{site}} o endereço do seu VTA, aquele ao qual este telefone está vinculado, antes de você aprovar qualquer coisa. O site ainda não pode ver nada no seu VTA até você aprovar. Se você tocar em Não, o site só fica sabendo que a resposta é não.",
     "ThisSite": "este site",
     "Name": "O nome do site",
     "NameChecked": "Este nome foi verificado?",

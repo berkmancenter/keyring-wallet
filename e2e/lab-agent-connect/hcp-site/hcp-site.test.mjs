@@ -343,7 +343,8 @@ test("page: one scan offered first, the paste box behind it; its code, then its 
   });
   assert.match(asking, /AI agents → Memory access → Connect an agent/);
   assert.match(asking, /<svg/);
-  assert.match(asking, /gives this site your VTA's address, and nothing else/);
+  assert.match(asking, /connect this site to your VTA/);
+  assert.match(asking, /gives this site your VTA's address \(the one your phone is linked to\), and nothing else/);
   assert.match(asking, /http-equiv="refresh"/, "the page follows the phone's answer");
   const number = renderPage({
     phase: "waiting",

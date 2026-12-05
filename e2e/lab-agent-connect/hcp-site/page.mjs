@@ -38,7 +38,7 @@ function body(s) {
       return `${intro}
 <form method="post" action="/start"><input type="hidden" name="how" value="one-scan">
 <button type="submit">Connect</button></form>
-<p class="note">One code to scan: your phone tells this site which VTA to ask, then you approve with a number.</p>
+<p class="note">One code to scan: your phone connects this site to your VTA, then you approve with a number.</p>
 ${error}
 <details><summary>Paste your VTA's address instead</summary>
 ${paste}
@@ -50,7 +50,7 @@ ${paste}
       return `<h2>Scan with Keyring</h2>
 <p>In Keyring: <b>AI agents → Memory access → Connect an agent</b>, then scan this code (or paste the link below).</p>
 ${s.qr ? `<div class="qr">${qrSvg(s.qr, 5)}</div>` : `<p>(The code's picture is not ready yet.)</p>`}
-<p>Keyring asks whether to tell this site which VTA to ask. <b>Yes</b> gives this site your VTA's address, and nothing else; then you name the agent and type a number. <b>No</b> tells the site no.</p>
+<p>Keyring asks whether to connect this site to your VTA. <b>Yes</b> gives this site your VTA's address (the one your phone is linked to), and nothing else; then you name the agent and type a number. <b>No</b> tells the site no.</p>
 <details><summary>Link (to paste instead of scanning)</summary><textarea readonly rows="4">${esc(s.link)}</textarea></details>
 <p>Waiting for your phone…</p>`;
     case "waiting":
