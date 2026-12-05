@@ -66,18 +66,25 @@ export interface ConnectNumberViewProps {
    * the memory-access connect passes its own neutral words, since its code may come from a site as well as a terminal.
    */
   title?: string
+  /** The line under the title. Left out, the base pairing's "Type the … digits your terminal shows. You get one try." */
+  body?: string
+  /** The field's screen-reader label. Left out, the base pairing's "Number from your terminal". */
+  fieldLabel?: string
 }
 
 /**
  * "Enter the number from your terminal" (§6 "Number step"; canvas frame 3): a cell per digit over one numeric field
  * labelled "Number from your terminal", each digit announced as it is typed, "Continue" once every cell is filled,
- * and "Cancel". The number is never shown by Keyring: the person types what their terminal shows.
+ * and "Cancel". The number is never shown by Keyring: the person types what their terminal shows. Those are the base
+ * pairing's words; the memory-access connect passes its own title, body and label, true for a site and a terminal alike.
  */
 const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({
   onSubmit,
   onCancel,
   cells = MATCH_NUMBER_DIGITS,
   title,
+  body,
+  fieldLabel,
 }) => {
   const { t } = useTranslation()
   const input = useRef<TextInput>(null)
@@ -104,7 +111,7 @@ const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({
     onSubmit(value)
   }
 
-  const body = cells === 4 ? 'ConnectedAgents.NumberBodyFourDigits' : 'ConnectedAgents.NumberBodyTwoDigits'
+  const bodyKey = cells === 4 ? 'ConnectedAgents.NumberBodyFourDigits' : 'ConnectedAgents.NumberBodyTwoDigits'
   return (
     <KeyboardAvoidingView
       ref={keyboard.ref}
@@ -118,7 +125,7 @@ const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({
         <ThemedText style={styles.title} accessibilityRole="header">
           {title ?? t('ConnectedAgents.NumberTitle')}
         </ThemedText>
-        <ThemedText style={styles.line}>{t(body)}</ThemedText>
+        <ThemedText style={styles.line}>{body ?? t(bodyKey)}</ThemedText>
         <Pressable onPress={() => input.current?.focus()} accessible={false}>
           <DigitCells value={value} cells={cells} current={value.length} />
         </Pressable>
@@ -133,7 +140,7 @@ const ConnectNumberView: React.FC<ConnectNumberViewProps> = ({
           autoFocus
           editable={!sent}
           textContentType="oneTimeCode"
-          accessibilityLabel={t('ConnectedAgents.NumberFieldLabel')}
+          accessibilityLabel={fieldLabel ?? t('ConnectedAgents.NumberFieldLabel')}
           onSubmitEditing={submit}
           testID={testIdWithKey('ConnectNumberField')}
         />

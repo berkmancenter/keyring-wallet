@@ -1847,9 +1847,9 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     )
 
     it.each([
-      [{ state: 'expired', message: { key: 'CodeExpired' } }],
+      [{ state: 'expired', message: { key: 'CodeExpiredStartAgain' } }],
       [{ state: 'alreadyApproved', message: { key: 'AlreadyApproved' } }],
-      [{ state: 'wrongNumber', message: { key: 'WrongNumber' } }],
+      [{ state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } }],
       [{ state: 'approved', view: HCP_VIEW }],
       [{ state: 'cancelled', message: { key: 'ApproveCancelled' } }],
     ])('HcpConnect that ended (%j) is not a connect in progress', (state) => {
@@ -2089,8 +2089,12 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       // Neutral words for a site's code and a terminal's alike (12-05), not the base pairing's terminal title.
       expect(view.getByText('Enter the number shown where you started this.')).toBeTruthy()
       expect(view.queryByText('ConnectedAgents.NumberTitle')).toBeNull()
-      // HCP's number is four digits (`hcp/matchNumber.ts`): the base view's four-digit words.
-      expect(view.getByText('ConnectedAgents.NumberBodyFourDigits')).toBeTruthy()
+      // HCP's number is four digits (`hcp/matchNumber.ts`), said in neutral words, as the title (12-05).
+      expect(view.getByText('Type the four digits shown where you started this. You get one try.')).toBeTruthy()
+      expect(view.queryByText('ConnectedAgents.NumberBodyFourDigits')).toBeNull()
+      expect(view.getByTestId(id('ConnectNumberField')).props.accessibilityLabel).toBe(
+        'Number shown where you started this'
+      )
       expect(view.getAllByTestId(id('ConnectNumberCell'), { includeHiddenElements: true })).toHaveLength(4)
       expect(flow.typeNumber).not.toHaveBeenCalled()
       fireEvent.changeText(view.getByTestId(id('ConnectNumberField')), '4821')
@@ -2166,6 +2170,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
     it("Done is the base Connected view, and See details opens the new connection's details in its place", () => {
       const { view, nav } = named({ state: 'approved', view: HCP_VIEW })
+      // A memory-access reader is no "AI agent" (12-05): Done draws no such mark. The base Done keeps it (above).
+      expect(view.queryByTestId(id('AgentTag'))).toBeNull()
       fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
       expect(nav.replace).toHaveBeenCalledWith(Screens.HcpAgentDetails, {
         connectionId: HCP_CLIENT,
@@ -2177,7 +2183,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     })
 
     it('an end (expired) draws its notice, and Close goes back to the list', () => {
-      const { view, nav } = named({ state: 'expired', message: { key: 'CodeExpired' } })
+      const { view, nav } = named({ state: 'expired', message: { key: 'CodeExpiredStartAgain' } })
       fireEvent.press(view.getByTestId(id('HcpConnectEndClose')))
       expect(nav.navigate).toHaveBeenCalledWith(Screens.AiAgents)
     })
@@ -2357,14 +2363,18 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
     })
 
-    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', async () => {
+    // 12-05: a memory-access reader's details draw no "Answers other people" row and no "AI agent" mark. The wiring
+    // (useHcpAnswers for the grant's Client Operator) is kept for when the row comes back.
+    it('reads useHcpAnswers for the grant\'s Client Operator, but draws no "Answers on" row and no "AI agent" mark', async () => {
       mockHooks.useHcpConnections = jest.fn(() => ({
         connections: [{ ...HCP_CONNECTION, operator: { id: 'did:web:labs.example', name: 'Example Labs' } }],
         loading: false,
         refresh: jest.fn(async () => undefined),
       }))
       const view = details()
-      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      await act(async () => undefined)
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      expect(view.queryByTestId(id('AgentTag'))).toBeNull()
       expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(
         { connectionId: HCP_CONNECTION.id, name: 'Notes helper', operatorId: 'did:web:labs.example' },
         'en'
@@ -2390,24 +2400,21 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(reload).toHaveBeenCalledTimes(1)
     })
 
-    it('"Answers on" asks first, then turns on through useHcpAnswers().change', async () => {
+    it('no "Answers on" switch to press, so nothing is turned on', async () => {
       const view = details()
-      fireEvent.press(await view.findByTestId(id('HcpAnswersSwitch')))
-      expect(view.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
+      await act(async () => undefined)
+      expect(view.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
+      expect(view.queryByTestId(id('HcpAnswersSheet'))).toBeNull()
       expect(hcpAnswers.change).not.toHaveBeenCalled()
-      await act(async () => {
-        fireEvent.press(view.getByTestId(id('HcpAnswersConfirm')))
-      })
-      expect(hcpAnswers.change).toHaveBeenCalledTimes(1)
-      expect(hcpAnswers.change).toHaveBeenCalledWith('on')
     })
 
     // What else the details draw while connected: none of it hangs on whether the VTA lists the directive's task.
     const others = ['HcpAgentDetails', 'HcpAgentDetailsStatus', 'HcpAgentDetailsWhatItSaw', 'HcpAgentDetailsRevoke']
 
-    it('the VTA lists hcp/directives/set/0.1: "Answers other people" is drawn, with the rest of the details', async () => {
+    it('the VTA lists hcp/directives/set/0.1: still no "Answers other people" row (12-05), and the rest of the details', async () => {
       const view = details()
-      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      await act(async () => undefined)
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
       for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
       expect(served).toHaveBeenCalled()
     })
@@ -2429,16 +2436,16 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
     })
 
-    it('while the VTA\'s list is still being read, no "Answers other people" row; it comes once the list names the task', async () => {
+    it('while the VTA\'s list is still being read, no "Answers other people" row, nor once the list names the task', async () => {
       let answer: (types: string[] | undefined) => void = () => undefined
       served.mockReturnValue(new Promise<string[] | undefined>((resolve) => (answer = resolve)))
       const view = details()
       await waitFor(() => expect(served).toHaveBeenCalled())
       expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
       for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
-      // control: the same screen draws the row once the list comes back with the task in it.
+      // Nor once the list comes back with the task in it (12-05: the row is not drawn on these details).
       await act(async () => answer([HCP_DIRECTIVES_SET]))
-      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
     })
 
     it('with no VTA administered, the list is not asked and no "Answers other people" row is drawn', async () => {
@@ -3286,6 +3293,9 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     const view = connect()
     expect(view.getByText('ConnectedAgents.NumberTitle')).toBeTruthy()
     expect(view.queryByText('Enter the number shown where you started this.')).toBeNull()
+    // The body and the field's label keep the terminal words too.
+    expect(view.getByText('ConnectedAgents.NumberBodyTwoDigits')).toBeTruthy()
+    expect(view.getByTestId(id('ConnectNumberField')).props.accessibilityLabel).toBe('ConnectedAgents.NumberFieldLabel')
   })
 
   // IN-1283: only a running connect stands in the way of a code that arrives (agentCode.ts).
@@ -3696,6 +3706,8 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     const nav = navigation()
     const view = connect(nav)
     expect(view.getByTestId(id('ConnectConnected'))).toBeTruthy()
+    // A base agent keeps its "AI agent" mark on Done (only a memory-access reader's Done leaves it out, 12-05).
+    expect(view.getByTestId(id('AgentTag'))).toBeTruthy()
     fireEvent.press(view.getByTestId(id('ConnectSeeDetails')))
     expect(nav.replace).toHaveBeenCalledWith(Screens.AgentDetails, { agentId: 'did:key:agent-1', name: 'Notes helper' })
   })

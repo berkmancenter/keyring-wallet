@@ -104,6 +104,11 @@ const KEYS: HcpCopyKey[] = [
   'ApproveWithScreenLock',
   'ApproveStartedYourself',
   'NumberWhereStarted',
+  // Added for the rest of the memory-access number step and its two ends, in neutral words (12-05).
+  'NumberBodyWhereStarted',
+  'NumberFieldWhereStarted',
+  'WrongNumberWhereStarted',
+  'CodeExpiredStartAgain',
 ]
 const APPROVE_ENDINGS = [
   'ApproveNotApproved',

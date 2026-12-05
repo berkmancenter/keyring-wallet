@@ -28,11 +28,11 @@
       "step": "7.27",
       "marker": "ConnectNumber",
       "frame": null,
-      "noFrame": "no frame draws this state; it uses the base path's number entry (ConnectNumberView) with the memory-access connect's neutral title (12-05)",
+      "noFrame": "no frame draws this state; it uses the base path's number entry (ConnectNumberView) with the memory-access connect's neutral title, body and field label (12-05)",
       "kit": null,
       "words": [
         "Hcp.NumberWhereStarted",
-        "ConnectedAgents.NumberBodyFourDigits",
+        "Hcp.NumberBodyWhereStarted",
         "Global.Continue",
         "Global.Cancel"
       ]
@@ -305,11 +305,10 @@
       "step": "7.27",
       "marker": "ConnectConnected",
       "frame": null,
-      "noFrame": "no frame draws this state; it uses the base path's Done (ConnectedView)",
+      "noFrame": "no frame draws this state; it uses the base path's Done (ConnectedView), without the \"AI agent\" mark (12-05: a memory-access reader is no agent that chats or joins rooms)",
       "kit": null,
       "words": [
         "ConnectedAgents.IsConnected",
-        "Rooms.AgentBadge",
         "ConnectedAgents.ConnectedUntilSentence",
         "ConnectedAgents.SeeDetails"
       ]
@@ -321,7 +320,7 @@
       "frame": null,
       "noFrame": "no frame draws this state; it uses the base path's notice layout (ConnectNotice and Close)",
       "kit": null,
-      "words": ["Hcp.CodeExpired", "Global.Close"]
+      "words": ["Hcp.CodeExpiredStartAgain", "Global.Close"]
     },
     {
       "id": "hcp-approve-wrong-number",
@@ -330,7 +329,7 @@
       "frame": null,
       "noFrame": "no frame draws this state; it uses the base path's notice layout (ConnectNotice and Close)",
       "kit": null,
-      "words": ["Hcp.WrongNumber", "Global.Close"]
+      "words": ["Hcp.WrongNumberWhereStarted", "Global.Close"]
     },
     {
       "id": "hcp-approve-locked",

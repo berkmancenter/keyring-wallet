@@ -222,7 +222,7 @@ describe('createHcpApproveFlow', () => {
     t.advance(HCP_SCAN_WAIT_MS - 1)
     expect(t.flow.state()).toEqual({ state: 'waiting' })
     t.advance(1)
-    expect(t.flow.state()).toEqual({ state: 'expired', message: { key: 'CodeExpired' } })
+    expect(t.flow.state()).toEqual({ state: 'expired', message: { key: 'CodeExpiredStartAgain' } })
     // control: the wait is over, so a late approval changes nothing.
     t.fake.push(hcpApproval())
     expect(t.flow.state().state).toBe('expired')
@@ -260,7 +260,7 @@ describe('createHcpApproveFlow', () => {
     const t = setup({ approvals: [hcpApproval()] })
     await t.flow.start({ name: 'My helper', link: LINK })
     await t.flow.typeNumber(WRONG)
-    expect(t.flow.state()).toEqual({ state: 'wrongNumber', message: { key: 'WrongNumber' } })
+    expect(t.flow.state()).toEqual({ state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } })
     expect(t.fake.decide.mock.calls).toEqual([['consent-1', 'deny', HCP_WRONG_NUMBER_REASON]])
     expect(t.lockout.recordWrongNumber).toHaveBeenCalledTimes(1)
     expect(t.saved()).toEqual([SCAN_AT])
@@ -397,7 +397,7 @@ describe('createHcpApproveFlow', () => {
     const t = setup({ approvals: [hcpApproval()], threadInUse })
     expect(await t.flow.start({ name: 'My helper', link: LINK })).toEqual({
       state: 'expired',
-      message: { key: 'CodeExpired' },
+      message: { key: 'CodeExpiredStartAgain' },
     })
     expect(threadInUse).toHaveBeenCalledWith(LINK.threadId)
     expect(t.fake.decide).not.toHaveBeenCalled()

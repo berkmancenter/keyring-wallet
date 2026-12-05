@@ -98,6 +98,10 @@ export type HcpCopyKey =
   | 'ApproveWithScreenLock'
   | 'ApproveStartedYourself'
   | 'NumberWhereStarted'
+  | 'NumberBodyWhereStarted'
+  | 'NumberFieldWhereStarted'
+  | 'WrongNumberWhereStarted'
+  | 'CodeExpiredStartAgain'
 
 /**
  * The keys for a refusal (added after the brief, at review): unlike `RevokeUnreachable` and `MemoryNotSaved`, the
@@ -661,6 +665,33 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     en: 'Enter the number shown where you started this.',
     fr: 'Saisissez le numéro affiché là où vous avez commencé.',
     ptBr: 'Digite o número mostrado onde você começou.',
+    source: 'PROPOSED',
+  },
+  // The rest of the number step, and its two ends, in the same neutral words (12-05): the base pairing keeps its
+  // terminal words (`ConnectedAgents.NumberBodyFourDigits`, `NumberFieldLabel`); `WrongNumber` and `CodeExpired` above are
+  // no longer drawn.
+  NumberBodyWhereStarted: {
+    en: 'Type the four digits shown where you started this. You get one try.',
+    fr: "Saisissez les quatre chiffres affichés là où vous avez commencé. Vous n'avez qu'un essai.",
+    ptBr: 'Digite os quatro dígitos mostrados onde você começou. Você tem uma tentativa.',
+    source: 'PROPOSED',
+  },
+  NumberFieldWhereStarted: {
+    en: 'Number shown where you started this',
+    fr: 'Numéro affiché là où vous avez commencé',
+    ptBr: 'Número mostrado onde você começou',
+    source: 'PROPOSED',
+  },
+  WrongNumberWhereStarted: {
+    en: "That isn't the number shown where you started this. Nothing was connected.",
+    fr: "Ce n'est pas le numéro affiché là où vous avez commencé. Rien n'a été connecté.",
+    ptBr: 'Esse não é o número mostrado onde você começou. Nada foi conectado.',
+    source: 'PROPOSED',
+  },
+  CodeExpiredStartAgain: {
+    en: 'This code has expired. Start again where you began.',
+    fr: 'Ce code a expiré. Recommencez là où vous avez commencé.',
+    ptBr: 'Este código expirou. Comece de novo onde você começou.',
     source: 'PROPOSED',
   },
 }

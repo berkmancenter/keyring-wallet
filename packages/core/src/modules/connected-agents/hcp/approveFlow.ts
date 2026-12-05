@@ -54,9 +54,9 @@ export type HcpApproveState =
   | { state: 'idle' }
   | { state: 'locked'; minutes: number; message: { key: 'Locked'; params: { n: string } } }
   | { state: 'waiting' }
-  | { state: 'expired'; message: { key: 'CodeExpired' } }
+  | { state: 'expired'; message: { key: 'CodeExpiredStartAgain' } }
   | { state: 'alreadyApproved'; message: { key: 'AlreadyApproved' } }
-  | { state: 'wrongNumber'; message: { key: 'WrongNumber' } }
+  | { state: 'wrongNumber'; message: { key: 'WrongNumberWhereStarted' } }
   | { state: 'numberEntry' }
   | { state: 'approve'; view: HcpApprovalView }
   | { state: 'approving'; view: HcpApprovalView }
@@ -135,7 +135,7 @@ const TERMINAL = new Set<HcpApproveState['state']>([
   'cancelled',
 ])
 
-const EXPIRED: HcpApproveState = { state: 'expired', message: { key: 'CodeExpired' } }
+const EXPIRED: HcpApproveState = { state: 'expired', message: { key: 'CodeExpiredStartAgain' } }
 const ALREADY_APPROVED: HcpApproveState = { state: 'alreadyApproved', message: { key: 'AlreadyApproved' } }
 
 const defaultTimer = (run: () => void, ms: number) => {
@@ -294,7 +294,7 @@ export function createHcpApproveFlow(deps: HcpApproveFlowDeps): HcpApproveFlow {
       if (hcpNumberMatches(digits, link.threadId, link.clientVid)) return set({ state: 'approve', view: found.view })
       // One try (plan §6): a mismatch ends the flow, denies the request and counts toward the lockout.
       const id = found.id
-      set({ state: 'wrongNumber', message: { key: 'WrongNumber' } })
+      set({ state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } })
       await deny(id, HCP_WRONG_NUMBER_REASON)
       await deps.lockout.recordWrongNumber()
       return current

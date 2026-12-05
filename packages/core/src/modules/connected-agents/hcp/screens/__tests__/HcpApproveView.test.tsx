@@ -21,6 +21,7 @@ import type { OwnerLockKind } from '../../../../trust-tasks/module/ownerConfirm'
 import type { HcpApproveState } from '../../approveFlow'
 import { HCP_COPY, hcpText } from '../../copy'
 import type { HcpRowDetail } from '../../types'
+import ConnectedView from '../../../screens/ConnectedView'
 import HcpApproveView, { HcpApproveViewProps } from '../HcpApproveView'
 import HcpConnectFlowView, { HcpConnectFlowViewProps } from '../HcpConnectFlowView'
 import { cleanName, nameForLine, shortClientId } from '../approveRows'
@@ -585,7 +586,9 @@ describe('HcpConnectFlowView', () => {
     // Neutral words, true for a site and a terminal alike: not the base pairing's "from your terminal".
     expect(tree.getByText('Enter the number shown where you started this.')).toBeTruthy()
     expect(tree.queryByText('ConnectedAgents.NumberTitle')).toBeNull()
-    expect(tree.getByText('ConnectedAgents.NumberBodyFourDigits')).toBeTruthy()
+    expect(tree.getByText(en('NumberBodyWhereStarted'))).toBeTruthy()
+    expect(tree.queryByText('ConnectedAgents.NumberBodyFourDigits')).toBeNull()
+    expect(tree.getByTestId(id('ConnectNumberField')).props.accessibilityLabel).toBe(en('NumberFieldWhereStarted'))
     expect(tree.getAllByTestId(id('ConnectNumberCell'), { includeHiddenElements: true })).toHaveLength(4)
     fireEvent.changeText(tree.getByTestId(id('ConnectNumberField')), '2644')
     fireEvent.press(tree.getByTestId(id('ConnectNumberContinue')))
@@ -632,9 +635,11 @@ describe('HcpConnectFlowView', () => {
     expect(props.confirm).not.toHaveBeenCalled()
   })
 
-  it('approved draws Done with "See details", and no chat or "Keep it connected"', () => {
+  it('approved draws Done with "See details", and no chat, "Keep it connected" or "AI agent" mark', () => {
     const { props, tree } = flow({ state: 'approved', view: HCP_APPROVAL_VIEW })
     expect(tree.getByTestId(id('ConnectConnected'))).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentTag'))).toBeNull()
+    expect(tree.queryByTestId(id('HcpAnswersRow'))).toBeNull()
     expect(tree.queryByTestId(id('ConnectOpenChat'))).toBeNull()
     expect(tree.queryByTestId(id('ConnectKeepConnected'))).toBeNull()
     fireEvent.press(tree.getByTestId(id('ConnectSeeDetails')))
@@ -642,8 +647,12 @@ describe('HcpConnectFlowView', () => {
   })
 
   it.each<[string, HcpApproveState, string]>([
-    ['expired', { state: 'expired', message: { key: 'CodeExpired' } }, en('CodeExpired')],
-    ['wrongNumber', { state: 'wrongNumber', message: { key: 'WrongNumber' } }, en('WrongNumber')],
+    ['expired', { state: 'expired', message: { key: 'CodeExpiredStartAgain' } }, en('CodeExpiredStartAgain')],
+    [
+      'wrongNumber',
+      { state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } },
+      en('WrongNumberWhereStarted'),
+    ],
     [
       'locked',
       { state: 'locked', minutes: 7, message: { key: 'Locked', params: { n: '7' } } },
@@ -674,6 +683,12 @@ describe('HcpConnectFlowView', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
+  // control: the shared Done, as the base path draws it (no `showAgentTag`), keeps its mark.
+  it('control: ConnectedView keeps its "AI agent" mark by default', () => {
+    const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={() => undefined} />)
+    expect(tree.getByTestId(id('AgentTag'))).toBeTruthy()
+  })
+
   it('failed never shows the error text', () => {
     const { tree } = flow({ state: 'failed', error: 'vta said 503', message: { key: 'ApproveDeclined' } })
     expect(tree.queryByText(/503/)).toBeNull()
@@ -693,8 +708,10 @@ describe('HcpConnectFlowView', () => {
       i18n: { language: 'fr-FR' },
     } as unknown as ReturnType<typeof reactI18next.useTranslation>)
     try {
-      const { tree } = flow({ state: 'expired', message: { key: 'CodeExpired' } })
-      expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(hcpText('CodeExpired', 'fr'))
+      const { tree } = flow({ state: 'expired', message: { key: 'CodeExpiredStartAgain' } })
+      expect(tree.getByTestId(id('ConnectNotice')).props.accessibilityLabel).toBe(
+        hcpText('CodeExpiredStartAgain', 'fr')
+      )
     } finally {
       spy.mockRestore()
     }

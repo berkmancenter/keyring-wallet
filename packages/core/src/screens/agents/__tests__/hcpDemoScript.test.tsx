@@ -105,8 +105,6 @@ jest.mock('react-native-permissions', () => ({
 const S: HcpValidators = { ...hcpSchemas(), ...whatItSawSchemas(), [HCP_DIRECTIVES_SET]: directiveSetSchemas() }
 /** The directive the fake VTA answers a `directives/set` with. */
 const DIRECTIVE = 'urn:uuid:d5f7b9c1-3e2a-4d6f-8b0e-2c4a6e8f0b19'
-/** The grant's Client Operator, as the consent request's `hcpClient` effect names it (`fixtures/hcpApproval.ts`). */
-const OPERATOR = 'did:web:labs.example'
 const MANAGER = 'did:key:z6MkManagerOfThePhone'
 /** The person as the VTA names them to the Management Client: its pairwise subject.id, not the manager DID. */
 const SUBJECT = 'urn:vti:hcp:subject:9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9'
@@ -277,7 +275,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     setAgentConnectEnabled(false)
   })
 
-  it('scan, number, approve the six effects, details and "Answers on", add "I\'m vegetarian", list, revoke, then "Telling…" and "was told at"', async () => {
+  it('scan, number, approve the six effects, details (no "Answers on"), add "I\'m vegetarian", list, revoke, then "Telling…" and "was told at"', async () => {
     const vta = demoVta(clock)
     const agent = { genericRecords: memoryGenericRecords() } as unknown as Agent
     const store = new HcpConnectionStore(agent)
@@ -370,7 +368,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     expect(connectNav.replace).toHaveBeenCalledWith(Screens.HcpAgentDetails, { connectionId: CLIENT_VID, name: NAME })
     connect.unmount()
 
-    // Its details: connected, "What <name> remembers" with New memory, "Answers on" (Off), "What it saw" and Revoke.
+    // Its details: connected, "What it saw" and Revoke.
     // The details read their status at the phone's time: the fixture's day, not today's.
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
     jest.setSystemTime(now)
@@ -382,24 +380,13 @@ describe('the HCP V0 demo script, on Keyring', () => {
     expect(details.queryByTestId(id('HcpAgentDetailsMemories'))).toBeNull()
     expect(details.getByTestId(id('HcpAgentDetailsRevoke'))).toBeTruthy()
     expect(details.getByTestId(id('HcpAgentDetailsWhatItSaw'))).toBeTruthy()
-    await waitFor(() => expect(details.getByTestId(id('HcpAnswersRow'))).toBeTruthy())
-    expect(details.getByTestId(id('HcpAnswersSwitch')).props.accessibilityState).toMatchObject({ checked: false })
-
-    // "Answers on": asked first, then one directives/set, a permit for the grant's Client Operator, no accessToken.
-    fireEvent.press(details.getByTestId(id('HcpAnswersSwitch')))
-    expect(details.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
+    // No "AI agent" mark and no "Answers other people" row on a memory-access reader's details (12-05), even with the
+    // VTA serving its task: nothing to turn on, and no directives/set is sent.
+    await act(async () => undefined)
+    expect(details.queryByTestId(id('AgentTag'))).toBeNull()
+    expect(details.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+    expect(details.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
     expect(vta.task.mock.calls.filter((c) => c[0] === HCP_DIRECTIVES_SET)).toHaveLength(0)
-    await act(async () => {
-      fireEvent.press(details.getByTestId(id('HcpAnswersConfirm')))
-    })
-    await waitFor(() => expect(vta.task.mock.calls.filter((c) => c[0] === HCP_DIRECTIVES_SET)).toHaveLength(1))
-    const directive = vta.task.mock.calls.find((c) => c[0] === HCP_DIRECTIVES_SET)![1]
-    expect(directive).toMatchObject({ effect: 'permit', operators: [OPERATOR] })
-    expect(directive).not.toHaveProperty('accessToken')
-    expect(await ports.answers?.read(CLIENT_VID, OPERATOR)).toEqual({ state: 'on' })
-    // Set: the sheet closes on its own, and the switch is on.
-    await waitFor(() => expect(details.queryByTestId(id('HcpAnswersSheet'))).toBeNull())
-    expect(details.getByTestId(id('HcpAnswersSwitch')).props.accessibilityState).toMatchObject({ checked: true })
 
     // The details no longer draw "What <name> remembers" or "New memory": a note is added from the agents list.
     expect(details.queryByTestId(id('HcpAgentDetailsNewMemory'))).toBeNull()

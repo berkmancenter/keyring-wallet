@@ -161,6 +161,8 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
       return (
         <ConnectNumberView
           title={hcp('NumberWhereStarted')}
+          body={hcp('NumberBodyWhereStarted')}
+          fieldLabel={hcp('NumberFieldWhereStarted')}
           cells={HCP_NUMBER_CELLS}
           onSubmit={onSubmitNumber}
           onCancel={onCancel}
@@ -184,7 +186,8 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
         />
       )
     case 'approved':
-      return <ConnectedView name={name} until={until} onSeeDetails={onSeeDetails} />
+      // A memory-access reader is not an "AI agent" that chats or joins rooms: no such mark here (12-05).
+      return <ConnectedView name={name} until={until} onSeeDetails={onSeeDetails} showAgentTag={false} />
     case 'expired':
     case 'alreadyApproved':
     case 'wrongNumber':
