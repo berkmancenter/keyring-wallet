@@ -1356,6 +1356,8 @@
     "NoNewUpdates": ["src/components/misc/NoNewUpdates.tsx"],
     "NoneYet": ["src/components/misc/EmptyList.tsx"],
     "NotNow": ["src/components/modals/CameraDisclosureModal.tsx"],
+    "NotesAboutYou": ["src/modules/connected-agents/screens/NotesAboutYou.tsx"],
+    "NotesAboutYouAdd": ["src/modules/connected-agents/screens/NotesAboutYou.tsx"],
     "NotificationListItem": ["src/components/listItems/NotificationListItem.tsx"],
     "Notifications": ["src/screens/Settings.tsx"],
     "OfferDone": ["src/modules/trust-tasks/screens/NewPhoneOffer.tsx"],

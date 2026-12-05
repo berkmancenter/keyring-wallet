@@ -1302,6 +1302,19 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(memory.getByLabelText('Notes helper, Rooms.AgentBadge, ConnectedAgents.RowMemoryAccess')).toBeTruthy()
       })
 
+      it('the one list has "Notes about you", and "Add a note" opens the new note screen with no tool named', async () => {
+        on()
+        baseList([baseAgent])
+        const nav = navigation()
+        const view = show(<AiAgentsScreen {...screenProps(nav)} />)
+        await act(async () => undefined)
+        const notes = view.getByTestId(id('NotesAboutYou'))
+        expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesTitle/)
+        expect(notes).toHaveTextContent(/ConnectedAgents\.HcpNotesHelper/)
+        fireEvent.press(view.getByTestId(id('NotesAboutYouAdd')))
+        expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpNewMemory)
+      })
+
       it('a base agent says "Chat, rooms" where the rooms are on', async () => {
         on()
         setAgentRoomsEnabled(true)
@@ -1685,6 +1698,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(mockHooks.useHcpConnections).not.toHaveBeenCalled()
         // One kind, so no row says which it is.
         expect(view.queryByTestId(id('AgentRowKind'))).toBeNull()
+        // No notes about you either: they belong to memory access.
+        expect(view.queryByTestId(id('NotesAboutYou'))).toBeNull()
       })
 
       it('a VTA without the lane: a pull also asks it again whether it serves the lane, once', async () => {
@@ -2097,6 +2112,19 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       fireEvent.changeText(view.getByTestId(id('HcpNewMemoryField')), text)
       fireEvent.press(view.getByTestId(id('HcpNewMemorySave')))
     }
+
+    it('opens with no tool named, from "Add a note", and saves the same way', async () => {
+      hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
+      const nav = navigation()
+      const view = show(<HcpNewMemoryScreen {...screenProps(nav)} />)
+      save(view, "I'm vegetarian")
+      await waitFor(() => expect(nav.goBack).toHaveBeenCalledTimes(1))
+      expect(hcpActions.newMemory).toHaveBeenCalledWith({
+        text: "I'm vegetarian",
+        language: 'en',
+        now: expect.any(Date),
+      })
+    })
 
     it("Save adds the text through useHcpActions().newMemory, in the app's language, and goes back once saved", async () => {
       hcpActions.newMemory.mockResolvedValue({ ok: true, entry: {} })
@@ -3726,7 +3754,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
   })
 
-  it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled New memory', () => {
+  it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled Add a note', () => {
     setAgentConnectEnabled(true)
     setHcpEnabled(true)
     const screens = stack()
@@ -3736,7 +3764,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((memory?.component as React.FC).displayName).toBe(
       'InConnectedAgentsRoot(HoldingAgentCode(HcpNewMemoryScreen))'
     )
-    expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
+    expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.HcpAddNote')
   })
 
   it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, titled "What it read"', () => {

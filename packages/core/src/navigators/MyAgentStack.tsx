@@ -139,7 +139,7 @@ const MyAgentStack: React.FC<MyAgentStackProps> = ({ route, navigation }) => {
         <Stack.Screen
           name={Screens.HcpNewMemory}
           component={HcpNewMemory}
-          options={{ title: t('ConnectedAgents.NewMemory'), ...ScreenOptionsDictionary[Screens.HcpNewMemory] }}
+          options={{ title: t('ConnectedAgents.HcpAddNote'), ...ScreenOptionsDictionary[Screens.HcpNewMemory] }}
         />
       ) : null}
       {/* The header says "What it read"; the view draws its own heading, "What "<name>" saw", under it. */}

@@ -57,6 +57,7 @@ import { testIdWithKey } from '../../utils/testable'
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, formatAgentTime } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
 import HcpNoticePoll from './HcpNoticePoll'
+import NotesAboutYou from '../../modules/connected-agents/screens/NotesAboutYou'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 import { openConnectFor } from './connectRoute'
 import { type AgentCodeRefusal, useAgentCodeArrival } from './useAgentCodeArrival'
@@ -577,7 +578,22 @@ const OneList: React.FC<AiAgentsScreenProps> = (props) => {
   return (
     <View style={{ flex: 1 }}>
       <WithMemoryAccess navigation={navigation}>
-        {(memory) => <BaseAgentList {...props} onConnect={scan} memory={memory} />}
+        {(memory) => (
+          <BaseAgentList
+            {...props}
+            onConnect={scan}
+            // Notes about you, after the Memory access rows: memory access's own section of the one list.
+            memory={{
+              ...memory,
+              rows: (
+                <>
+                  {memory.rows}
+                  <NotesAboutYou onAdd={() => navigation.navigate(Screens.HcpNewMemory)} />
+                </>
+              ),
+            }}
+          />
+        )}
       </WithMemoryAccess>
       {scanning ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScanning(false)}>

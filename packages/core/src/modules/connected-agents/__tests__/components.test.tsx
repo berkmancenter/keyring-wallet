@@ -428,6 +428,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> revoke',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
+      // Notes about you, under the Memory access rows of the one list.
+      'screens/agents/AiAgentsScreen.tsx -> screens/NotesAboutYou',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/ConnectAgentScreen.tsx -> agentCodeHooks',
       'screens/agents/ConnectAgentScreen.tsx -> chat/useAgentChat',

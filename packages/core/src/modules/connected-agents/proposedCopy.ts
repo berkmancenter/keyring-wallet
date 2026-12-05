@@ -122,6 +122,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   MemoryCountNoDate_zero: 'run 1 F9 (approved 12-01): as above, with no last change',
   KeyChanged:
     '12-04: the changed-key line on the list row, the details and the chat, saying what the chat does with new messages from that key',
+  // Approved 12-04: memory access entries are "notes about you", apart from an agent's own memories.
+  HcpNotesTitle: '12-04: the heading over notes about you, under the Memory access rows of the AI agents list',
+  HcpNotesHelper: '12-04: under it, who can read a note: any tool whose access covers general preferences',
+  HcpAddNote: "12-04: the row that opens the new note screen, and that screen's header title",
 }
 
 /**
