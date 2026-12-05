@@ -293,13 +293,13 @@ export const MOCKUPS: Mockup[] = [
       s.tabBar('myAgent')
       s.bottomSheet((sheet, y) => {
         let yy = sheet.heading('Revoke "Notes helper"?', y) + 10
-        yy = sheet.body('It loses access to your memory and rooms. A room permission it already holds can work for up to 4 hours. Past messages stay.', yy) + 8
+        yy = sheet.body('"Notes helper" will stop chatting with you and lose access to your memory and rooms. A room permission it already holds can work for up to 4 hours. Past messages stay. You can connect it again later.', yy) + 8
         yy = sheet.layerRow('Also delete what it remembered', yy) + 8
         yy = sheet.primaryButton('Revoke', yy) + 12
         return sheet.secondaryButton('Keep', yy)
       })
     },
-    notes: ['From the details (11). Never says "instant". If the VTA cannot be reached the agent stays connected and Keyring says so.', '"Also delete what it remembered" is the P2 row (7.18); never "no trace". P0 has no rooms: the body reads "It loses access to your memory. Past messages stay."'],
+    notes: ['From the details (11). Never says "instant". If the VTA cannot be reached the agent stays connected and Keyring says so.', '"Also delete what it remembered" is the P2 row (7.18); never "no trace". P0 has no rooms: the body reads ""<name>" will stop chatting with you and lose access to your memory. Past messages stay. You can connect it again later."'],
   },
   {
     file: '18-pairing-expired.svg',
