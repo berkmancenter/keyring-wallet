@@ -12,7 +12,7 @@ import { hcpStatus } from '../status'
 import type { HcpConnection } from '../types'
 import { hcpWhatItSawText } from '../whatItSaw/view'
 
-import { HCP_CHIP_TONE } from './HcpAgentListView'
+import { HCP_CHIP_TONE } from './chipTone'
 import HcpAnswersRow from './HcpAnswersRow'
 import HcpNoticeLine from './HcpNoticeLine'
 import { hcpLanguageOf, useHcpCopy } from './useHcpCopy'

@@ -173,30 +173,17 @@ describe('ConnectedAgents words', () => {
     expect(unneeded).toEqual([])
   })
 
-  // 283.11 (d3's walk): a base agent also ends after its 4 hours, so the switch's line no longer says it stays until
-  // removed; it says what each side does (Alberto's words).
-  it('the switch helper says what each side does, never that an agent stays until removed', () => {
-    expect(EN.ListSwitchHelper).toBe(
-      'Your agents chat with you and join your rooms. Memory access lets a tool use the memories you approved, until the time shown.'
-    )
-    for (const text of [EN.ListSwitchHelper, FR.ListSwitchHelper, PT.ListSwitchHelper])
-      expect(text).not.toMatch(/until you remove|jusqu'à ce que vous les retiriez|até você removê/)
-  })
-
   // "only" and "read" in the three languages.
   const ONLY_OR_READ = /only|read|\blit\b|\blire\b|seulement|uniquement|lecture|só lê|\bler\b|apenas|somente|leitura/i
   // 283.20: nobody has measured whether a tool with memory access can write, so nothing says it can only read. And base
-  // agents end too until they are kept, so the HCP side is not the "temporary" one.
-  it('the memory access words never say it can only read, nor call it the temporary side', () => {
+  // agents end too until they are kept, so a Memory access agent is not the "temporary" one.
+  it('the memory access words never say it can only read, nor call it the temporary kind', () => {
     for (const words of [EN, FR, PT])
-      for (const key of ['ListSwitchHcp', 'ListSwitchHcpA11y', 'ListSwitchHelper', 'ScanNeedsCommunity'] as const) {
+      for (const key of ['RowMemoryAccess', 'ScanNeedsCommunity'] as const) {
         expect(words[key]).not.toMatch(ONLY_OR_READ)
         expect(words[key]).not.toMatch(/tempor/i)
       }
-    expect([EN.ListSwitchHcp, EN.ListSwitchHcpA11y]).toEqual([
-      'Memory access',
-      'Tools with access to memories you approved',
-    ])
+    expect([EN.RowMemoryAccess, EN.RowChatRooms, EN.RowChat]).toEqual(['Memory access', 'Chat, rooms', 'Chat'])
     expect(EN.ScanNeedsCommunity).toMatch(/ Memory access works without one\.$/)
   })
 
@@ -419,9 +406,10 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> agentRoomsFlag',
       'screens/agents/AiAgentsScreen.tsx -> answersOthers',
       'screens/agents/AiAgentsScreen.tsx -> components/AgentActionNotice',
+      // One list (Alberto, 12-03): the Memory access rows, and whether each was made through the VTA linked now.
+      'screens/agents/AiAgentsScreen.tsx -> components/MemoryAccessRow',
       'screens/agents/AiAgentsScreen.tsx -> components/agentStyle',
       'screens/agents/AiAgentsScreen.tsx -> hcp/hooks',
-      'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpAgentListView',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/AiAgentsScreen.tsx -> hcp/screens/useHcpCopy',
       // 283.9: the HCP side draws the phone's own HCP records first (a type only; the store is the ports').
@@ -433,6 +421,7 @@ describe('ConnectedAgents words', () => {
       // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',
       'screens/agents/AiAgentsScreen.tsx -> removals',
+      'screens/agents/AiAgentsScreen.tsx -> revoke',
       'screens/agents/AiAgentsScreen.tsx -> screens/AgentListView',
       'screens/agents/AiAgentsScreen.tsx -> screens/ConnectScanView',
       'screens/agents/ConnectAgentScreen.tsx -> ConnectedAgentsProvider',

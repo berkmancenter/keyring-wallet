@@ -33,6 +33,20 @@ export type AgentRowData = {
   answersOthers?: boolean
   /** Connected through a VTA other than the one linked now: a line says so. */
   otherVta?: boolean
+  /** What the agent is here for ("Chat, rooms"), said under its name; only where the list has agents of two kinds. */
+  kind?: string
+}
+
+/**
+ * The list's rows of another kind (the Memory access agents), drawn after its own by whoever gives them. The two are read
+ * on their own: either may be slow, or fail, while the other is shown.
+ */
+export interface OtherRows {
+  /** How many there are; undefined while they are not read. */
+  count?: number
+  /** They could not be read, or not within their wait. */
+  failed: boolean
+  rows: React.ReactNode
 }
 
 /** Which actions a row offers (§6 "Agent list rows"; #1060 findings 12 and 13 for Expired and Not finished). */
@@ -184,6 +198,8 @@ export interface AgentListViewProps {
   firstTime?: FirstTimeAgents
   /** Pull to refresh: resolves once the list is drawn again. Left out, no pull. */
   onPull?: () => Promise<void>
+  /** Agents of another kind in the same list ({@link OtherRows}). Left out, the list is its own rows alone. */
+  other?: OtherRows
 }
 
 /**
@@ -208,6 +224,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   onTryAgain,
   firstTime,
   onPull,
+  other,
 }) => {
   const { t } = useTranslation()
   // Pull to refresh (Alberto, 283.13): the spinner stops once the phone's own records are drawn again, not when the
@@ -235,9 +252,14 @@ const AgentListView: React.FC<AgentListViewProps> = ({
   }
   const handler = { extend: onExtend, revoke: onRevoke, remove: onRemove, connectAgain: onConnectAgain }
 
-  return (
-    <View style={styles.screen} testID={testIdWithKey('AgentList')}>
-      {failed && !agents?.length ? (
+  // With rows of another kind, "none" and "couldn't load" are said of the list as a whole: never "No agents" while either
+  // kind is not read, and never a failure in place of rows that are there.
+  const rowsShown = (agents?.length ?? 0) + (other?.count ?? 0)
+  const anyFailed = failed === true || other?.failed === true
+  const reading = agents === undefined || (other !== undefined && other.count === undefined && !other.failed)
+  const body = (
+    <>
+      {anyFailed && rowsShown === 0 ? (
         <View style={styles.body}>
           <ThemedText style={styles.empty} accessibilityRole="alert" testID={testIdWithKey('AgentListFailed')}>
             {t('ConnectedAgents.ListLoadFailed')}
@@ -254,13 +276,13 @@ const AgentListView: React.FC<AgentListViewProps> = ({
             </TouchableOpacity>
           ) : null}
         </View>
-      ) : agents === undefined ? (
+      ) : rowsShown === 0 && reading ? (
         <ActivityIndicator style={{ marginTop: 32 }} testID={testIdWithKey('AgentListLoading')} />
       ) : (
         <ScrollView contentContainerStyle={styles.body} refreshControl={pullControl}>
           {/* Read and empty: one line, so the list never reads as broken (§6, approved 2026-11-30). Never for a
               list not read yet, and never beside a row. */}
-          {read && agents.length === 0 ? (
+          {read && rowsShown === 0 ? (
             firstTime?.kind === 'noPersona' ? (
               <AgentPrerequisiteView
                 kind="noPersona"
@@ -303,7 +325,7 @@ const AgentListView: React.FC<AgentListViewProps> = ({
               </ThemedText>
             )
           ) : null}
-          {agents.map((agent) => {
+          {(agents ?? []).map((agent) => {
             const lines = actionLines?.[agent.id] ?? {}
             // An action whose outcome left a line is spent: its line is drawn, and it is not offered again here.
             const actions = rowActions(agent).filter(
@@ -317,12 +339,17 @@ const AgentListView: React.FC<AgentListViewProps> = ({
                   style={styles.top}
                   onPress={() => onOpen(agent.id)}
                   accessibilityRole="button"
-                  accessibilityLabel={`${agent.name}, ${t('Rooms.AgentBadge')}`}
+                  accessibilityLabel={[agent.name, t('Rooms.AgentBadge'), agent.kind].filter(Boolean).join(', ')}
                   testID={testIdWithKey('AgentRowOpen')}
                 >
                   <AgentAvatar />
                   <View style={{ flex: 1, gap: 4 }}>
                     <ThemedText style={styles.name}>{agent.name}</ThemedText>
+                    {agent.kind ? (
+                      <ThemedText style={styles.sub} testID={testIdWithKey('AgentRowKind')}>
+                        {agent.kind}
+                      </ThemedText>
+                    ) : null}
                     <AgentStatusChip {...chipProps(agent)} />
                   </View>
                   <Icon name="chevron-right" size={24} color="#8E8E93" accessibilityElementsHidden />
@@ -402,7 +429,42 @@ const AgentListView: React.FC<AgentListViewProps> = ({
               </View>
             )
           })}
+          {other?.rows}
+          {/* One kind is drawn and the other is not read yet, or could not be. */}
+          {other && anyFailed ? (
+            <View testID={testIdWithKey('AgentListPartly')}>
+              <ThemedText style={styles.empty} accessibilityRole="alert">
+                {t('ConnectedAgents.ListLoadPartly')}
+              </ThemedText>
+              {onTryAgain ? (
+                <TouchableOpacity
+                  style={styles.tryAgain}
+                  onPress={onTryAgain}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('ConnectedAgents.TryAgain')}
+                  testID={testIdWithKey('AgentListPartlyTryAgain')}
+                >
+                  <ThemedText style={styles.actionText}>{t('ConnectedAgents.TryAgain')}</ThemedText>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ) : other && reading && rowsShown > 0 ? (
+            <ActivityIndicator testID={testIdWithKey('AgentListReadingMore')} />
+          ) : null}
         </ScrollView>
+      )}
+    </>
+  )
+
+  return (
+    <View style={styles.screen} testID={testIdWithKey('AgentList')}>
+      {/* The whole list, so it is found whichever rows are in view. */}
+      {other ? (
+        <View style={styles.screen} testID={testIdWithKey('HcpAgentList')}>
+          {body}
+        </View>
+      ) : (
+        body
       )}
       <View style={styles.bar}>
         <Button
