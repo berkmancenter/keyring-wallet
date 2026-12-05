@@ -1859,7 +1859,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       let read: object = revoked
       mockHooks.useHcpNoticePoll = jest.fn(() => read)
       const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
-      // only the revoked one is polled (on each render: the switch's row count draws the list once more)
+      // only the revoked one is polled (once per render)
       expect([...new Set(mockHooks.useHcpNoticePoll.mock.calls.map((c) => c[0]))]).toEqual([HCP_CONNECTION.id])
       // control: the first read is what the list shows, so it reads nothing again
       expect(refresh).not.toHaveBeenCalled()
@@ -1870,6 +1870,36 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         </BasicAppContext>
       )
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    })
+
+    // The HCP lane's "the VTA lists it revoked" line (its notice poll, then the list read again) on the one list.
+    it("a revoked connection's row says the VTA lists it revoked once its notice says so", async () => {
+      setAgentConnectEnabled(true)
+      setHcpEnabled(true)
+      const telling = { ...HCP_CONNECTION, revokedAt: '2099-01-01T09:00:00.000Z', notice: { state: 'telling' } }
+      const listed = { ...telling, notice: { state: 'telling', vtaRevoked: true } }
+      let records: object[] = [telling]
+      const refresh = jest.fn(async () => undefined)
+      mockHooks.useHcpConnections = jest.fn(() => ({ connections: records, loading: false, refresh }))
+      let read: object = telling
+      mockHooks.useHcpNoticePoll = jest.fn(() => read)
+      const view = show(<AiAgentsScreen {...screenProps(navigation())} />)
+      await act(async () => undefined)
+      expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe('Revoked. Telling "Notes helper"…')
+      // The poll reads the notice with the VTA's answer: the list is read again, and the row says so.
+      read = listed
+      records = [listed]
+      view.rerender(
+        <BasicAppContext>
+          <AiAgentsScreen {...screenProps(navigation())} />
+        </BasicAppContext>
+      )
+      await waitFor(() => expect(refresh).toHaveBeenCalled())
+      await waitFor(() =>
+        expect(view.getByTestId(id('HcpNoticeLine')).props.accessibilityLabel).toBe(
+          'Revoked. Waiting for the agent to confirm.'
+        )
+      )
     })
 
     it('with HCP on, "What it saw" on an agent card opens what it saw, by its id and name', () => {
