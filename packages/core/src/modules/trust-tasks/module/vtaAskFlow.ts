@@ -45,6 +45,8 @@ export const VTA_ASK_TRIGGER_FLOW: TriggerFlow = {
   supported: { '0': [1] },
   implemented: true,
   readsLabel: true,
+  // Its did:peer sender and its name are read only on a link that names this flow: other links read as before.
+  ownLinksOnly: true,
   maxLinkLength: VTA_ASK_MAX_LINK_LENGTH,
   maxLifetimeSeconds: VTA_ASK_MAX_LIFETIME_SECONDS,
 }

@@ -3002,7 +3002,10 @@
     "Expired": "Ce code a expiré. Demandez-en un nouveau au site.",
     "NoVta": "Ce téléphone n'est lié à aucun VTA : il n'y a pas d'adresse à envoyer.",
     "Failed": "L'adresse de votre VTA n'a pas pu être envoyée. Vérifiez votre connexion, puis scannez à nouveau le code.",
-    "Done": "Terminé"
+    "Done": "Terminé",
+    "WhatIsSent": "Ce qui est envoyé",
+    "OnlyTheAddress": "Uniquement l'adresse de votre VTA. Elle est envoyée depuis une adresse à usage unique, et non depuis l'une de vos identités.",
+    "Used": "Vous avez déjà répondu à ce code. Rien n'a été envoyé à nouveau."
   },
   "SharedConnectInvite": {
     "Button": "Afficher un code pour toute application de portefeuille",

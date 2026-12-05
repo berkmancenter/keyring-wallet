@@ -6,7 +6,7 @@
 import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
 import { didPrefix } from '../module/didPrefix'
 import { readTrigger } from '../module/triggerLink'
-import { answerVtaAsk, previewVtaAsk, vtaAskAnswer, type VtaAskDeps } from '../module/vtaAsk'
+import { answerVtaAsk, previewVtaAsk, vtaAskAnswer, type UsedVtaAskIds, type VtaAskDeps } from '../module/vtaAsk'
 import { setVtaAskEnabled, VTA_ASK_ANSWER_TYPE } from '../module/vtaAskFlow'
 
 const PEER =
@@ -32,9 +32,22 @@ const link = (over: Record<string, string | undefined> = {}) => {
   return `https://link.trustoverip.org/t#${pairs.join('&')}`
 }
 
+/** The answered ids, kept in memory as the phone keeps them in its storage. */
+const usedIds = (): UsedVtaAskIds & { kept: Map<string, number> } => {
+  const kept = new Map<string, number>()
+  return {
+    kept,
+    has: async (id, now) => (kept.get(id) ?? 0) > now,
+    add: async (id, exp) => void kept.set(id, exp),
+    remove: async (id) => void kept.delete(id),
+  }
+}
+
 const deps = (over: Partial<VtaAskDeps> = {}) => {
-  const send = jest.fn<Promise<void>, Parameters<VtaAskDeps['send']>>(async () => undefined)
-  return { send, vtaDid: () => VTA, now: () => NOW, ...over } as VtaAskDeps & { send: typeof send }
+  const sendOnce = jest.fn<Promise<void>, Parameters<VtaAskDeps['sendOnce']>>(async () => undefined)
+  return { sendOnce, used: usedIds(), vtaDid: () => VTA, now: () => NOW, ...over } as VtaAskDeps & {
+    sendOnce: typeof sendOnce
+  }
 }
 
 beforeEach(() => {
@@ -86,33 +99,56 @@ describe('Yes', () => {
   it('sends the site one message: the code id and the VTA DID, of the answer type, living no longer than the code', async () => {
     const d = deps()
     expect(await answerVtaAsk(link(), d)).toEqual({ kind: 'sent' })
-    expect(d.send).toHaveBeenCalledTimes(1)
-    expect(d.send).toHaveBeenCalledWith(PEER, VTA_ASK_ANSWER_TYPE, { id: ID, vtaDid: VTA }, { expiresInSec: 300 })
+    expect(d.sendOnce).toHaveBeenCalledTimes(1)
+    expect(d.sendOnce).toHaveBeenCalledWith(PEER, VTA_ASK_ANSWER_TYPE, { id: ID, vtaDid: VTA }, { expiresInSec: 300 })
     // Nothing else about the person goes in the body.
-    expect(Object.keys(d.send.mock.calls[0][2]).sort()).toEqual(['id', 'vtaDid'])
+    expect(Object.keys(d.sendOnce.mock.calls[0][2]).sort()).toEqual(['id', 'vtaDid'])
   })
 
   it('sends nothing when the phone is not linked to a VTA', async () => {
     const d = deps({ vtaDid: () => undefined })
     expect(await answerVtaAsk(link(), d)).toEqual({ kind: 'no-vta' })
-    expect(d.send).not.toHaveBeenCalled()
+    expect(d.sendOnce).not.toHaveBeenCalled()
   })
 
   it('sends nothing when the code expired while the question was open', async () => {
     const d = deps({ now: () => EXP + 120 })
     expect(await answerVtaAsk(link(), d)).toEqual({ kind: 'expired' })
-    expect(d.send).not.toHaveBeenCalled()
+    expect(d.sendOnce).not.toHaveBeenCalled()
   })
 
   it('sends nothing for a code that is not a "which VTA?" code', async () => {
     const d = deps()
     expect(await answerVtaAsk(link({ _type: '/vti/flow/sign-in/0.1' }), d)).toEqual({ kind: 'invalid' })
-    expect(d.send).not.toHaveBeenCalled()
+    expect(d.sendOnce).not.toHaveBeenCalled()
   })
 
   it('says it was not sent when sending fails', async () => {
-    const d = deps({ send: jest.fn(async () => Promise.reject(new Error('vtiAgent: not connected'))) })
+    const d = deps({ sendOnce: jest.fn(async () => Promise.reject(new Error('the mediator refused it'))) })
     expect(await answerVtaAsk(link(), d)).toEqual({ kind: 'failed' })
+  })
+
+  it('a second Yes on the same code sends nothing: the code was answered', async () => {
+    const d = deps()
+    expect(await answerVtaAsk(link(), d)).toEqual({ kind: 'sent' })
+    expect(await answerVtaAsk(link(), d)).toEqual({ kind: 'used' })
+    expect(d.sendOnce).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an answered id until its code expires, then lets it go', async () => {
+    const used = usedIds()
+    await answerVtaAsk(link(), deps({ used }))
+    expect(used.kept.get(ID)).toBe(EXP)
+    expect(await used.has(ID, EXP + 1)).toBe(false)
+  })
+
+  it('a send that fails frees the id, so trying again sends', async () => {
+    const used = usedIds()
+    const failing = deps({ used, sendOnce: jest.fn(async () => Promise.reject(new Error('no route'))) })
+    expect(await answerVtaAsk(link(), failing)).toEqual({ kind: 'failed' })
+    const again = deps({ used })
+    expect(await answerVtaAsk(link(), again)).toEqual({ kind: 'sent' })
+    expect(again.sendOnce).toHaveBeenCalledTimes(1)
   })
 
   it('builds the body from the id and the VTA DID only', () => {
@@ -121,19 +157,43 @@ describe('Yes', () => {
 })
 
 describe('other links, with the flow on', () => {
-  // A link no flow reads a name for keeps its `_label` where it stood among the names it ignores, as with the flow off.
-  it.each([
-    ['no _type', link({ _type: undefined, _from: 'did:webvh:QmCommScid:portal.community.example', _zz: 'x' })],
-    [
-      'a sign-in',
-      link({ _type: '/vti/flow/sign-in/0.1', _from: 'did:webvh:QmCommScid:portal.community.example', _zz: 'x' }),
-    ],
-  ])('reads %s exactly as with the flow off', (_kind, text) => {
+  const WEBVH = 'did:webvh:QmCommScid:portal.community.example'
+  const signIn = (over: Record<string, string | undefined> = {}) =>
+    link({ _type: '/vti/flow/sign-in/0.1', _from: WEBVH, _label: undefined, ...over })
+  /** The same link read with the "which VTA?" flow on and off. */
+  const both = (text: string) => {
     const on = readTrigger(text, { now: NOW })
-    // Read, not refused: otherwise the two would match without the name rule ever running.
-    expect(on).toMatchObject({ outcome: 'accept', ignored: ['fragment._label', 'fragment._zz'] })
     setVtaAskEnabled(false)
     const off = readTrigger(text, { now: NOW })
+    setVtaAskEnabled(true)
+    return { on, off }
+  }
+
+  it.each([
+    ['a sign-in link', signIn({ _zz: 'x' })],
+    ['a link with no _type', link({ _type: undefined, _from: WEBVH, _zz: 'x' })],
+    ['a sign-in link with a _label', signIn({ _label: 'A name', _zz: 'x' })],
+  ])('reads %s exactly as with the flow off', (_kind, text) => {
+    const { on, off } = both(text)
+    // Read, not refused: otherwise the two would match without the rules ever running.
+    expect(on.outcome).toBe('accept')
     expect(on).toEqual(off)
+  })
+
+  it('a sign-in link from a did:peer is refused exactly as with the flow off', () => {
+    const { on, off } = both(signIn({ _from: PEER }))
+    expect(on.outcome).toBe('reject')
+    expect(on).toEqual(off)
+  })
+
+  it('a sign-in link with two _label entries reads exactly as with the flow off', () => {
+    const text = `${signIn()}&_label=one&_label=two`
+    const { on, off } = both(text)
+    expect(on).toEqual(off)
+    expect(on.outcome).toBe('accept')
+  })
+
+  it('a "which VTA?" link with two _label entries is refused', () => {
+    expect(readTrigger(`${link({ _label: undefined })}&_label=one&_label=two`, { now: NOW }).outcome).toBe('reject')
   })
 })

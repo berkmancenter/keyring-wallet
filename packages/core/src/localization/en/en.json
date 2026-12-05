@@ -3044,7 +3044,10 @@
     "Expired": "This code has expired. Get a new one from the site.",
     "NoVta": "This phone isn't linked to a VTA, so there is no address to send.",
     "Failed": "Your VTA's address could not be sent. Check your connection, then scan the code again.",
-    "Done": "Done"
+    "Done": "Done",
+    "WhatIsSent": "What is sent",
+    "OnlyTheAddress": "Your VTA's address only. It is sent from a one-time address, not from any of your identities.",
+    "Used": "You already answered this code. Nothing was sent again."
   },
   "SharedConnectInvite": {
     "Button": "Show a code for any wallet app",

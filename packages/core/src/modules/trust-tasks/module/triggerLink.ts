@@ -87,6 +87,11 @@ export type TriggerFlow = {
   maxLinkBytes?: number
   /** Whether the flow reads `_label`, the sender's name for itself ("which VTA?", vtaAskFlow.ts). */
   readsLabel?: boolean
+  /**
+   * Whether what this flow allows (a `did:peer` sender, reading `_label`) applies only to a link that names this flow
+   * in its `_type`. Every other link is then read exactly as if this flow were not listed.
+   */
+  ownLinksOnly?: boolean
 }
 
 export type TriggerConfig = {
@@ -603,19 +608,21 @@ export function readTrigger(
   // 5. Each reserved name at most once, compared after decoding.
   const fields: Record<string, string> = {}
   const ignored: string[] = []
-  // `_label` is read for shared-connect behind its label switch, and for a flow that reads one ("which VTA?"). Where
-  // only such a flow reads it, a `_label` no flow takes keeps its place in `ignored`, as with no flow reading it.
+  // The flow this link names, read ahead (step 8 checks it fully). A flow marked `ownLinksOnly` changes how a link is
+  // read (a did:peer sender, a name) only when the link names it, so every other link reads as if it were not listed.
+  const typeValue = pairs.find(([name]) => name === '_type')?.[1]
+  const namedBase = typeValue !== undefined ? parseType(typeValue, linkHost)?.base : undefined
+  const applies = (f: TriggerFlow) => !f.ownLinksOnly || f.typeBase === namedBase
+  // `_label` is read for shared-connect behind its label switch, and for a link naming a flow that reads one.
   const sharedLabel = isSharedConnectLabelEnabled()
-  const readLabel = sharedLabel || flows.some((f) => f.readsLabel === true)
+  const readLabel = sharedLabel || flows.some((f) => f.readsLabel === true && applies(f))
   let rawLabel: string | undefined
-  let labelAt = -1
   // `_m` and `_n` are read only on an agent-connect 0.2 link, and the flow is not known yet: kept here, used at step 8a.
   const d63Params: [string, string][] = []
   for (const [name, value] of pairs) {
     if (name === '_label' && readLabel) {
       if (rawLabel !== undefined) return reject('repeated-param')
       rawLabel = value
-      labelAt = ignored.length
     } else if (RESERVED.includes(name)) {
       if (name in fields) return reject('repeated-param')
       fields[name] = value
@@ -627,7 +634,9 @@ export function readTrigger(
 
   // 6. The contact.
   if (!('_from' in fields)) return reject('missing-from')
-  const readsPeer = flows.some((f) => f.allowedVidTypes !== 'any' && f.allowedVidTypes.includes('did:peer'))
+  const readsPeer = flows.some(
+    (f) => applies(f) && f.allowedVidTypes !== 'any' && f.allowedVidTypes.includes('did:peer')
+  )
   const problem = fromProblem(fields._from, readsPeer)
   if (problem) return reject(problem)
 
@@ -693,10 +702,7 @@ export function readTrigger(
 
   const takesLabel =
     (flow?.flow === SHARED_CONNECT_TRIGGER_FLOW.flow && sharedLabel) || (flow !== undefined && flow.readsLabel === true)
-  if (rawLabel !== undefined && !takesLabel) {
-    if (sharedLabel) ignored.push('fragment._label')
-    else ignored.splice(labelAt, 0, 'fragment._label')
-  }
+  if (rawLabel !== undefined && !takesLabel) ignored.push('fragment._label')
 
   return {
     outcome: 'accept',

@@ -49,6 +49,8 @@ describe('the question', () => {
     expect(tree.getByTestId(id(VtaAskIds.unverified))).toBeTruthy()
     expect(tree.getByTestId(id(VtaAskIds.contact)).props.children).toBe(PREVIEW.didShort)
     expect(tree.getByTestId(id(VtaAskIds.expires))).toBeTruthy()
+    // What is sent, said before Yes: the VTA's address only.
+    expect(tree.getByTestId(id(VtaAskIds.sends)).props.children).toBe('VtaAsk.OnlyTheAddress')
     expect(tree.getByText('VtaAsk.ConfirmTitle')).toBeTruthy()
   })
 
@@ -104,6 +106,7 @@ describe('the answer', () => {
     ['expired', 'VtaAsk.Expired'],
     ['no-vta', 'VtaAsk.NoVta'],
     ['invalid', 'Scan.TriggerLinkInvalid'],
+    ['used', 'VtaAsk.Used'],
     ['failed', 'VtaAsk.Failed'],
   ] as const)('says how it ended: %s', async (kind, words) => {
     const tree = await show(steps({ answer: jest.fn(async () => ({ kind })) }))

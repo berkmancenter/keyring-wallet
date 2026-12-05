@@ -13,6 +13,8 @@
  *
  * @module trust-tasks/screens/VtaAsk
  */
+import { useAgent } from '@bifold/react-hooks'
+import type { Agent } from '@credo-ts/core'
 import { useNavigation } from '@react-navigation/native'
 import type { StackNavigationProp } from '@react-navigation/stack'
 import type { TFunction } from 'i18next'
@@ -31,12 +33,13 @@ import { TRIGGER_UI_MESSAGE_KEYS } from '../module/triggerLink'
 import { vtaAgent } from '../module/vtaAgent'
 import {
   answerVtaAsk,
+  appUsedVtaAskIds,
   previewVtaAsk,
   type VtaAskPreview,
   type VtaAskPreviewResult,
   type VtaAskSendResult,
 } from '../module/vtaAsk'
-import { vtiAgent } from '../module/vtiAgent'
+import { sendFromOneTimeAddress } from '../module/vtaAskSend'
 
 import { VtaAskIds } from './VtaAsk.ids'
 
@@ -48,8 +51,8 @@ export interface VtaAskSteps {
   answer: (link: string) => Promise<VtaAskSendResult>
 }
 
-/** The real steps: the VTA this phone is linked to, sent from the signed-in identity's session. */
-export const appVtaAskSteps: VtaAskSteps = {
+/** The real steps: the VTA this phone is linked to, sent from a one-time address (vtaAskSend.ts). */
+export const appVtaAskSteps = (agent: Agent): VtaAskSteps => ({
   preview: (link) => previewVtaAsk(link),
   answer: (link) =>
     answerVtaAsk(link, {
@@ -57,9 +60,10 @@ export const appVtaAskSteps: VtaAskSteps = {
         const { link: vtaLink } = vtaAgent.getState()
         return vtaLink.kind === 'linked' ? vtaLink.vtaDid : undefined
       },
-      send: (toDid, type, body, options) => vtiAgent.send(toDid, type, body, options),
+      sendOnce: (siteDid, type, body, options) => sendFromOneTimeAddress(agent, siteDid, type, body, options),
+      used: appUsedVtaAskIds,
     }),
-}
+})
 
 /** The words for how a Yes ended. */
 const RESULT_KEYS: Record<VtaAskSendResult['kind'], string> = {
@@ -67,6 +71,7 @@ const RESULT_KEYS: Record<VtaAskSendResult['kind'], string> = {
   expired: 'VtaAsk.Expired',
   'no-vta': 'VtaAsk.NoVta',
   invalid: TRIGGER_UI_MESSAGE_KEYS.invalid,
+  used: 'VtaAsk.Used',
   failed: 'VtaAsk.Failed',
 }
 
@@ -168,6 +173,11 @@ export const VtaAskFlow: React.FC<{
                   {step.preview.didShort}
                 </ThemedText>
               </View>
+              {/* What leaves the phone: the VTA's address, from a one-time address, never one of the person's identities. */}
+              <View style={styles.row}>
+                <ThemedText variant="labelSubtitle">{t('VtaAsk.WhatIsSent')}</ThemedText>
+                <ThemedText testID={id(VtaAskIds.sends)}>{t('VtaAsk.OnlyTheAddress')}</ThemedText>
+              </View>
               <ThemedText testID={id(VtaAskIds.expires)}>{vtaAskExpiryText(step.preview.exp, t)}</ThemedText>
             </View>
             <View style={styles.buttons}>
@@ -217,9 +227,13 @@ const VtaAsk: React.FC<{
   link?: string
   route?: { params?: { link?: string } }
 }> = ({ steps, link, route }) => {
+  const { agent } = useAgent()
   const navigation = useNavigation<StackNavigationProp<MyAgentStackParams>>()
   const [code] = useState(() => link ?? route?.params?.link)
-  return <VtaAskFlow link={code} steps={steps ?? appVtaAskSteps} onClose={() => navigation.goBack()} />
+  const appSteps = useMemo(() => (agent ? appVtaAskSteps(agent) : undefined), [agent])
+  const chosen = steps ?? appSteps
+  if (!chosen) return null
+  return <VtaAskFlow link={code} steps={chosen} onClose={() => navigation.goBack()} />
 }
 
 export default VtaAsk

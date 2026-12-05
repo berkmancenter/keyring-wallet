@@ -5,8 +5,11 @@
  * - **Read:** the link reader checks the code offline (its type, a `did:peer` sender, a one-time id, an expiry at
  *   most 10 minutes ahead). Nothing is sent while the person reads the question.
  * - **Yes:** the code is read again (it may have expired while the question was open), then one message goes to the
- *   site's `did:peer`, authcrypted from the person's signed-in identity and forwarded through the mediators:
- *   `{ id, vtaDid }`, of type {@link VTA_ASK_ANSWER_TYPE}. Nothing else about the person is in it.
+ *   site's `did:peer`: `{ id, vtaDid }`, of type {@link VTA_ASK_ANSWER_TYPE}. It is sent from a one-time address
+ *   made for this answer alone (vtaAskSend.ts), never from one of the person's identities, so nothing else about
+ *   the person reaches the site.
+ * - **Once per code:** the phone keeps each answered code's id until the code expires, so scanning the same code
+ *   again cannot send a second answer. A send that fails frees its id, so the person can try again.
  * - **No:** nothing is sent. The code expires on the site's side.
  *
  * Telling a site the wrong VTA does no harm: the site can do nothing at that VTA until the person approves it there
@@ -16,6 +19,8 @@
  *
  * @module trust-tasks/module/vtaAsk
  */
+
+import { PersistentStorage } from '../../../services/storage'
 
 import { didPrefix } from './didPrefix'
 import { readTrigger, triggerAction, type TriggerUi } from './triggerLink'
@@ -44,16 +49,55 @@ export type VtaAskSendResult =
   | { kind: 'no-vta' }
   /** The code could not be read again (it should not happen: it was read for the question). */
   | { kind: 'invalid' }
+  /** This code was answered already: nothing is sent again. */
+  | { kind: 'used' }
   /** The message could not be sent (no connection, or the mediator could not be reached). */
   | { kind: 'failed' }
 
 export type VtaAskDeps = {
   /** The VTA this phone is linked to, or undefined. */
   vtaDid: () => string | undefined
-  /** Send one message to a DID without waiting for an answer (the signed-in identity's `vtiAgent.send`). */
-  send: (toDid: string, type: string, body: Record<string, unknown>, options: { expiresInSec: number }) => Promise<void>
+  /** Send one message to the site from a one-time address made for it alone (vtaAskSend.ts). */
+  sendOnce: (
+    siteDid: string,
+    type: string,
+    body: Record<string, unknown>,
+    options: { expiresInSec: number }
+  ) => Promise<void>
+  /** The ids of codes already answered, each kept until its code expires. */
+  used: UsedVtaAskIds
   /** Now, in seconds since the epoch. */
   now?: () => number
+}
+
+/** The ids of "which VTA?" codes already answered. */
+export interface UsedVtaAskIds {
+  has: (id: string, now: number) => Promise<boolean>
+  /** Keep `id` until `exp` (seconds since the epoch). */
+  add: (id: string, exp: number, now: number) => Promise<void>
+  remove: (id: string) => Promise<void>
+}
+
+/** Where the phone keeps the ids it answered: a small map of id to expiry, so a restart does not forget them. */
+export const USED_VTA_ASK_IDS_KEY = 'keyring.vtaAsk.usedIds'
+
+/** The ids kept on the phone (app storage). Expired ones are dropped whenever the list is written. */
+export const appUsedVtaAskIds: UsedVtaAskIds = {
+  has: async (id, now) => {
+    const kept = (await PersistentStorage.fetchValueForKey<Record<string, number>>(USED_VTA_ASK_IDS_KEY)) ?? {}
+    return kept[id] !== undefined && kept[id] > now
+  },
+  add: async (id, exp, now) => {
+    const kept = (await PersistentStorage.fetchValueForKey<Record<string, number>>(USED_VTA_ASK_IDS_KEY)) ?? {}
+    const live = Object.fromEntries(Object.entries(kept).filter(([, until]) => until > now))
+    await PersistentStorage.storeValueForKey(USED_VTA_ASK_IDS_KEY, { ...live, [id]: exp })
+  },
+  remove: async (id) => {
+    const kept = (await PersistentStorage.fetchValueForKey<Record<string, number>>(USED_VTA_ASK_IDS_KEY)) ?? {}
+    if (kept[id] === undefined) return
+    const { [id]: _gone, ...rest } = kept
+    await PersistentStorage.storeValueForKey(USED_VTA_ASK_IDS_KEY, rest)
+  },
 }
 
 /** The answer's body: the code's one-time id and the VTA's DID, nothing else. */
@@ -91,13 +135,18 @@ export async function answerVtaAsk(link: string, deps: VtaAskDeps): Promise<VtaA
   if (!read.ok) return read.ui === 'expired' ? { kind: 'expired' } : { kind: 'invalid' }
   const vtaDid = deps.vtaDid()
   if (!vtaDid) return { kind: 'no-vta' }
+  // Kept before sending, so a second scan of the same code cannot send while the first is on its way.
+  if (await deps.used.has(read.id, now)) return { kind: 'used' }
+  await deps.used.add(read.id, read.exp, now)
   try {
     // The message lives no longer than the code: an answer that arrives after it is of no use to the site.
-    await deps.send(read.from, VTA_ASK_ANSWER_TYPE, vtaAskAnswer(read.id, vtaDid), {
+    await deps.sendOnce(read.from, VTA_ASK_ANSWER_TYPE, vtaAskAnswer(read.id, vtaDid), {
       expiresInSec: Math.max(1, read.exp - now),
     })
     return { kind: 'sent' }
   } catch {
+    // Not sent: the id is free again, so the person can scan the code and try once more.
+    await deps.used.remove(read.id).catch(() => undefined)
     return { kind: 'failed' }
   }
 }
