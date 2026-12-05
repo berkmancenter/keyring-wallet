@@ -43,6 +43,8 @@ export interface Developer {
   enableSharedConnectInvite: boolean
   /** D63 pairing, sign-in style with a number check: bifold's setD63PairingEnabled. Off by default. */
   enableD63Pairing: boolean
+  /** OpenID offers and presentation requests (OID4VCI, OID4VP): bifold's setOpenIdLinksEnabled. Off by default. */
+  enableOpenIdLinks: boolean
   /** Room names: the member sends their own name into a room. bifold's setRoomNameWritingEnabled. Off by default. */
   enableRoomNameWriting: boolean
   /**
@@ -94,6 +96,7 @@ enum DeveloperDispatchAction {
   TOGGLE_SHARED_CONNECT = 'developer/toggleSharedConnect',
   TOGGLE_SHARED_CONNECT_INVITE = 'developer/toggleSharedConnectInvite',
   TOGGLE_D63_PAIRING = 'developer/toggleD63Pairing',
+  TOGGLE_OPENID_LINKS = 'developer/toggleOpenIdLinks',
   TOGGLE_ROOM_NAME_WRITING = 'developer/toggleRoomNameWriting',
   TOGGLE_TRUSTED_APPROVERS = 'developer/toggleTrustedApprovers',
   TOGGLE_STATE_VERIFIED_APPROVERS = 'developer/toggleStateVerifiedApprovers',
@@ -178,6 +181,8 @@ const developerState: Developer = {
   // bifold's SHARED_CONNECT_REMOTE_OFF.invite, which beats a saved "on"; changing this default cannot.
   enableSharedConnectInvite: true,
   enableD63Pairing: false,
+  // Off by default: the OpenID screens have never run in Keyring and call out to whatever a link names.
+  enableOpenIdLinks: false,
   enableRoomNameWriting: false,
   // Off by default. A saved choice wins on load. To turn it off for everyone, whatever was saved, use bifold's
   // TRUSTED_APPROVERS_REMOTE_OFF, which beats a saved "on"; changing this default cannot.
@@ -213,6 +218,7 @@ export enum BCLocalStorageKeys {
   EnableSharedConnect = 'EnableSharedConnect',
   EnableSharedConnectInvite = 'EnableSharedConnectInvite',
   EnableD63Pairing = 'EnableD63Pairing',
+  EnableOpenIdLinks = 'EnableOpenIdLinks',
   EnableRoomNameWriting = 'EnableRoomNameWriting',
   // Agent connect, its rooms and HCP were Developer switches until 2026-12-02 and are on for everyone now
   // (container-imp): what a phone saved under these three keys is left and not read.
@@ -345,6 +351,14 @@ const bcReducer = (state: BCState, action: ReducerAction<BCDispatchAction>): BCS
       const developer = { ...state.developer, enableD63Pairing }
 
       PersistentStorage.storeValueForKey<boolean>(BCLocalStorageKeys.EnableD63Pairing, developer.enableD63Pairing)
+
+      return { ...state, developer }
+    }
+    case DeveloperDispatchAction.TOGGLE_OPENID_LINKS: {
+      const enableOpenIdLinks: boolean = (action?.payload || []).pop() || false
+      const developer = { ...state.developer, enableOpenIdLinks }
+
+      PersistentStorage.storeValueForKey<boolean>(BCLocalStorageKeys.EnableOpenIdLinks, developer.enableOpenIdLinks)
 
       return { ...state, developer }
     }
