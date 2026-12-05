@@ -164,6 +164,51 @@ test('the notification link opens Requests on top of "Your agent", so the header
   expect(tabOf(root)).toBe('MyAgent')
 })
 
+// The way back's words follow where it goes, read from a real stack's state.
+test('CONTROL: over "Your agent" in a real stack, the way back says "Back to your agent"', async () => {
+  const navRef = React.createRef<any>()
+  const tree = render(<App navRef={navRef} />)
+  await settle()
+  await act(async () => {
+    navRef.current.navigate('TabStack', { screen: 'MyAgent' })
+  })
+  await settle()
+  await act(async () => fireEvent.press(tree.getByTestId('Banner')))
+  await settle(QUIET_MS + 1000)
+  expect(tree.getByTestId(id('RequestsBackToAgent'))).toHaveTextContent('Requests.BackToAgent')
+})
+
+test('over the AI agents in a real stack, the way back says "Back to AI agents", and lands there', async () => {
+  const AiAgents = () => {
+    const navigation = useNavigation() as unknown as Nav
+    return (
+      <Pressable testID="AiAgentsRow" onPress={() => navigation.navigate(Screens.VtaRequests)}>
+        <Text>requests</Text>
+      </Pressable>
+    )
+  }
+  const Stack = createStackNavigator()
+  const navRef = React.createRef<any>()
+  const tree = render(
+    <BasicAppContext>
+      <NavigationContainer ref={navRef}>
+        <Stack.Navigator initialRouteName={Screens.AiAgents}>
+          <Stack.Screen name={Screens.AiAgents} component={AiAgents} />
+          <Stack.Screen name={Screens.VtaAgent} component={AgentHome} />
+          <Stack.Screen name={Screens.VtaRequests} component={VtaRequests} />
+        </Stack.Navigator>
+      </NavigationContainer>
+    </BasicAppContext>
+  )
+  await settle()
+  await act(async () => fireEvent.press(tree.getByTestId('AiAgentsRow')))
+  await settle(QUIET_MS + 1000)
+  expect(tree.getByTestId(id('RequestsBackToAgent'))).toHaveTextContent('Requests.BackToAiAgents')
+  await act(async () => fireEvent.press(tree.getByTestId(id('RequestsBackToAgent'))))
+  await settle()
+  expect(focused(navRef.current.getRootState())).toBe(Screens.AiAgents)
+})
+
 test.each(['Banner', 'ManageRow'])('from "Your agent", the %s opens Requests, and back returns to it', async (way) => {
   const navRef = React.createRef<any>()
   const tree = render(<App navRef={navRef} />)
