@@ -132,7 +132,7 @@ describe('MemoriesListView', () => {
     // The warning names it the same way, and nothing on the screen shows the id.
     expect(
       view.getByText(
-        `ConnectedAgents.MemoryCountWarning {"memory":"ConnectedAgents.UnnamedMemory","limit":${MEMORY_COUNT_WARNING}}`
+        `ConnectedAgents.MemoryCountWarning {"memory":"ConnectedAgents.UnnamedMemory","limit":${MEMORY_COUNT_WARNING},"interpolation":{"escapeValue":false}}`
       )
     ).toBeTruthy()
     expect(view.queryByText(new RegExp(UNNAMED.id))).toBeNull()
@@ -198,7 +198,7 @@ describe('MemoriesListView', () => {
     )
     const warnings = view.queryAllByText(/^ConnectedAgents\.MemoryCountWarning/)
     expect(warnings.map((w) => w.props.children)).toEqual([
-      `ConnectedAgents.MemoryCountWarning {"memory":"Healthcare","limit":${MEMORY_COUNT_WARNING}}`,
+      `ConnectedAgents.MemoryCountWarning {"memory":"Healthcare","limit":${MEMORY_COUNT_WARNING},"interpolation":{"escapeValue":false}}`,
     ])
   })
 
@@ -225,8 +225,14 @@ describe('DeleteMemorySheet: what it says before Delete', () => {
   it('names the memory and every agent that loses it, joined by ", "', () => {
     withParams()
     const { view } = sheet({ preview: preview({ agents: [NOTES, READER] }) })
-    expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"Healthcare"}')).toBeTruthy()
-    expect(view.getByText('ConnectedAgents.DeleteMemoryBody {"count":12,"agents":"Notes helper, Reader"}')).toBeTruthy()
+    expect(
+      view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"Healthcare","interpolation":{"escapeValue":false}}')
+    ).toBeTruthy()
+    expect(
+      view.getByText(
+        'ConnectedAgents.DeleteMemoryBody {"count":12,"agents":"Notes helper, Reader","interpolation":{"escapeValue":false}}'
+      )
+    ).toBeTruthy()
   })
 
   it('with no agent bound, says only what it destroys', () => {
@@ -241,7 +247,7 @@ describe('DeleteMemorySheet: what it says before Delete', () => {
     const { view } = sheet({ preview: preview({ agents: [NOTES, { subject: 'did:key:z6MkX', name: '' }] }) })
     expect(
       view.getByText(
-        'ConnectedAgents.DeleteMemoryBody {"count":12,"agents":"Notes helper, ConnectedAgents.UnnamedAgent"}'
+        'ConnectedAgents.DeleteMemoryBody {"count":12,"agents":"Notes helper, ConnectedAgents.UnnamedAgent","interpolation":{"escapeValue":false}}'
       )
     ).toBeTruthy()
   })
@@ -250,7 +256,9 @@ describe('DeleteMemorySheet: what it says before Delete', () => {
     withParams()
     const { view } = sheet({ preview: preview({ count: counted(1240), overWarning: true }) })
     expect(
-      view.getByText(`ConnectedAgents.MemoryCountWarning {"memory":"Healthcare","limit":${MEMORY_COUNT_WARNING}}`)
+      view.getByText(
+        `ConnectedAgents.MemoryCountWarning {"memory":"Healthcare","limit":${MEMORY_COUNT_WARNING},"interpolation":{"escapeValue":false}}`
+      )
     ).toBeTruthy()
   })
 

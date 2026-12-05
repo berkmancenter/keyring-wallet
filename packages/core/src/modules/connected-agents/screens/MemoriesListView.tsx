@@ -31,6 +31,9 @@ export interface MemoriesListViewProps {
   onOpen?: (id: string) => void
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 // Canvas frame 57 (docs/plans/agent-connect-plan/canvas/57-memories-list.png), drawn at 2x: a 26 pt heading, one
 // white card with a hairline between rows, each row the layers icon, the name in bold, the count line in grey under
 // it, and "Delete" in the danger red at the right; the warning box under the count when over the limit.
@@ -100,7 +103,11 @@ const MemoriesListView: React.FC<MemoriesListViewProps> = ({
           <View style={styles.warn} accessibilityRole="alert">
             <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
             <ThemedText style={styles.warnText}>
-              {t('ConnectedAgents.MemoryCountWarning', { memory: labelOf(memory), limit: MEMORY_COUNT_WARNING })}
+              {t('ConnectedAgents.MemoryCountWarning', {
+                memory: labelOf(memory),
+                limit: MEMORY_COUNT_WARNING,
+                ...RAW,
+              })}
             </ThemedText>
           </View>
         ) : null}

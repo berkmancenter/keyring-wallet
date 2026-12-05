@@ -7,6 +7,7 @@
  * @module connected-agents/memories
  */
 
+import { displayMemoryName } from './memoryName'
 import type { CreateMemoryResult, PickerMemory } from './types'
 
 /** The part of `VtaClient` this module uses. */
@@ -29,6 +30,9 @@ export const AGENT_CONTEXT_PREFIX = 'keyring-agent-'
 /** Whether `id` is an agent's own top-level context (`keyring-agent-<10 base32>`), made at its pairing. */
 export const isOwnMemory = (id: string): boolean => id.startsWith(AGENT_CONTEXT_PREFIX) && !id.includes('/')
 
+/** An agent's name in its own memory's name, as typed: i18next's escaping would turn an apostrophe into &#39;. */
+const RAW = { interpolation: { escapeValue: false } }
+
 /** The longest name a context is created with (`createMemory`, `createAgentContext`). */
 export const CONTEXT_NAME_MAX = 64
 
@@ -36,14 +40,19 @@ export const CONTEXT_NAME_MAX = 64
  * The name an agent's own memory is created with: "<name>'s memory" in the app's language (`ConnectedAgents.
  * AgentOwnMemory`), so it reads as a memory everywhere a memory is listed, and the agent's tools show it by that name.
  * Within {@link CONTEXT_NAME_MAX}: a long agent name is cut, with an ellipsis, so the words around it stay whole.
+ * The agent's name goes in as typed (`escapeValue: false`): i18next's default would store "Maya&#39;s tutor's memory"
+ * on the VTA for an agent called "Maya's tutor".
  */
-export function ownMemoryName(agentName: string, t: (key: string, options: { name: string }) => string): string {
+export function ownMemoryName(
+  agentName: string,
+  t: (key: string, options: { name: string; interpolation: { escapeValue: boolean } }) => string
+): string {
   const name = agentName.trim()
-  const full = t('ConnectedAgents.AgentOwnMemory', { name })
+  const full = t('ConnectedAgents.AgentOwnMemory', { name, ...RAW })
   if (full.length <= CONTEXT_NAME_MAX) return full
   const around = full.length - name.length
   const room = Math.max(1, CONTEXT_NAME_MAX - around - 1)
-  return t('ConnectedAgents.AgentOwnMemory', { name: `${name.slice(0, room).trimEnd()}…` })
+  return t('ConnectedAgents.AgentOwnMemory', { name: `${name.slice(0, room).trimEnd()}…`, ...RAW })
 }
 
 /** Contexts that are never a memory: the persona context (§3.15, "never create under the persona context") and the VTA's default. */
@@ -104,7 +113,7 @@ export async function pickerMemories(port: Pick<MemoryPort, 'listContexts'>): Pr
     .filter((c) => isMemoryContext(c.id) && typeof c.name === 'string' && c.name.trim() !== '')
     .map((c) => ({
       id: c.id,
-      name: (c.name as string).trim(),
+      name: displayMemoryName((c.name as string).trim()),
       containsOthers: ids.some((o) => o.startsWith(`${c.id}/`)),
     }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
@@ -133,7 +142,7 @@ export async function listedMemories(
   const listed = contexts
     .filter((c) => isMemoryContext(c.id) || (isOwnMemory(c.id) && own.has(c.id)))
     .map((c): ListedMemory => {
-      const name = typeof c.name === 'string' ? c.name.trim() : ''
+      const name = typeof c.name === 'string' ? displayMemoryName(c.name.trim()) : ''
       return name !== '' && name !== c.id ? { id: c.id, name } : { id: c.id }
     })
   const named = listed

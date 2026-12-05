@@ -595,6 +595,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
             <ThemedText style={styles.unreachableText}>
               {t(heardFromAgent ? 'ConnectedAgents.ChatNotAnsweredInAWhile' : 'ConnectedAgents.ChatNotAnsweredYet', {
                 name,
+                ...RAW,
               })}
             </ThemedText>
             {/* The way forward, without saying the session is closed, which Keyring cannot tell (run 1, F5). */}

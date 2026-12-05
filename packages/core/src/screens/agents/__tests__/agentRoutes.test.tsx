@@ -2311,6 +2311,23 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(requestBiometricConfirmationUI).not.toHaveBeenCalled()
     })
 
+    it("Approve's prompt names the agent as typed, never with &#39;", async () => {
+      jest.mocked(confirmOwner).mockClear()
+      const spy = withKeyParams()
+      try {
+        const { view, flow } = named({ state: 'approve', view: HCP_VIEW })
+        await act(async () => {
+          fireEvent.press(view.getByTestId(id('HcpApproveButton')))
+        })
+        await waitFor(() => expect(flow.approve).toHaveBeenCalledTimes(1))
+        expect(jest.mocked(confirmOwner).mock.calls[0][0]).toBe(
+          `ConnectedAgents.ApproveTitle ${JSON.stringify({ name: 'Notes helper', interpolation: { escapeValue: false } })}`
+        )
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
     // Since #1681 Requests opens this screen too, with `{ link }` alone: that approve keeps the warning in view.
     it('opened the Requests way ({ link } only): the "Only continue if…" warning is on the main screen', () => {
       const { view } = named({ state: 'approve', view: HCP_VIEW })
@@ -3576,7 +3593,10 @@ describe('AgentDetailsScreen', () => {
       spy = withKeyParams()
       const view = open()
       const sheet = view.getByTestId(id('ExtendSheet'))
-      expect(sheet).toHaveTextContent('ConnectedAgents.ExtendTitle {"name":"Notes helper"}', { exact: false })
+      expect(sheet).toHaveTextContent(
+        'ConnectedAgents.ExtendTitle {"name":"Notes helper","interpolation":{"escapeValue":false}}',
+        { exact: false }
+      )
       const until = formatAgentTime(Date.now() + 4 * 60 * 60 * 1000)
       expect(sheet).toHaveTextContent(`ConnectedAgents.ExtendBody ${JSON.stringify({ time: until })}`, { exact: false })
       // Not the connect approval: no Approve screen, and none of its lines.
@@ -3698,6 +3718,23 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     // The body and the field's label keep the terminal words too.
     expect(view.getByText('ConnectedAgents.NumberBodyTwoDigits')).toBeTruthy()
     expect(view.getByTestId(id('ConnectNumberField')).props.accessibilityLabel).toBe('ConnectedAgents.NumberFieldLabel')
+  })
+
+  // The agent's own memory, made at this pairing, is named on Approve by the agent's name as typed, so "Maya's tutor's
+  // memory" never reads "Maya&#39;s tutor's memory": both the label and the Approve line ask i18next not to escape.
+  it("Approve names the agent's own memory with the agent's name as typed, so an apostrophe is not &#39;", () => {
+    const spy = withKeyParams()
+    try {
+      const own = 'keyring-agent-own'
+      const choice = { ...pending.choice, name: "Maya's tutor", agentContext: own, memoryContexts: [own] }
+      pairingIn({ phase: 'awaitingApproval', ...pending, choice })
+      const view = connect()
+      const raw = { interpolation: { escapeValue: false } }
+      const label = `ConnectedAgents.AgentOwnMemory ${JSON.stringify({ name: "Maya's tutor", ...raw })}`
+      expect(view.getByText(`ConnectedAgents.ApproveMemories ${JSON.stringify({ names: label, ...raw })}`)).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   // IN-1283: only a running connect stands in the way of a code that arrives (agentCode.ts).
@@ -4318,7 +4355,11 @@ describe('AgentMemoriesScreen', () => {
     fireEvent.press(view.getAllByTestId(id('MemoriesListDelete'))[1])
     await waitFor(() => expect(view.getByTestId(id('DeleteMemoryConfirm'))).toBeTruthy())
     expect(del.preview).toHaveBeenCalledWith(UNNAMED)
-    expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"ConnectedAgents.UnnamedMemory"}')).toBeTruthy()
+    expect(
+      view.getByText(
+        'ConnectedAgents.DeleteMemoryTitle {"memory":"ConnectedAgents.UnnamedMemory","interpolation":{"escapeValue":false}}'
+      )
+    ).toBeTruthy()
     expect(view.queryByText(new RegExp(UNNAMED))).toBeNull()
     await act(async () => {
       fireEvent.press(view.getByTestId(id('DeleteMemoryConfirm')))
@@ -4339,7 +4380,11 @@ describe('AgentMemoriesScreen', () => {
     }))
     const view = show(<AgentMemoriesScreen {...screenProps(navigation())} />)
     fireEvent.press(view.getByTestId(id('MemoriesListDelete')))
-    await waitFor(() => expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"Work"}')).toBeTruthy())
+    await waitFor(() =>
+      expect(
+        view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"Work","interpolation":{"escapeValue":false}}')
+      ).toBeTruthy()
+    )
     expect(view.queryByText(/UnnamedMemory/)).toBeNull()
   })
 })
@@ -4726,6 +4771,23 @@ describe("the owner's confirmation gates each act that gives an agent something"
     Platform.OS === 'ios' ? 'ConnectedAgents.NeedsScreenLockIos' : 'ConnectedAgents.NeedsScreenLockAndroid'
   const lineOf = (view: ReturnType<typeof render>, line: string) => view.queryByTestId(id(line))
 
+  // The prompt names the agent (and a pending memory) as typed: its title asks i18next not to escape, as the sheet does.
+  it.each(ACTS.filter((a) => a.reason !== 'ConnectedAgents.ChangeMemories'))(
+    "$act: the prompt's title names the agent as typed, never with &#39;",
+    async ({ run, reason }) => {
+      const spy = withKeyParams()
+      try {
+        await run()
+        await waitFor(() => expect(ask()).toHaveBeenCalledTimes(1))
+        const title = String(ask().mock.calls[0][0])
+        expect(title.startsWith(`${reason} {"name":"Notes helper"`)).toBe(true)
+        expect(title.endsWith(',"interpolation":{"escapeValue":false}}')).toBe(true)
+      } finally {
+        spy.mockRestore()
+      }
+    }
+  )
+
   it.each(ACTS)('$act runs once the phone confirmed, asked once with its own words', async ({ run, reason, line }) => {
     const { sent, view } = await run()
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(1))
@@ -4853,7 +4915,7 @@ describe('"Try again" on memories a grant has not reached', () => {
 
   it('one pending memory: the prompt names the agent and that memory', () => {
     expect(retryPendingTitle(t, 'Notes helper', [{ name: 'Health' }])).toBe(
-      'ConnectedAgents.WidenTitle {"name":"Notes helper","memory":"Health"}'
+      'ConnectedAgents.WidenTitle {"name":"Notes helper","memory":"Health","interpolation":{"escapeValue":false}}'
     )
   })
 

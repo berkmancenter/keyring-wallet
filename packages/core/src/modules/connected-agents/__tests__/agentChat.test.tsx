@@ -219,7 +219,11 @@ describe('AgentChatView', () => {
   test('the strip names the agent, and is never the list row\'s "Not connected right now"', () => {
     const spy = withParams()
     const { tree } = view({ state: 'notConnected', heardFromAgent: true })
-    expect(tree.getByText('ConnectedAgents.ChatNotAnsweredInAWhile {"name":"Notes helper"}')).toBeTruthy()
+    expect(
+      tree.getByText(
+        'ConnectedAgents.ChatNotAnsweredInAWhile {"name":"Notes helper","interpolation":{"escapeValue":false}}'
+      )
+    ).toBeTruthy()
     expect(tree.queryByText(/StatusUnreachable/)).toBeNull()
     spy.mockRestore()
   })

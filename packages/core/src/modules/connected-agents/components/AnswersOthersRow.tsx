@@ -31,6 +31,9 @@ export interface AnswersOthersRowProps extends AnswersOthersState {
   onTurnOff: () => void
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 // Canvas frames 14 and 16: a white card with a 1 pt grey edge, the title in bold on the left and "Off" / "On" with the
 // switch on the right, the help under it; "WHAT OTHERS SEE" in small capitals, then the fixed reply in a dashed box.
 const styles = StyleSheet.create({
@@ -115,11 +118,13 @@ const AnswersOthersRow: React.FC<AnswersOthersRowProps> = ({
         ) : null}
       </View>
       <ThemedText style={styles.help} testID={testIdWithKey('AnswersOthersHelp')}>
-        {on ? t('ConnectedAgents.AnswersOnHelp', { name }) : t('ConnectedAgents.AnswersOffHelp', { name })}
+        {on
+          ? t('ConnectedAgents.AnswersOnHelp', { name, ...RAW })
+          : t('ConnectedAgents.AnswersOffHelp', { name, ...RAW })}
       </ThemedText>
       {pending ? (
         <ThemedText style={styles.note} testID={testIdWithKey('AnswersOthersPending')}>
-          {t('ConnectedAgents.AnswersOthersPending', { name })}
+          {t('ConnectedAgents.AnswersOthersPending', { name, ...RAW })}
         </ThemedText>
       ) : null}
       {notSaved ? (
