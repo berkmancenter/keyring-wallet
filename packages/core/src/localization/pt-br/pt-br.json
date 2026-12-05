@@ -4071,6 +4071,8 @@
     "ConnectedUntil": "Conectado até {{time}}",
     "StatusUnreachable": "Não conectado no momento",
     "StatusExpired": "Expirado",
+    "StatusAccessEnded": "Acesso encerrado",
+    "AccessEndedBody": "O acesso dele ao seu VTA terminou, então ele não consegue falar com você agora. Remova-o ou conecte-o novamente.",
     "StatusNotFinished": "Não concluído",
     "StatusRevokeNotConfirmed": "Revogação não confirmada",
     "StatusRevoked": "Revogado",

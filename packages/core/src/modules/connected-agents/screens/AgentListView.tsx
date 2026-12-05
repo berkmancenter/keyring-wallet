@@ -60,7 +60,9 @@ export function rowActions(agent: AgentRowData): Array<'extend' | 'revoke' | 're
       // Extend only for a temporary agent; a changed key is Revoke only (canvas frame 6b).
       return agent.temporary && !agent.keyChanged ? ['extend', 'revoke'] : ['revoke']
     case 'expired':
-      // The VTA sweeps an expired entry within minutes, so Extend cannot be relied on (measured): a new pairing.
+    case 'accessEnded':
+      // The VTA sweeps an expired entry within minutes, so Extend cannot be relied on (measured): a new pairing. Access
+      // ended (12-05): the VTA no longer lists its entry at all, so the same, a new pairing or this phone's record off.
       return ['connectAgain', 'remove']
     case 'notFinished':
     case 'revoked':
@@ -340,7 +342,11 @@ const AgentListView: React.FC<AgentListViewProps> = ({
               (a) => handler[a] !== undefined && !((a === 'extend' || a === 'remove') && lines[a])
             )
             const busy = removing?.has(agent.id) ?? false
-            const ended = agent.status === 'expired' || agent.status === 'revoked' || agent.status === 'notFinished'
+            const ended =
+              agent.status === 'expired' ||
+              agent.status === 'accessEnded' ||
+              agent.status === 'revoked' ||
+              agent.status === 'notFinished'
             return (
               <View key={agent.id} style={[styles.card, ended && styles.cardEnded]} testID={testIdWithKey('AgentRow')}>
                 <TouchableOpacity

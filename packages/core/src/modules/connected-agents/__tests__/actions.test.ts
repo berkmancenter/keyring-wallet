@@ -811,6 +811,11 @@ describe('Remove (§3.10, §7.7)', () => {
     const ended = {
       revoked: (agentDid: string) => ({ record: agentRecord({ agentDid, state: 'revoked' }), now: FIXTURE_NOW }),
       expired: (agentDid: string) => ({ record: agentRecord({ agentDid }), now: ENDED }),
+      // 12-05: its entry went without a Revoke from this phone, and the reconcile marked it.
+      accessEnded: (agentDid: string) => ({
+        record: agentRecord({ agentDid, entryGoneAt: new Date(FIXTURE_NOW - 60_000).toISOString() }),
+        now: FIXTURE_NOW,
+      }),
     }
     for (const [status, make] of Object.entries(ended))
       for (const [keys, oldKey] of [
@@ -1064,6 +1069,75 @@ describe('a record of another VTA than the one linked now', () => {
     const { vtaDid: _none, ...older } = agentRecord({ id: 'did:key:z6MkOlder', agentDid: 'did:key:z6MkOlder' })
     await t.connections.put(older as AgentConnection)
     expect(await withSession(t, 'did:webvh:vta.example:owner-2').remove('did:key:z6MkOlder')).toEqual({ ok: true })
+  })
+})
+
+describe('Remove of an unfinished pairing whose key a connected agent holds (12-05)', () => {
+  const SHARED = 'did:key:z6MkSharedKey'
+  const unfinished = agentRecord({
+    id: 'did:key:z6MkUnfinished',
+    agentDid: SHARED,
+    deviceId: '',
+    state: 'notFinished',
+    createdAt: new Date(FIXTURE_NOW - NOT_FINISHED_AFTER_MS).toISOString(),
+  })
+  const connected = (over: Partial<AgentConnection> = {}) =>
+    agentRecord({ id: 'did:key:z6MkConnectedFirst', agentDid: SHARED, deviceId: 'dev-shared', ...over })
+
+  /** The unfinished row and another record, and the entry under the shared key, listed as the connected agent's. */
+  const withOther = async (other: AgentConnection | undefined) => {
+    const t = setup(unfinished)
+    await t.connections.put(unfinished)
+    if (other) await t.connections.put(other)
+    t.vta.put(SHARED, ['keyring-agent-own'], {}, 'dev-shared')
+    return t
+  }
+
+  for (const [how, other] of [
+    ['as its current key', connected()],
+    ['as its first key (the record id), after a rotation', connected({ id: SHARED, agentDid: 'did:key:z6MkRotated' })],
+    ['persistent', connected({ grantType: 'persistent', expiresAt: undefined })],
+  ] as const)
+    it(`a connected record holds the key ${how}: only the unfinished row goes, nothing is asked or revoked`, async () => {
+      const t = await withOther(other)
+      const asked = jest.spyOn(t.vta, 'findAgentEntries')
+      expect(await t.actions.remove(unfinished.id)).toEqual({ ok: true })
+      expect(await t.connections.get(unfinished.id)).toBeUndefined()
+      expect(asked).not.toHaveBeenCalled()
+      expect(t.revoked).toEqual([])
+      // The connected agent and its entry are untouched.
+      expect(await t.connections.get(other.id)).toEqual(other)
+      expect(t.vta.entries.has(SHARED)).toBe(true)
+    })
+
+  it('CONTROL: with no other record on that key, the entry is revoked as before', async () => {
+    const t = await withOther(undefined)
+    expect(await t.actions.remove(unfinished.id)).toEqual({ ok: true })
+    expect(t.revoked).toEqual([SHARED])
+    expect(await t.connections.get(unfinished.id)).toBeUndefined()
+  })
+
+  for (const [how, other] of [
+    ['revoked', connected({ state: 'revoked' })],
+    ['expired', connected({ state: 'expired', expiresAt: new Date(FIXTURE_NOW - 60_000).toISOString() })],
+    ['access ended', connected({ entryGoneAt: new Date(FIXTURE_NOW - 60_000).toISOString() })],
+    ['on another key', connected({ id: 'did:key:z6MkElse', agentDid: 'did:key:z6MkElse' })],
+  ] as const)
+    it(`CONTROL: another record on that key that is ${how} does not stop the revoke`, async () => {
+      const t = await withOther(other)
+      expect(await t.actions.remove(unfinished.id)).toEqual({ ok: true })
+      expect(t.revoked).toEqual([SHARED])
+    })
+
+  it('the sweep of unfinished pairings goes through the same Remove: no revoke of the connected key', async () => {
+    const t = await withOther(connected())
+    expect(await t.actions.sweepNotFinished()).toEqual([unfinished.id])
+    expect(t.revoked).toEqual([])
+    expect(t.vta.entries.has(SHARED)).toBe(true)
+    // CONTROL: alone, the sweep revokes it.
+    const alone = await withOther(undefined)
+    expect(await alone.actions.sweepNotFinished()).toEqual([unfinished.id])
+    expect(alone.revoked).toEqual([SHARED])
   })
 })
 

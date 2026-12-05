@@ -130,6 +130,9 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   RemoveAllPast: 'remove past agents, 12-05: the link under the list, shown only while a past row is listed',
   RemoveAllPastTitle: 'remove past agents, 12-05: the one question before every past row is removed',
   RemoveAllPastBody: 'remove past agents, 12-05: its body, with how many past rows there are',
+  // Access ended, 12-05: an active record whose entry a full listing no longer shows (`entryGoneAt`).
+  StatusAccessEnded: 'access ended, 12-05: the chip on a row whose entry the VTA no longer lists',
+  AccessEndedBody: 'access ended, 12-05: the details line under it, naming Remove and Connect again',
 }
 
 /**

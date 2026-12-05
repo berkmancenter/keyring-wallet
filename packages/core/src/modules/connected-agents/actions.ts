@@ -294,21 +294,24 @@ export class AgentActions {
   }
 
   /**
-   * Remove an agent that has ended (§3.10, §7.7): "Expired", "Revoked" or "Not finished". A connected agent is not
-   * removed here: that is Revoke (step 7.10).
+   * Remove an agent that has ended (§3.10, §7.7): "Expired", "Access ended", "Revoked" or "Not finished". A connected
+   * agent is not removed here: that is Revoke (step 7.10).
    *
-   * - **Revoked or expired: this phone's record alone.** No VTA is asked and nothing is revoked. One plugin on one
-   *   computer keeps its device, and can keep its key, across pairings, so the entries the VTA lists for that device
-   *   or key may belong to a newer pairing that is connected now. Ending them would disconnect that agent.
+   * - **Revoked, expired or access ended: this phone's record alone.** No VTA is asked and nothing is revoked. One
+   *   plugin on one computer keeps its device, and can keep its key, across pairings, so the entries the VTA lists for
+   *   that device or key may belong to a newer pairing that is connected now. Ending them would disconnect that agent.
    * - **Not finished:** the pairing is ended first, then the entry under the record's own key, and only that key, is
-   *   revoked if the VTA lists it; never by the device. The record is dropped once that entry is known gone.
+   *   revoked if the VTA lists it; never by the device. The record is dropped once that entry is known gone. When
+   *   another record on this phone is connected under that key (its `agentDid` or its `id`), the entry is that agent's:
+   *   nothing is asked or revoked, and the unfinished record alone is dropped.
    */
   public async remove(id: string): Promise<ActionResult> {
     const { connections, access, revokeEntry, clock } = this.ports
     const record = await connections.get(id)
     if (!record) return fail('noRecord')
     const status = statusOf(record, clock())
-    if (status !== 'expired' && status !== 'revoked' && status !== 'notFinished') return fail('notOffered')
+    if (status !== 'expired' && status !== 'accessEnded' && status !== 'revoked' && status !== 'notFinished')
+      return fail('notOffered')
     // That VTA's list says nothing about this record: nothing is asked or ended. A row already recorded as revoked has
     // nothing left to conclude, so it is just dropped; an expired or unfinished one stays (its end is only this
     // phone's record and clock).
@@ -317,7 +320,8 @@ export class AgentActions {
       await connections.remove(id)
       return ok
     }
-    // Revoked or expired: its access has ended, and what the VTA lists for its device or key may be a newer pairing's.
+    // Revoked, expired or access ended: its access has ended, and what the VTA lists for its device or key may be a
+    // newer pairing's.
     if (status !== 'notFinished') {
       await connections.remove(id)
       return ok
@@ -333,6 +337,12 @@ export class AgentActions {
     if (pairingId && this.ports.pairings) {
       const claimStands = clock() - Date.parse(record.createdAt) < NOT_FINISHED_AFTER_MS
       if ((await endPairing(this.ports.pairings, pairingId, claimStands)) !== 'ended') return fail('notOffered')
+    }
+    // The key's entry is a connected agent's (another pairing from the same computer that kept it, or the agent this
+    // pairing became under another record): revoking it would disconnect that agent. Only this row goes.
+    if (await this.keyHeldByConnected(record)) {
+      await connections.remove(id)
+      return ok
     }
     let listed: boolean
     try {
@@ -358,6 +368,21 @@ export class AgentActions {
     }
     await connections.remove(id)
     return ok
+  }
+
+  /**
+   * Whether another record on this phone is connected ("Connected", "Connected until" or "Not connected right now")
+   * under the key `record.agentDid` names: as its current key (`agentDid`) or its first (`id`).
+   */
+  private async keyHeldByConnected(record: AgentConnection): Promise<boolean> {
+    const now = this.ports.clock()
+    for (const other of await this.ports.connections.list()) {
+      if (other.id === record.id) continue
+      if (other.agentDid !== record.agentDid && other.id !== record.agentDid) continue
+      const status = statusOf(other, now)
+      if (status === 'connected' || status === 'connectedUntil' || status === 'unreachable') return true
+    }
+    return false
   }
 
   /**

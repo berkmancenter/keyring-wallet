@@ -11,13 +11,16 @@ import type { AgentPurpose } from './pairing'
 
 /**
  * A row's status, in §6's order: "Connected" (a persistent agent), "Connected until <time>" (a temporary one),
- * "Not connected right now", "Expired", "Not finished", "Revoke not confirmed", "Revoked".
+ * "Not connected right now", "Expired", "Not finished", "Revoke not confirmed", "Revoked". "Access ended"
+ * (`accessEnded`, 12-05) follows "Expired": an active record whose entry a full listing no longer shows
+ * (`entryGoneAt`).
  */
 export type AgentStatus =
   | 'connected'
   | 'connectedUntil'
   | 'unreachable'
   | 'expired'
+  | 'accessEnded'
   | 'notFinished'
   | 'revokeNotConfirmed'
   | 'revoked'
@@ -28,6 +31,7 @@ export const AGENT_STATUSES: readonly AgentStatus[] = [
   'connectedUntil',
   'unreachable',
   'expired',
+  'accessEnded',
   'notFinished',
   'revokeNotConfirmed',
   'revoked',
@@ -84,6 +88,13 @@ export type AgentConnection = {
   state: AgentConnectionState
   keyChanged: boolean
   lastReconciledAt?: string
+  /**
+   * Set by the reconcile (`reconcileAgents`, revoke.ts) on an `active` record when a full listing shows no entry with
+   * its `deviceId` or under its `agentDid`: its access went away without a Revoke from this phone. ISO instant of that
+   * listing. Cleared by the next reconcile that finds the entry again. Not a state: the record stays `active`, and
+   * `statusOf` shows it as "Access ended". Absent on every other record.
+   */
+  entryGoneAt?: string
   lastSeenAt?: string
   createdAt: string
   chatDid?: string

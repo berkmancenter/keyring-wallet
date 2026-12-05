@@ -79,6 +79,13 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
     { name: 'Revoke not confirmed', stored: { state: 'revoking' }, offers: [], hides: false },
     // Remove (12-05) takes the record off the phone; its access has already ended, so the device is not hidden.
     { name: 'Revoked', stored: { state: 'revoked' }, offers: ['remove'], hides: false },
+    // Access ended (12-05): the same rule as Revoked. Its Remove ends no access, so the device is not hidden.
+    {
+      name: 'Access ended',
+      stored: { state: 'active', entryGoneAt: past },
+      offers: ['connectAgain', 'remove'],
+      hides: false,
+    },
   ]
   it.each(ROWS)(
     'a "$name" row offers $offers, and its device is left to the AI agents screen: $hides',
@@ -131,6 +138,21 @@ describe('the AI agents this phone lists, as My devices needs them', () => {
     await store.put(record({ id: 'did:key:zOther', agentDid: 'did:key:zOther', deviceId: 'dev-2', state: 'active' }))
     const other = { did: 'did:key:zOther', deviceId: 'dev-2', aiAgent: true } as AgentDevice
     expect(devicesOfTheOwner([row, other], await listedAiAgents(a, NOW))).toEqual([row])
+  })
+
+  it('an access-ended record never hides its device, by its device or either key; the same record unmarked does', async () => {
+    const first: AgentDevice = { ...row, did: 'did:key:zFirst' }
+    const rows = [row, first]
+    setAgentConnectEnabled(true)
+    const a = agent()
+    await new AgentConnectionStore(a).put(record({ id: 'did:key:zFirst', entryGoneAt: past }))
+    const listed = await listedAiAgents(a, NOW)
+    expect([listed.deviceIds.size, listed.dids.size]).toEqual([0, 0])
+    expect(devicesOfTheOwner(rows, listed)).toEqual(rows)
+    // CONTROL: the same record with no mark is connected, and its device is left to the AI agents screen.
+    const b = agent()
+    await new AgentConnectionStore(b).put(record({ id: 'did:key:zFirst' }))
+    expect(devicesOfTheOwner(rows, await listedAiAgents(b, NOW))).toEqual([])
   })
 
   describe("the rule is the row's own (`rowActions`), so the two cannot differ", () => {
