@@ -32,6 +32,8 @@ export interface RoomAgentInRoom {
   memoryNames: string[]
   /** The name of the persona the agent belongs to: the row's "Belongs to <owner>"; '' draws no owner line. */
   owner: string
+  /** The persona's context its VTA access holds by being in the persona's rooms, by its name ("What it remembers"). */
+  roomContext?: string
 }
 export interface RoomAgentAddable {
   agentId: string

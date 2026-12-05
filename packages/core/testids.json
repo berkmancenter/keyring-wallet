@@ -2311,6 +2311,7 @@
     "WhatItRemembers": ["src/modules/connected-agents/screens/WhatItRemembersSheet.tsx"],
     "WhatItRemembersConnectAnother": ["src/modules/connected-agents/screens/WhatItRemembersSheet.tsx"],
     "WhatItRemembersDone": ["src/modules/connected-agents/screens/WhatItRemembersSheet.tsx"],
+    "WhatItRemembersRoomAccess": ["src/modules/connected-agents/screens/WhatItRemembersSheet.tsx"],
     "WhatItRemembersRow": ["src/modules/connected-agents/screens/WhatItRemembersSheet.tsx"],
     "WhatOthersSee": ["src/modules/connected-agents/components/AnswersOthersRow.tsx"],
     "WhereToUseLink": ["src/screens/ScanHelp.tsx"],

@@ -231,6 +231,7 @@ export const AddAgentFlowFor: React.FC<AddAgentFlowProps & { room: ReturnType<ty
         name={step.agent.name}
         persona={room.persona}
         memoryNames={(listed ?? step.agent).memoryNames}
+        roomContext={listed?.roomContext ?? step.agent.widens?.context}
         onDone={end}
         onConnectAnother={() => {
           end()
@@ -278,6 +279,7 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
             name={open.name}
             persona={room.persona}
             memoryNames={open.memoryNames}
+            roomContext={open.roomContext}
             onDone={() => setOpen(undefined)}
             onConnectAnother={() => {
               setOpen(undefined)
