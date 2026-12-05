@@ -212,7 +212,11 @@ afterEach(() => setVtcApproverEnabled(false))
 
 describe('approving', () => {
   test('runs in order, everything that signs or sends inside one session', async () => {
-    expect(await approveStepUp(shown, answering(), 'Approve')).toEqual({ ok: true })
+    const answered = await approveStepUp(shown, answering(), 'Approve')
+    // The reply as it came, and the sent document's own id, for the reply to be matched to it.
+    const [sentDocument] = jest.mocked(sendToTheCommunity).mock.calls[0]
+    expect(answered).toEqual({ answer: { ok: true }, sent: { decision: 'approved', id: sentDocument.id } })
+    expect(sentDocument.id).toMatch(/^urn:uuid:/)
     expect(log).toEqual([
       'links read',
       'session opens',
@@ -270,7 +274,9 @@ describe('approving', () => {
 
 describe('declining', () => {
   test('signs and sends inside one session, with no Face ID', async () => {
-    expect(await declineStepUp(shown, answering())).toEqual({ ok: true })
+    const answered = await declineStepUp(shown, answering())
+    const [sentDocument] = jest.mocked(sendToTheCommunity).mock.calls[0]
+    expect(answered).toEqual({ answer: { ok: true }, sent: { decision: 'declined', id: sentDocument.id } })
     expect(log).toEqual(['links read', 'session opens', 'agent answers', 'agent signs', 'send', 'session ends'])
     expect(heldAtSend).toBe(false)
     expect(signer).not.toHaveBeenCalled()

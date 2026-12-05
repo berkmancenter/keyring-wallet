@@ -316,6 +316,7 @@
     "ApprovalResultDone": ["src/modules/trust-tasks/vtcApprover/screens/ApprovalResultView.tsx"],
     "ApprovalResultLine": ["src/modules/trust-tasks/vtcApprover/screens/ApprovalResultView.tsx"],
     "ApprovalResultNext": ["src/modules/trust-tasks/vtcApprover/screens/ApprovalResultView.tsx"],
+    "ApprovalResultTheirWords": ["src/modules/trust-tasks/vtcApprover/screens/ApprovalResultView.tsx"],
     "ApprovalResultTitle": ["src/modules/trust-tasks/vtcApprover/screens/ApprovalResultView.tsx"],
     "ApprovalSentence": ["src/modules/trust-tasks/vtcApprover/screens/ApproveRequestView.tsx"],
     "ApprovalSubject": ["src/modules/trust-tasks/screens/ApprovalDetails.tsx"],

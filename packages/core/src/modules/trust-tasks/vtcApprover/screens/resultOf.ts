@@ -5,6 +5,7 @@
  *
  * @module trust-tasks/vtcApprover/screens/resultOf
  */
+import type { CheckedAnswer } from '../answerCheck'
 import { NotAnswered } from '../approveFlow'
 import { ApproverKeyError } from '../approverKey'
 import { StatementError } from '../approverStatement'
@@ -26,6 +27,8 @@ export type RefusalKey =
   | 'refusalAgentLeaving'
   | 'refusalAgentNeedsUpdate'
   | 'refusalCommunityUnread'
+  /** The community signed a refusal of the approval. */
+  | 'refusalNotAccepted'
   | 'refusalOther'
 
 /** A step the person can take from a refusal, besides Done. */
@@ -42,7 +45,8 @@ export type ApprovalResult =
   | { kind: 'unknownCommunity' }
   /** Face ID was cancelled: back to the request, not a refusal. */
   | { kind: 'cancelled' }
-  | { kind: 'refused'; words: RefusalKey; next?: NextStep }
+  /** `theirWords`: the community's own reason, when it gave one. Shown as theirs, never as Keyring's. */
+  | { kind: 'refused'; words: RefusalKey; next?: NextStep; theirWords?: string }
 
 const refused = (words: RefusalKey, next?: NextStep): ApprovalResult =>
   next ? { kind: 'refused', words, next } : { kind: 'refused', words }
@@ -62,6 +66,22 @@ function fromIdentitySigning(reason: unknown): ApprovalResult {
       return refused('refusalOtherIdentity')
     default:
       return refused('refusalOther')
+  }
+}
+
+/** The result screen for the community's reply, once checked (answerCheck). "Approved" comes only from here. */
+export function resultOfAnswer(checked: CheckedAnswer): ApprovalResult {
+  switch (checked.kind) {
+    case 'approved':
+      return { kind: 'approved' }
+    case 'declined':
+      return { kind: 'declined' }
+    case 'notAccepted':
+      return checked.theirWords
+        ? { kind: 'refused', words: 'refusalNotAccepted', theirWords: checked.theirWords }
+        : { kind: 'refused', words: 'refusalNotAccepted' }
+    default:
+      return { kind: 'mayHaveGone' }
   }
 }
 
