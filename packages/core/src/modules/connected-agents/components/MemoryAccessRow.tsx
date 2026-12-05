@@ -145,7 +145,9 @@ const MemoryAccessRow: React.FC<MemoryAccessRowProps> = ({
           {t('ConnectedAgents.OtherVtaLine')}
         </ThemedText>
       ) : null}
-      {status.key === 'StatusRevoked' ? <HcpNoticeLine line={status.notice} formatTime={formatTime} /> : null}
+      {status.key === 'StatusRevoked' ? (
+        <HcpNoticeLine line={status.notice} formatTime={formatTime} revokedAt={c.revokedAt} />
+      ) : null}
       {c.unchecked ? (
         <ThemedText style={styles.unchecked} testID={testIdWithKey('HcpAgentRowUnchecked')}>
           {hcp(c.listed ? 'ConnectionListed' : 'ConnectionUnchecked', { name })}

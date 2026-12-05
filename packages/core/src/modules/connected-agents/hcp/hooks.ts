@@ -5,7 +5,8 @@
  *
  * - {@link useHcpConnections}: the HCP connections, after the reconcile (as `useAgentConnections` reconciles first).
  * - {@link useHcpApproveFlow}: scan, match and approve (`./approveFlow.ts`) over `vtaAgent`'s approvals, writing the
- *   approval in flight before the approval and the connection after it (`./store.ts`).
+ *   approval in flight before the approval and the connection after it (`./store.ts`), and giving back the connection
+ *   as stored (`recorded`), for Done's "Connected until" from the grant's own end.
  * - {@link useHcpActions}: Revoke (`./revoke.ts`) and a new memory (`./newMemory.ts`).
  * - {@link useHcpNoticePoll}: after a revoke, whether the client was told (`./revoke.ts`'s `useHcpNotice`).
  * - {@link useHcpWhatItSaw}: "What <name> saw", the audit and summary reads as `./whatItSaw/view.ts`'s view model.
@@ -60,7 +61,7 @@ import { removeHcpConnection } from './grantEnd'
 import { revokeHcpGrant, useHcpNotice, type HcpRevokeResult } from './revoke'
 import { beginHcpApproval, HcpConnectionStore, type HcpRemoveResult, recordHcpApproval } from './store'
 import { type HcpSubjectCache, hcpSubjectStore } from './subject'
-import type { HcpConnection, HcpConnectLink } from './types'
+import type { HcpApprovalView, HcpConnection, HcpConnectLink } from './types'
 import { hcpVtaPort, type HcpVtaPort } from './vtaPort'
 import { readHcpAudit } from './whatItSaw/audit'
 import { type HcpManagementPort, hcpManagementPort } from './memories/managementPort'
@@ -248,32 +249,59 @@ const CANCEL_ON_LEAVE = new Set<HcpApproveState['state']>(['waiting', 'numberEnt
  * Approve writes the approval in flight first (`beginHcpApproval`) and the connection after (`recordHcpApproval`):
  * "approved but not recorded" is completed by the reconcile (`reconcileHcpApprovals`, in `services.reconcile`).
  *
+ * `recorded` is the connection the approval wrote, as the store holds it: read once the connection is written, and
+ * again once the one try to learn its grant right after (`learnHcpGrantAfterApproval`) has ended, so Done can show the
+ * grant's own end (`grantExpiresAt`) when that try found it. Nothing polls for it; undefined until the first read lands.
+ *
  * **Decided here:** leaving the screen before Approve is pressed is a Cancel: the flow's subscription and timers end,
  * and a request already found is denied, as Cancel denies it. Once Approve is pressed it is left to finish.
  */
 export function useHcpApproveFlow(): {
   state: HcpApproveState
+  /** The connection this flow's approval wrote, as last read from the store; undefined until it is read. */
+  recorded?: HcpConnection
   start: (input: { name: string; link: HcpConnectLink }) => Promise<HcpApproveState>
   typeNumber: (digits: string) => Promise<HcpApproveState>
   approve: () => Promise<HcpApproveState>
   cancel: () => Promise<HcpApproveState>
 } {
   const ports = useHcpPorts()
-  const [flow] = useState<HcpApproveFlow>(() =>
-    createHcpApproveFlow({
+  const [recorded, setRecorded] = useState<HcpConnection | undefined>(undefined)
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
+  const [flow] = useState<HcpApproveFlow>(() => {
+    // The connection the approval of `view` wrote (its client and thread), read from the store; a failed read sets nothing.
+    const readRecorded = async (view: HcpApprovalView) => {
+      try {
+        const mine = (await ports.store.list()).find((c) => c.id === view.clientVid && c.threadId === view.threadId)
+        if (mine && live.current) setRecorded(mine)
+      } catch {
+        // Done shows no time until a read lands.
+      }
+    }
+    return createHcpApproveFlow({
       source: ports.source,
       lockout: ports.lockout,
       clock: ports.clock,
       beforeApprove: beginHcpApproval(ports.store),
       onApproved: async (view, approvedAt) => {
         await recordHcpApproval(ports.store)(view, approvedAt)
-        // The grant is usually not issued yet; whatever comes of this never fails the approval (it never rejects).
-        void learnHcpGrantAfterApproval({ port: ports.port, store: ports.store }, view.clientVid)
+        void readRecorded(view)
+        // The grant is usually not issued yet; whatever comes of this never fails the approval (it never rejects). Read
+        // again once it has ended, for the grant's own end if it was learnt.
+        void learnHcpGrantAfterApproval({ port: ports.port, store: ports.store }, view.clientVid).then(() =>
+          readRecorded(view)
+        )
       },
       threadInUse: (threadId) => ports.store.hasThread(threadId),
       threadApproved: (threadId) => ports.store.threadApproved(threadId),
     })
-  )
+  })
   useEffect(
     () => () => {
       if (CANCEL_ON_LEAVE.has(flow.state().state)) void flow.cancel().catch(() => undefined)
@@ -284,12 +312,13 @@ export function useHcpApproveFlow(): {
   return useMemo(
     () => ({
       state,
+      ...(recorded ? { recorded } : {}),
       start: (input) => flow.start(input),
       typeNumber: (digits) => flow.typeNumber(digits),
       approve: () => flow.approve(),
       cancel: () => flow.cancel(),
     }),
-    [flow, state]
+    [flow, state, recorded]
   )
 }
 

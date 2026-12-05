@@ -22,6 +22,7 @@ import type { KeepConnectedResult } from './keepConnected'
 import type { ConnectGuard, ListedMemory, MemoryCount } from './memories'
 import { countNotice } from './memories'
 import { boundToAnAgent, type MemoryItemsResult, type MemoryItemView } from './memoryItems'
+import { displayMemoryNames } from './memoryName'
 import type { AgentConnectChoice, NumberEntry, PairingLink, PairingState } from './pairing'
 import { personaInText } from './personaNames'
 import type { RevokeDeps } from './revoke'
@@ -257,7 +258,9 @@ export function sharedMemoryNames(
   const next = services
     .memoryNames()
     .then(
-      (names) => {
+      (listed) => {
+        // Drawn as the person reads them: a name stored with i18next's escaping in it reads as typed (memoryName.ts).
+        const names = displayMemoryNames(listed)
         // Nothing of a listing ended meanwhile (a memory made or deleted) is kept: it may be from before that, and it
         // can land after a newer one.
         if (namesInFlight.get(services) === next) {

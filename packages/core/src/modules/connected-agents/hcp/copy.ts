@@ -29,6 +29,7 @@ export type HcpCopyKey =
   | 'StatusExpired'
   | 'StatusRevoked'
   | 'RevokeTelling'
+  | 'RevokeTellingLater'
   | 'RevokeWaitingForAgent'
   | 'RevokeTold'
   | 'RevokeNotTold'
@@ -85,10 +86,14 @@ export type HcpCopyKey =
   | 'ApproveSiteTitle'
   | 'ApproveReads'
   | 'ApproveSiteWants'
-  | 'ApproveUntilHour'
-  | 'ApproveUntilHours'
-  | 'ApproveUntilMinute'
-  | 'ApproveUntilMinutes'
+  | 'ApproveForHour'
+  | 'ApproveForHours'
+  | 'ApproveForMinute'
+  | 'ApproveForMinutes'
+  | 'ConnectedForHour'
+  | 'ConnectedForHours'
+  | 'ConnectedForMinute'
+  | 'ConnectedForMinutes'
   | 'ApproveWithFaceId'
   | 'ApproveWithTouchId'
   | 'ApproveWithOpticId'
@@ -205,7 +210,16 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     ptBr: 'Revogado. Avisando "{{name}}"…',
     source: 'companion finding 6',
   },
-  // The VTA's grant list shows the grant revoked while the notice is still being sent.
+  // "Telling…" with no confirmation 10 s after it first showed (`HCP_TELLING_LATER_MS`): the access has already ended,
+  // only the notice waits. A confirmation that comes later still shows `RevokeTold`.
+  RevokeTellingLater: {
+    en: 'Revoked. "{{name}}" will be told when it\'s next online.',
+    fr: 'Révoqué. « {{name}} » sera prévenu à sa prochaine connexion.',
+    ptBr: 'Revogado. "{{name}}" será avisado quando estiver on-line de novo.',
+    source: 'PROPOSED',
+  },
+  // The VTA's grant list shows the grant revoked while the notice is still being sent. No longer drawn (12-05): a notice
+  // still waiting reads "Telling…", then `RevokeTellingLater`, in either state (`HcpNoticeLine`). Kept for its record.
   RevokeWaitingForAgent: {
     en: 'Revoked. Waiting for the agent to confirm.',
     fr: "Révoqué. En attente de la confirmation de l'agent.",
@@ -587,29 +601,56 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     ptBr: 'Lê: {{what}}',
     source: 'PROPOSED',
   },
-  // The grant's end on this phone, and how long from now. One key per unit and number, as the copy rule's keys.
-  ApproveUntilHour: {
-    en: 'Until: {{time}} (1 hour)',
-    fr: "Jusqu'à : {{time}} (1 heure)",
-    ptBr: 'Até: {{time}} (1 hora)',
+  // How long the grant is asked for, before it is approved: the length only, never a clock time (the grant's own end
+  // is known only once the VTA issues it). One key per unit and number, as the copy rule's keys.
+  ApproveForHour: {
+    en: 'For: 1 hour',
+    fr: 'Pendant : 1 heure',
+    ptBr: 'Por: 1 hora',
     source: 'PROPOSED',
   },
-  ApproveUntilHours: {
-    en: 'Until: {{time}} ({{n}} hours)',
-    fr: "Jusqu'à : {{time}} ({{n}} heures)",
-    ptBr: 'Até: {{time}} ({{n}} horas)',
+  ApproveForHours: {
+    en: 'For: {{n}} hours',
+    fr: 'Pendant : {{n}} heures',
+    ptBr: 'Por: {{n}} horas',
     source: 'PROPOSED',
   },
-  ApproveUntilMinute: {
-    en: 'Until: {{time}} (1 minute)',
-    fr: "Jusqu'à : {{time}} (1 minute)",
-    ptBr: 'Até: {{time}} (1 minuto)',
+  ApproveForMinute: {
+    en: 'For: 1 minute',
+    fr: 'Pendant : 1 minute',
+    ptBr: 'Por: 1 minuto',
     source: 'PROPOSED',
   },
-  ApproveUntilMinutes: {
-    en: 'Until: {{time}} ({{n}} minutes)',
-    fr: "Jusqu'à : {{time}} ({{n}} minutes)",
-    ptBr: 'Até: {{time}} ({{n}} minutos)',
+  ApproveForMinutes: {
+    en: 'For: {{n}} minutes',
+    fr: 'Pendant : {{n}} minutes',
+    ptBr: 'Por: {{n}} minutos',
+    source: 'PROPOSED',
+  },
+  // Done's line while the grant's own end is not known yet: how long, as the "For" line above says it. Once the end is
+  // known, Done says "Connected until <time>." instead.
+  ConnectedForHour: {
+    en: 'Connected for 1 hour',
+    fr: 'Connecté pendant 1 heure',
+    ptBr: 'Conectado por 1 hora',
+    source: 'PROPOSED',
+  },
+  ConnectedForHours: {
+    en: 'Connected for {{n}} hours',
+    fr: 'Connecté pendant {{n}} heures',
+    ptBr: 'Conectado por {{n}} horas',
+    source: 'PROPOSED',
+  },
+  ConnectedForMinute: {
+    en: 'Connected for 1 minute',
+    fr: 'Connecté pendant 1 minute',
+    ptBr: 'Conectado por 1 minuto',
+    source: 'PROPOSED',
+  },
+  ConnectedForMinutes: {
+    en: 'Connected for {{n}} minutes',
+    fr: 'Connecté pendant {{n}} minutes',
+    ptBr: 'Conectado por {{n}} minutos',
     source: 'PROPOSED',
   },
   // Approve names the phone's own lock (`ownerLockKind`, as the confirm sheets do); a lock it cannot name is "Approve".

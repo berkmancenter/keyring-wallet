@@ -53,6 +53,9 @@ import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
 
 type ConnectAgentScreenProps = StackScreenProps<MyAgentStackParams, Screens.ConnectAgent>
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 /** Why a connect ended (`failureCopy.ts`'s `ConnectEnd`), as the failure view takes it. */
 type ConnectEnd = React.ComponentProps<typeof ConnectFailureView>['end']
 
@@ -253,13 +256,15 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
       name: choice.name,
       // The agent's own memory, made at this pairing, is in no list yet: named as it was created.
       memoryNames: choice.memoryContexts.map((id) =>
-        id === choice.agentContext ? t('ConnectedAgents.AgentOwnMemory', { name: choice.name }) : (names.get(id) ?? id)
+        id === choice.agentContext
+          ? t('ConnectedAgents.AgentOwnMemory', { name: choice.name, ...RAW })
+          : (names.get(id) ?? id)
       ),
       purposes: choice.purposes,
       until,
       requester: disclosure?.requester,
       sameNetwork: disclosure?.sameNetwork,
-      confirm: askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: choice.name })),
+      confirm: askOwnerQuietly(t('ConnectedAgents.ApproveTitle', { name: choice.name, ...RAW })),
     }
   }, [state, memories, t])
 

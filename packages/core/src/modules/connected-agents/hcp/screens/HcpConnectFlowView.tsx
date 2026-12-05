@@ -11,6 +11,7 @@ import ConnectNumberView from '../../screens/ConnectNumberView'
 import type { OwnerLockKind } from '../../../trust-tasks/module/ownerConfirm'
 import type { HcpApproveState } from '../approveFlow'
 
+import { connectedForWords } from './approveRows'
 import HcpApproveView from './HcpApproveView'
 import { useHcpCopy } from './useHcpCopy'
 
@@ -36,8 +37,13 @@ export interface HcpConnectFlowViewProps {
   state: HcpApproveState
   /** The name the person gave the agent. */
   name: string
-  /** The end of the grant, formatted for this phone (Done's "Connected until"). */
-  until: string
+  /**
+   * The grant's own end as the VTA recorded it (the stored connection's `grantExpiresAt`, the end the agent list, the
+   * details and What it read show), formatted for this phone: Done's "Connected until". Left out while that end is not
+   * known yet: Done then says how long instead ("Connected for 2 hours", the approve screen's length and rounding), never
+   * a time guessed from the request.
+   */
+  until?: string
   /** Formats a time for this phone (the approve rows' grant end). */
   formatTime?: (iso: string) => string
   /** The phone's face or fingerprint check (HcpApproveView). */
@@ -58,7 +64,7 @@ export interface HcpConnectFlowViewProps {
   fromOwnScan?: boolean
   /** The phone's lock, which Approve names (HcpApproveView's `lockKind`). */
   lockKind?: OwnerLockKind
-  /** The phone's clock for the approve screen's "Until" row (HcpApproveView's `now`). */
+  /** The phone's clock for how long: the approve screen's "For" row (HcpApproveView's `now`) and Done's "Connected for". */
   now?: () => number
   /** The name the scanned code gave for itself (HcpApproveView's `selfName`). */
   selfName?: string
@@ -191,7 +197,16 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
       )
     case 'approved':
       // A memory-access reader is not an "AI agent" that chats or joins rooms: no such mark here (12-05).
-      return <ConnectedView name={name} until={until} onSeeDetails={onSeeDetails} showAgentTag={false} />
+      // The grant's own end once known; until then how long, never a time guessed from the request.
+      return (
+        <ConnectedView
+          name={name}
+          until={until}
+          untilLine={until ? undefined : connectedForWords(state.view.expiresAt, hcp, (now ?? Date.now)())}
+          onSeeDetails={onSeeDetails}
+          showAgentTag={false}
+        />
+      )
     case 'expired':
     case 'alreadyApproved':
     case 'wrongNumber':

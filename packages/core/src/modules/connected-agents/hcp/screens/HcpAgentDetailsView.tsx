@@ -16,6 +16,9 @@ import { HCP_CHIP_TONE } from './chipTone'
 import HcpNoticeLine from './HcpNoticeLine'
 import { hcpLanguageOf, useHcpCopy } from './useHcpCopy'
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 // Drawn like the base details (screens/AgentDetailsView, canvas frame 11): the robot, the name (no "AI agent" mark since
 // 12-05) and the status on a chip at the head; then the group "What <name> remembers" with its "New memory" row, the
 // "What it saw" row (frame 52's label); Revoke at the foot.
@@ -117,7 +120,7 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
         : hcp(status.key)
   const tone = HCP_CHIP_TONE[status.key]
   const connected = hcpStatusLive(status)
-  const remembers = t('ConnectedAgents.WhatItRemembers', { name: connection.name })
+  const remembers = t('ConnectedAgents.WhatItRemembers', { name: connection.name, ...RAW })
   const newMemory = t('ConnectedAgents.NewMemory')
   const revokeWord = hcp('Revoke')
   const sawLabel = hcpWhatItSawText({ key: 'WhatItSawAction' }, lang)
@@ -144,7 +147,9 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
         </View>
       </View>
 
-      {status.key === 'StatusRevoked' ? <HcpNoticeLine line={status.notice} formatTime={formatTime} /> : null}
+      {status.key === 'StatusRevoked' ? (
+        <HcpNoticeLine line={status.notice} formatTime={formatTime} revokedAt={connection.revokedAt} />
+      ) : null}
 
       {connection.unchecked ? (
         <ThemedText testID={testIdWithKey('HcpAgentDetailsUnchecked')}>

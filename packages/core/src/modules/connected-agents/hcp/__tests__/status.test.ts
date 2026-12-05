@@ -172,6 +172,9 @@ describe('hcpStatus', () => {
       revokedAt: '2026-11-27T11:00:00.000Z',
       notice: { state: 'telling', vtaRevoked: true },
     })
-    expect(hcpStatus(revoked, at(-1))).toEqual({ key: 'StatusRevoked', notice: { key: 'RevokeWaitingForAgent' } })
+    expect(hcpStatus(revoked, at(-1))).toEqual({
+      key: 'StatusRevoked',
+      notice: { key: 'RevokeWaitingForAgent', params: { name: 'My notes agent' } },
+    })
   })
 })

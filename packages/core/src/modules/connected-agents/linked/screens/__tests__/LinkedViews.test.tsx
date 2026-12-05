@@ -16,10 +16,14 @@ import LinkedRevokeSheet, { type LinkedRevokeAnswer } from '../LinkedRevokeSheet
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 // The shared mock's `t` returns the key alone; this one adds the values, so a test can see which names a line got.
+// i18next's own options (`interpolation`) are no value: left out.
 jest.mock('react-i18next', () => {
   const shared = jest.requireActual('../../../../../../__mocks__/react-i18next')
-  const t = (key: string, params?: Record<string, unknown>) =>
-    params ? `${key} ${Object.values(params).join(' | ')}` : key
+  const values = (params: Record<string, unknown>) =>
+    Object.entries(params)
+      .filter(([name]) => name !== 'interpolation')
+      .map(([, value]) => value)
+  const t = (key: string, params?: Record<string, unknown>) => (params ? `${key} ${values(params).join(' | ')}` : key)
   return { ...shared, useTranslation: () => ({ t, i18n: { language: 'en', t } }) }
 })
 
@@ -69,7 +73,8 @@ describe('the example records', () => {
     const rows = aiAgentRows(
       [...EXAMPLES.linked.map((e) => e.record), EXAMPLES.unlinkedRecord],
       [...EXAMPLES.linked.map((e) => e.connection), EXAMPLES.unlinkedConnection],
-      true
+      true,
+      Date.now()
     )
     expect(rows.map((r) => r.kind)).toEqual(['linked', 'linked', 'linked', 'linked', 'linked', 'base', 'hcp'])
   })

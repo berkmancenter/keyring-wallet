@@ -55,6 +55,11 @@ export const ENVELOPE_TYPE = {
   mentionReport: 'keyring/agent/mention-report/1.0',
   /** The agent's suggestion of a note about the person, shown as a card, added only on the person's tap (plugin #110). */
   suggestNote: 'keyring/agent/suggest-note/1.0',
+  /**
+   * The agent's chat identity and its HCP identity named as one agent (plan §11 Q11; plugin PR #98,
+   * `vectors/hcp-binding.json`).
+   */
+  hcpBinding: 'keyring/agent/hcp-binding/1.0',
 } as const
 
 export type EnvelopeType = (typeof ENVELOPE_TYPE)[keyof typeof ENVELOPE_TYPE]
@@ -75,6 +80,9 @@ const NEEDED_MEMBERS: Record<string, readonly string[]> = {
   'keyring/agent/mention-report': ['member', 'room', 'count', 'replied'],
   // Not in control-messages.json: plugin #110's `suggest_note` (`./suggestNote.ts`); `memoryKey` is optional.
   'keyring/agent/suggest-note': ['text'],
+  // Not in control-messages.json: its own vector, `vectors/hcp-binding.json`, whose reader (`./hcpBinding.ts`) checks
+  // every member itself, in the vector's order, so a missing one is refused with the vector's own reason.
+  'keyring/agent/hcp-binding': [],
 }
 
 /** The types whose newest applied state wins (the vectors' `rules.state`). */

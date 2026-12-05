@@ -628,6 +628,23 @@ describe('memories', () => {
     expect(pickerMemories).toHaveBeenCalledTimes(1)
   })
 
+  // A name stored with i18next's escaping in it (an agent's own memory, named before 12-05) reads as typed wherever the
+  // names are drawn (the details, the list, "Can use memory", the lost-access line): each entity once (memoryName.ts).
+  it("the names read as typed: a stored name with i18next's escaping in it, each entity undone once", async () => {
+    const memoryNames = async () => ({
+      'keyring-agent-aaaaaaaaaa': 'Maya&#39;s tutor&#39;s memory',
+      'keyring-memory-educat1on': 'Education',
+      'keyring-memory-hea1thcar': 'Tom &amp;#39; Jerry',
+    })
+    const { services } = fakeServices({ memoryNames })
+    await expect(sharedMemoryNames(services)).resolves.toEqual({
+      'keyring-agent-aaaaaaaaaa': "Maya's tutor's memory",
+      // CONTROL: a plain name is as it was, and an escaped "&#39;" is undone once only.
+      'keyring-memory-educat1on': 'Education',
+      'keyring-memory-hea1thcar': 'Tom &#39; Jerry',
+    })
+  })
+
   it('a names listing that failed is never reused as an answer, whatever the rule says', async () => {
     const memoryNames = jest
       .fn<Promise<Record<string, string>>, []>()

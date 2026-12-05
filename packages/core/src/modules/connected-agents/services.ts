@@ -25,7 +25,7 @@ import { ownerMediatorOf } from './chat/carrier'
 import { KeyedPairingFacts } from './pairingFacts'
 import { guardFor, type Guard, unguarded } from './reconcileGuard'
 import { releaseWarn } from '../trust-tasks/module/releaseLog'
-import { type AgentControl, type SettingsLocale } from './chat/control'
+import { type AgentControl, type SettingsLocale, settingsMemories } from './chat/control'
 import { INTRODUCTION_LOG_PREFIX, introductionAnswered } from './chat/introduce'
 import { granterOf } from './chat/introduction'
 import { ENVELOPE_TYPE } from './chat/envelope'
@@ -85,6 +85,10 @@ import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from 
 import type { AgentConnection } from './types'
 import type { VdcSignPort } from './vdc'
 import { reissueDueGrants } from './vdcReissue'
+
+/** Whether `told` (a settings intent's `memories`, as stored) is exactly `memories`, in the same order. */
+const sameList = (told: unknown, memories: readonly string[]): boolean =>
+  Array.isArray(told) && told.length === memories.length && told.every((m, i) => m === memories[i])
 
 /** The leftover agent contexts are swept at most this often, so a slow agent isn't asked for every list each time. */
 export const CONTEXT_SWEEP_EVERY_MS = 5 * 60 * 1000
@@ -390,6 +394,29 @@ export function connectedAgentsServices(
     if (firstSending.has(id)) return
     await bound.sendVdcGrant(id)
   }
+  /**
+   * The agent's settings go again when the memories they name (`settingsMemories`, settings 1.0 `memories`) differ
+   * from what the agent was last told, so the plugin's recall follows a Change memories or a Restore. Through the
+   * control bound now; nothing with none bound, to an agent no longer active, or when nothing differs (a change that
+   * did not land leaves the record, and so the memories, as they were). An agent never told anything is told only once
+   * it holds a memory. A send that fails is the reconcile's (`syncSettings` compares the memories too).
+   */
+  async function tellMemories(id: string): Promise<void> {
+    const bound = control
+    if (!bound) return
+    const record = await connections.get(id)
+    if (!record || record.state !== 'active') return
+    const memories = settingsMemories(record)
+    const intent = await bound.intentFor(id, ENVELOPE_TYPE.settings)
+    if (intent ? sameList(intent.payload.memories, memories) : memories.length === 0) return
+    await bound.sendSettings(id, { locale })
+  }
+  /** A memory action's answer, unchanged; once it is in, the settings follow (`tellMemories`), never holding it up. */
+  async function afterMemoryChange<T>(id: string, change: Promise<T>): Promise<T> {
+    const result = await change
+    void tellMemories(id).catch(() => undefined)
+    return result
+  }
   // Whether the reconcile has said that no introduction was tried for want of a control: once per stretch without one.
   let saidNoControl = false
   // The VTA's grant list (`./hcp/listedGrants.ts`): when it was last asked, whether a pull to refresh asked for it now,
@@ -491,9 +518,10 @@ export function connectedAgentsServices(
     sendVdcGrant: (id) => sendToBoundControl(id),
   }
   const actions: AgentActionsPort = {
-    widen: (agentId, memoryId) => agentActions.widen(agentId, memoryId),
-    narrow: (agentId, memoryId) => agentActions.narrow(agentId, memoryId),
-    restore: (agentId) => agentActions.restore(agentId),
+    // A change of the agent's memories also goes to the agent, in its settings (`tellMemories`).
+    widen: (agentId, memoryId) => afterMemoryChange(agentId, agentActions.widen(agentId, memoryId)),
+    narrow: (agentId, memoryId) => afterMemoryChange(agentId, agentActions.narrow(agentId, memoryId)),
+    restore: (agentId) => afterMemoryChange(agentId, agentActions.restore(agentId)),
     retryPending: (agentId) => agentActions.retryPending(agentId),
     extend: (agentId) => agentActions.extend(agentId),
     remove: (agentId) => agentActions.remove(agentId),
@@ -913,7 +941,9 @@ export function connectedAgentsServices(
       const needed = intent
         ? intent.payload.answersOthers !== record.answersOthers ||
           intent.payload.locale !== locale ||
-          intent.payload.handle !== record.handle
+          intent.payload.handle !== record.handle ||
+          // The memories too: a Change memories whose own send was lost goes at the next reconcile.
+          !sameList(intent.payload.memories, settingsMemories(record))
         : record.answersOthers
       if (needed) await bound.sendSettings(record.id, { locale }).catch(() => undefined)
     }

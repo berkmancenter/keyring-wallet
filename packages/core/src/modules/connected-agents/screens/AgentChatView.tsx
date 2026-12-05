@@ -25,7 +25,8 @@
  *   of the list row and the details (`ConnectedAgents.KeyChanged`), and the "not answered" strip is not drawn.
  * - **The states** (frame 10c, with #1332's and #1368's words):
  *   - `notConnected`: a strip above the messages saying the agent has not answered, "yet" or "in a while", and where it
- *     answers. Never that it "isn't running" nor "Not connected right now". The composer stays;
+ *     answers. Never that it "isn't running" nor "Not connected right now". The composer stays. Not drawn while
+ *     `quietGrace` (a new pairing's agent, never heard from yet: the hook's own);
  *   - `stopped` (20 with no reply): "Waiting for your session" under the messages, and the composer disabled;
  *   - `versionMismatch`: its line in place of the composer;
  *   - `waiting`: no line; the messages show.
@@ -172,6 +173,11 @@ export interface AgentChatViewProps {
    * pairing's acceptance. Undefined while the chat has not been read: not known is not "none", so no strip is drawn.
    */
   heardFromAgent?: boolean
+  /**
+   * The agent has never been heard from and its pairing is new (`useAgentChat`'s `quietGrace`): the "not answered"
+   * strip is not drawn yet. Left out, it is drawn as `state` says.
+   */
+  quietGrace?: boolean
   /** Stopped at 20 messages with no reply. */
   stopped: boolean
   /** The agent's record says its key changed: its own strip is drawn, in place of the "not answered" one. */
@@ -396,6 +402,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   onEditSuggestion,
   state,
   heardFromAgent,
+  quietGrace = false,
   stopped,
   keyChanged = false,
   onSend,
@@ -434,7 +441,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   // strip, and in a tab the tabs' safe area and banners, none of which the header's height counts. The view is
   // measured, not the avoider, which moves itself up while the keyboard is open.
   const keyboard = useMeasuredKeyboardOffset(keyboardOffset)
-  const strip = !keyChanged && state === 'notConnected' && heardFromAgent !== undefined
+  const strip = !keyChanged && state === 'notConnected' && heardFromAgent !== undefined && !quietGrace
 
   // GiftedChat lists newest first. Each message is the contact chat's, drawn by its bubble; a report is a system line.
   const gifted = useMemo<AgentGiftedMessage[]>(
@@ -595,6 +602,7 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
             <ThemedText style={styles.unreachableText}>
               {t(heardFromAgent ? 'ConnectedAgents.ChatNotAnsweredInAWhile' : 'ConnectedAgents.ChatNotAnsweredYet', {
                 name,
+                ...RAW,
               })}
             </ThemedText>
             {/* The way forward, without saying the session is closed, which Keyring cannot tell (run 1, F5). */}

@@ -28,6 +28,9 @@ export interface ExtendSheetProps {
   onNotNow: () => void
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   sheet: {
     backgroundColor: '#FFFFFF',
@@ -87,7 +90,7 @@ const ExtendSheet: React.FC<ExtendSheetProps> = ({ name, until, confirm, onConfi
   return (
     <View style={styles.sheet} testID={testIdWithKey('ExtendSheet')} accessibilityViewIsModal>
       <ThemedText style={styles.title} accessibilityRole="header">
-        {t('ConnectedAgents.ExtendTitle', { name })}
+        {t('ConnectedAgents.ExtendTitle', { name, ...RAW })}
       </ThemedText>
       <ThemedText style={styles.body}>{t('ConnectedAgents.ExtendBody', { time: until })}</ThemedText>
       <Button

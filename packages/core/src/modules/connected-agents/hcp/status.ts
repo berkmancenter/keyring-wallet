@@ -13,7 +13,7 @@ export const hcpHandle = (c: Pick<HcpConnection, 'id' | 'key'>): string => c.key
 export type HcpNoticeLine =
   | { key: 'RevokeTelling'; params: { name: string } }
   /** The VTA lists the grant revoked; the agent has not yet confirmed it was told (or not told). */
-  | { key: 'RevokeWaitingForAgent' }
+  | { key: 'RevokeWaitingForAgent'; params: { name: string } }
   | { key: 'RevokeTold'; params: { name: string; time: string } }
   | { key: 'RevokeNotTold'; params: { name: string; time: string } }
   /** Not told, and the time anything it read stays usable has already passed. */
@@ -45,8 +45,18 @@ export function hcpNoticeLine(c: HcpConnection, now?: Date): HcpNoticeLine {
   if (notice?.state === 'nothingDisclosed') return { key: 'RevokeNothingDisclosed' }
   if (notice?.state === 'ended') return { key: 'RevokeAlreadyEnded', params: { name } }
   if (notice?.state === 'disconnected') return { key: 'RevokeAlreadyDisconnected', params: { name } }
-  if (notice?.state === 'telling' && notice.vtaRevoked) return { key: 'RevokeWaitingForAgent' }
+  if (notice?.state === 'telling' && notice.vtaRevoked) return { key: 'RevokeWaitingForAgent', params: { name } }
   return { key: 'RevokeTelling', params: { name } }
+}
+
+/**
+ * The grant's own end as the VTA recorded it (`grantExpiresAt`, from `grant.issued`: the end {@link hcpStatus} shows
+ * once it is learnt), or undefined while it is not known or does not read. Never the consent request's `expiresAt`,
+ * which is only the latest the grant can end: a screen with nothing better shows no time rather than that guess.
+ */
+export function hcpGrantEnd(c: Pick<HcpConnection, 'grantExpiresAt'> | undefined): string | undefined {
+  const end = c?.grantExpiresAt
+  return end !== undefined && !Number.isNaN(Date.parse(end)) ? end : undefined
 }
 
 /** Revoked first (whatever the time), else expired at or after `expiresAt`, else connected until `expiresAt`. */

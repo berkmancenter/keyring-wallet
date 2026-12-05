@@ -89,6 +89,30 @@
       ]
     },
     {
+      "id": "hcp-list-revoked-telling-later",
+      "step": "7.27",
+      "marker": "HcpNoticeLine",
+      "frame": null,
+      "noFrame": "frame 55 does not draw this line: \"Telling…\" with no confirmation 10 s after the revoke says the site will be told when it is next online (12-05), with no spinner",
+      "kit": null,
+      "words": [
+        "ConnectedAgents.ProfileOnIt",
+        "ConnectedAgents.ProfileEmpty",
+        "ConnectedAgents.HcpAddNote",
+        "ConnectedAgents.ProfileWhoReads",
+        "ConnectedAgents.ReaderNameUnchecked",
+        "HcpWhatItSaw.WhatItSawAction",
+        "ConnectedAgents.ReaderEnded",
+        "Hcp.RevokeTellingLater"
+      ],
+      "appOnly": [
+        {
+          "what": "\"On your profile\" with its empty line and \"Add a note\", and the \"Who can read it\" heading",
+          "why": "Your profile's own sections (12-05); the frame drew the AI agents list"
+        }
+      ]
+    },
+    {
       "id": "hcp-list-revoked-told",
       "step": "7.27",
       "marker": "HcpNoticeLine",
