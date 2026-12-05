@@ -3483,7 +3483,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
   })
 
-  it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled New memory', () => {
+  it('with HCP on too, HcpNewMemory is registered after HcpConnect, inside the root, titled Add a note', () => {
     setAgentConnectEnabled(true)
     setHcpEnabled(true)
     const screens = stack()
@@ -3493,7 +3493,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     expect((memory?.component as React.FC).displayName).toBe(
       'InConnectedAgentsRoot(HoldingAgentCode(HcpNewMemoryScreen))'
     )
-    expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.NewMemory')
+    expect((memory?.options as { title: string }).title).toBe('ConnectedAgents.HcpAddNote')
   })
 
   it('with HCP on too, HcpWhatItSaw is registered after HcpNewMemory, inside the root, titled "What it read"', () => {
