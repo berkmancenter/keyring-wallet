@@ -31,6 +31,7 @@ import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
+import { useScanHold } from '../module/scanHeldRequests'
 import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
 import { openVtaScreen } from '../module/vtiLinks'
 import { shownApprovals } from '../module/waitingRequests'
@@ -101,6 +102,8 @@ const VtaRequests: React.FC = () => {
   const { ColorPalette } = useTheme()
   const navigation = useNavigation() as unknown as Nav
   const state = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
+  // The request a one-scan code brings is off this list while its own screen answers it; back when that ends.
+  useScanHold()
   // Coming to Requests looks at the other agents too: a request there waits on
   // this phone as well. On every focus, not only the first mount: Requests left
   // open under another screen and returned to used to show what it saw then.

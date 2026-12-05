@@ -23,6 +23,7 @@ import {
 
 import { myVtaInSettingsTab } from '../../../navigators/myVtaInSettingsTab'
 import { Screens, Stacks, TabStacks } from '../../../types/navigators'
+import { connectInProgress } from '../../connected-agents/agentCode'
 import { isAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
 import { k1Root } from '../../sedi/guardian/stateRoots'
 import { isGuardianCardLink } from '../../sedi/holder/guardianCardLink'
@@ -694,6 +695,9 @@ export async function routeKeyringAgentLink(
       // look for it. With Requests already open, navigating again changes
       // nothing, so without this its row never came (IN-329).
       void vtaAgent.lookAtOtherAgents(agent).catch(() => undefined)
+      // A connect under way ("Connect an agent", after a site's one-scan code) answers the request this push is for
+      // on its own screen: the tap leaves it there, and Requests does not open over it.
+      if (connectInProgress()) return
       navigate('VtaRequests')
       return
     case 'enrolment': {

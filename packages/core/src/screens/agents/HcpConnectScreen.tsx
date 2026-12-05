@@ -7,7 +7,15 @@
  *   before anything is sent or started here: a base pairing code goes on there, and anything else is the base path's
  *   "not a pairing code".
  * - Then the name: the person names the agent (the name is Keyring's, never the request's; companion finding 6, step
- *   2). The flow starts once with that name and the link.
+ *   2). The flow starts once with that name and the link. What was scanned may be a site, so nothing on this path says
+ *   "agent": the step reads "Name this site", and the header is "Connect" (MyAgentStack). After a site's "which VTA?"
+ *   code (`VtaAsk`), the name that code gave (`route.params.label`, never the plugin's default "AI agent") is the name
+ *   with nothing to type: "Connect “<name>”" (`HcpLabelStep`), with "Change name" opening the field pre-filled, and a
+ *   line that says the name is not checked. `route.params.site` (the code said `_c=site`) is carried
+ *   as the code's word only: nothing here reads it yet.
+ * - The request that code brings is held off Requests (`holdForScan`, scanHeldRequests.ts) while this screen answers
+ *   it. The hold ends when this screen's flow ends (done, cancelled, failed, expired) and when the screen closes for
+ *   any reason, so a request not answered here shows in Requests again.
  * - From then on the flow's state picks the view (`HcpConnectFlowView`). Approve asks the owner to confirm with face,
  *   fingerprint or passcode (`askOwner`, which runs `confirmOwner`: the same check as the base path's Approve).
  * - The wait for the agent's request says so after 30 s, with "Try again" (`HcpConnectFlowView`). Try again starts the
@@ -26,15 +34,18 @@ import { HeaderHeightContext } from '@react-navigation/elements'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import Button, { ButtonType } from '../../components/buttons/Button'
 import { ThemedText } from '../../components/texts/ThemedText'
+import { useTheme } from '../../contexts/theme'
 import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks'
 import { readHcpConnectLink } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
+import { releaseScanHold } from '../../modules/trust-tasks/module/scanHeldRequests'
+import { sanitizeLabel } from '../../modules/trust-tasks/module/triggerLink'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { useMeasuredKeyboardOffset } from '../../modules/trust-tasks/screens/keyboardOffset'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
@@ -57,18 +68,36 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   bar: { padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
+  claimHeading: { fontFamily: 'SourceSans3-Bold', fontSize: 15, lineHeight: 20 },
+  changeName: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  link: { textDecorationLine: 'underline' },
 })
+
+/** The name the partner's plugin puts on every AI agent's code: never offered as a name. */
+export const HCP_PLUGIN_DEFAULT_LABEL = 'AI agent'
+
+/**
+ * The name the field starts with: the code's `label`, sanitised and trimmed, unless it is the plugin's default
+ * "AI agent" (any case). A claim of the code's: the person can change it, and nothing checks it.
+ */
+export function hcpNamePrefill(label: string | undefined): string | undefined {
+  const clean = label === undefined ? undefined : sanitizeLabel(label)?.trim()
+  if (!clean || clean.toLowerCase() === HCP_PLUGIN_DEFAULT_LABEL.toLowerCase()) return undefined
+  return clean
+}
 
 /**
  * The name step: "Name this agent", the field and "Continue" (the base name step's words, `ConnectAgentForm`; the HCP
  * lane has no frame of its own for it, and no memory picker: an HCP agent's memories are the VTA's `vta-hcp` ones).
  */
-export const HcpNameStep: React.FC<{ onContinue: (name: string) => void; onCancel: () => void }> = ({
-  onContinue,
-  onCancel,
-}) => {
+export const HcpNameStep: React.FC<{
+  onContinue: (name: string) => void
+  onCancel: () => void
+  /** The name the scanned code gave (`hcpNamePrefill`): the field starts with it, and a line says it is not checked. */
+  suggested?: string
+}> = ({ onContinue, onCancel, suggested }) => {
   const { t } = useTranslation()
-  const [name, setName] = useState('')
+  const [name, setName] = useState(suggested ?? '')
   const given = name.trim()
   // The field is focused at once, and the keyboard covered Continue (Alberto, 15:22 screenshot). The base connect's
   // steps (#1391, #1408): keyboard-controller's view lifts the bar by the keyboard's overlap, from where the view sits
@@ -85,16 +114,23 @@ export const HcpNameStep: React.FC<{ onContinue: (name: string) => void; onCance
     >
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.label} accessibilityRole="header">
-          {t('ConnectedAgents.NameThisAgent')}
+          {t('ConnectedAgents.HcpNameThisSite')}
         </ThemedText>
         <TextInput
           style={styles.input}
           value={name}
           onChangeText={setName}
           autoFocus
-          accessibilityLabel={t('ConnectedAgents.NameThisAgent')}
+          accessibilityLabel={t('ConnectedAgents.HcpNameThisSite')}
           testID={testIdWithKey('HcpConnectNameField')}
         />
+        {/* The suggested name is the code's own claim: the "which VTA?" screen's words, never "checked". */}
+        {suggested ? (
+          <View testID={testIdWithKey('HcpConnectNameUnverified')}>
+            <ThemedText style={styles.claimHeading}>{t('VtaAsk.NameChecked')}</ThemedText>
+            <ThemedText>{t('VtaAsk.Unverified')}</ThemedText>
+          </View>
+        ) : null}
       </ScrollView>
       <View style={styles.bar}>
         <Button
@@ -114,6 +150,61 @@ export const HcpNameStep: React.FC<{ onContinue: (name: string) => void; onCance
         />
       </View>
     </KeyboardAvoidingView>
+  )
+}
+
+/**
+ * The name the scanned code gave, as the name, with nothing to type: "Connect “<name>”", the line that says the name is
+ * not checked, "Change name" (the name step, pre-filled), Continue (that name) and Cancel. Never "agent": what was
+ * scanned may be a site.
+ */
+export const HcpLabelStep: React.FC<{
+  label: string
+  onContinue: (name: string) => void
+  onChangeName: () => void
+  onCancel: () => void
+}> = ({ label, onContinue, onChangeName, onCancel }) => {
+  const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
+  return (
+    <View style={styles.screen} testID={testIdWithKey('HcpConnectLabel')}>
+      <ScrollView contentContainerStyle={styles.body}>
+        <ThemedText style={styles.label} accessibilityRole="header" testID={testIdWithKey('HcpConnectLabelTitle')}>
+          {t('ConnectedAgents.HcpConnectLabelTitle', { label, interpolation: { escapeValue: false } })}
+        </ThemedText>
+        {/* The name is the code's own claim: the "which VTA?" screen's words, never "checked". */}
+        <View testID={testIdWithKey('HcpConnectNameUnverified')}>
+          <ThemedText style={styles.claimHeading}>{t('VtaAsk.NameChecked')}</ThemedText>
+          <ThemedText>{t('VtaAsk.Unverified')}</ThemedText>
+        </View>
+        <Pressable
+          onPress={onChangeName}
+          accessibilityRole="button"
+          style={styles.changeName}
+          testID={testIdWithKey('HcpConnectChangeName')}
+        >
+          <ThemedText style={[styles.link, { color: ColorPalette.brand.link }]}>
+            {t('ConnectedAgents.HcpChangeName')}
+          </ThemedText>
+        </Pressable>
+      </ScrollView>
+      <View style={styles.bar}>
+        <Button
+          title={t('Global.Continue')}
+          buttonType={ButtonType.Primary}
+          onPress={() => onContinue(label)}
+          testID={testIdWithKey('HcpConnectLabelContinue')}
+          accessibilityLabel={t('Global.Continue')}
+        />
+        <Button
+          title={t('Global.Cancel')}
+          buttonType={ButtonType.Secondary}
+          onPress={onCancel}
+          testID={testIdWithKey('HcpConnectLabelCancel')}
+          accessibilityLabel={t('Global.Cancel')}
+        />
+      </View>
+    </View>
   )
 }
 
@@ -140,10 +231,22 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   const flow = useHcpApproveFlow()
   const { agent } = useAgent()
   const link = useMemo(() => readHcpConnectLink(route.params.link), [route.params.link])
+  // The name a "which VTA?" code gave, offered in the field (never "AI agent").
+  const suggested = hcpNamePrefill(route.params.label)
   const [name, setName] = useState<string | undefined>()
+  // With a name from the code, the field opens only on "Change name".
+  const [changingName, setChangingName] = useState(false)
   const { state } = flow
   // Only while it runs: a code that arrives meanwhile does not take its place (agentCode.ts).
-  useConnectRunning(link !== undefined && (name === undefined || HCP_RUNNING.has(state.state)))
+  const running = link !== undefined && (name === undefined || HCP_RUNNING.has(state.state))
+  useConnectRunning(running)
+
+  // The one-scan hold on this link's request (VtaAsk) ends once the flow has ended, whatever the ending, and when the
+  // screen closes (Cancel, Back, Done, a hand-off): a request not answered here shows in Requests again.
+  useEffect(() => {
+    if (link && !running) releaseScanHold(link)
+  }, [link, running])
+  useEffect(() => (link ? () => releaseScanHold(link) : undefined), [link])
 
   const back = useCallback(() => navigation.navigate(Screens.AiAgents), [navigation])
   useEffect(() => {
@@ -180,7 +283,11 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: name ?? '' })), [name, t])
 
   if (!link) return <HandOffToBase navigation={navigation} code={route.params.link} />
-  if (name === undefined) return <HcpNameStep onContinue={onName} onCancel={back} />
+  if (name === undefined && suggested && !changingName)
+    return (
+      <HcpLabelStep label={suggested} onContinue={onName} onChangeName={() => setChangingName(true)} onCancel={back} />
+    )
+  if (name === undefined) return <HcpNameStep onContinue={onName} onCancel={back} suggested={suggested} />
 
   return (
     <HcpConnectFlowView

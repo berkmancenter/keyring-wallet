@@ -1,6 +1,7 @@
 import { encodeEnrolmentLink, encodeTicketUri, type EnrolmentOffer } from '@bifold/trust-tasks'
 
 import { Screens } from '../../../types/navigators'
+import { connectInProgress, connectOpened } from '../../connected-agents/agentCode'
 import { vtaAgent } from '../module/vtaAgent'
 import { communityTarget } from '../module/vtiCommunityLink'
 import {
@@ -92,6 +93,28 @@ describe('the approvals link a push notification opens', () => {
     expect(navigate).toHaveBeenCalledTimes(1)
     expect(navigate).toHaveBeenCalledWith('VtaRequests')
     expect(MY_AGENT_SCREEN.VtaRequests).toBe(Screens.VtaRequests)
+  })
+
+  // A site's one-scan code: "Connect an agent" answers the request this push is for on its own screen. A tap on the
+  // push while it runs must not open Requests over it.
+  it('leaves a connect that is under way where it is: Requests does not open', async () => {
+    const close = connectOpened()
+    try {
+      const navigate = jest.fn()
+      await routeKeyringAgentLink(APPROVALS_LINK, {} as never, navigate)
+      expect(navigate).not.toHaveBeenCalled()
+    } finally {
+      close()
+    }
+  })
+
+  it('control: once the connect has ended, the same tap opens Requests', async () => {
+    const close = connectOpened()
+    close()
+    expect(connectInProgress()).toBe(false)
+    const navigate = jest.fn()
+    await routeKeyringAgentLink(APPROVALS_LINK, {} as never, navigate)
+    expect(navigate).toHaveBeenCalledWith('VtaRequests')
   })
 })
 

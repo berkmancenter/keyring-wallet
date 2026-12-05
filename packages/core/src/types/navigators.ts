@@ -244,7 +244,11 @@ export type MyAgentStackParams = {
   [Screens.AgentDetails]: { agentId: string; name: string }
   // `againFrom`: "Connect again", from an expired or revoked agent's id.
   [Screens.ConnectAgent]: { againFrom?: string; actingAs?: string; link?: string } | undefined
-  [Screens.HcpConnect]: { link: string }
+  /**
+   * `label`: the name a "which VTA?" code gave (`VtaAsk`), unverified, offered as the agent's name; `site`: that code
+   * said `_c=site` (a website, not an AI agent). Both only from that code, and only as the code's own word.
+   */
+  [Screens.HcpConnect]: { link: string; site?: true; label?: string }
   // The HCP lane's new memory, for the agent named (HCP switch on only).
   [Screens.HcpNewMemory]: { id?: string; name?: string } | undefined
   // What the HCP agent named read, and what happened to its grant (HCP switch on only).

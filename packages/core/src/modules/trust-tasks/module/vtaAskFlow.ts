@@ -6,7 +6,8 @@
  *
  * The flow is Keyring's proposal and is not in the VTI links specification. Its link names a `did:peer` of the site
  * (reached through the mediator its document names), a one-time id, an expiry of at most 10 minutes and the site's
- * name (`_label`). Nothing is sent for No: the code simply expires.
+ * name (`_label`), and may say the site is a website (`_c=site`; an AI agent's code, from the plugin, does not). Nothing
+ * is sent for No: the code simply expires.
  *
  * Its switch: on in this build, and only while agent connect is on. An update can turn it off with
  * {@link VTA_ASK_ON}; a test turns it with {@link setVtaAskEnabled}.
@@ -45,6 +46,8 @@ export const VTA_ASK_TRIGGER_FLOW: TriggerFlow = {
   supported: { '0': [1] },
   implemented: true,
   readsLabel: true,
+  // `_c=site`: the code says it is a website's; it goes on with the link to "Connect an agent".
+  readsSite: true,
   // Its did:peer sender and its name are read only on a link that names this flow: other links read as before.
   ownLinksOnly: true,
   maxLinkLength: VTA_ASK_MAX_LINK_LENGTH,
