@@ -86,7 +86,7 @@ export const HCP_APPROVAL_VIEW_NO_PURPOSE_WORDED: HcpApprovalView = {
   details: DETAILS.filter((_, i) => i !== 2),
 }
 
-/** Four hours before the views' end (2026-11-27T14:30:00Z): the "Until" line reads "(4 hours)". */
+/** Four hours before the views' end (2026-11-27T14:30:00Z): the "For" line reads "4 hours". */
 const NOW = () => Date.parse('2026-11-27T10:30:00Z')
 
 const flow = (state: HcpApproveState, fromOwnScan = false) => (

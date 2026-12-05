@@ -91,7 +91,10 @@ export interface HcpApproveViewProps {
   fromOwnScan?: boolean
   /** The phone's lock (`ownerLockKind`), which Approve names ("Approve with Face ID"). Left out or unknown: "Approve". */
   lockKind?: OwnerLockKind
-  /** The phone's clock, for how long until the grant ends (the "Until" row). `Date.now` by default. */
+  /**
+   * The phone's clock, for how long the grant is asked for (the "For" row: a length only, never a clock time, since the
+   * grant the VTA issues ends at its own time). `Date.now` by default.
+   */
   now?: () => number
   /**
    * The name the scanned code gave for itself (`route.params.label`, a site's own name, unverified): "It calls itself"
@@ -103,7 +106,8 @@ export interface HcpApproveViewProps {
 /**
  * HCP Approve (canvas frame 50; plan §6 "HCP lane screens"), made simpler (12-05: "too dense on the eyes"): "Let
  * "<name>" read your profile?", then three lines made from the effects' details: the purpose description the request
- * gives, as the site's own claim ("“<name>” says it wants: …", cut when long), "Reads:" and "Until:". Any row Keyring
+ * gives, as the site's own claim ("“<name>” says it wants: …", cut when long), "Reads:" and "For:" (how long, never a
+ * clock time: the grant does not exist yet, and the screens after Approve show its own end). Any row Keyring
  * cannot fold into them is still drawn as before (a purpose with no description among them), and, when the request
  * named no purpose, the purposes it may use. "Details" (closed until pressed) holds the rest, none of it dropped: the
  * description in full when it was cut, the agent's name and key with "Show full ID", the copy rule, the directives
@@ -168,7 +172,7 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({
       !(cleanName(client.name).length >= NAME_MATCH_MIN && clientRow.includes(cleanName(client.name))))
       ? hcp('ApproveClientName', { name: nameForLine(codeName ?? client.name), key: shortClientId(client.clientId) })
       : undefined
-  const layout = approveLayout(view.rows, view.details, client?.row, hcp, formatTime, now())
+  const layout = approveLayout(view.rows, view.details, client?.row, hcp, now())
   const warning = <ConnectNotice tone="warn" text={hcp(view.warning.key)} />
   // Under Details only after the person's own scan here; everywhere else it stays on the main screen.
   const warningUnderDetails = fromOwnScan
@@ -255,7 +259,8 @@ const HcpApproveView: React.FC<HcpApproveViewProps> = ({
     lines.push({ text: wantsLine(wants.shown), testID: testIdWithKey('HcpApproveWants'), numberOfLines: WANTS_LINES })
   }
   if (layout.reads) lines.push({ text: layout.reads, testID: testIdWithKey('HcpApproveReads') })
-  if (layout.until) lines.push({ text: layout.until, testID: testIdWithKey('HcpApproveUntil') })
+  // The term's line keeps its testID (`HcpApproveUntil`, which the e2e walks name); it says how long, never until when.
+  if (layout.howLong) lines.push({ text: layout.howLong, testID: testIdWithKey('HcpApproveUntil') })
 
   return (
     <View style={styles.screen} testID={testIdWithKey('HcpApprove')}>

@@ -36,8 +36,12 @@ export interface HcpConnectFlowViewProps {
   state: HcpApproveState
   /** The name the person gave the agent. */
   name: string
-  /** The end of the grant, formatted for this phone (Done's "Connected until"). */
-  until: string
+  /**
+   * The grant's own end as the VTA recorded it (the stored connection's `grantExpiresAt`, the end the agent list, the
+   * details and What it read show), formatted for this phone: Done's "Connected until". Left out while that end is not
+   * known yet: Done then shows no time, never one guessed from the request.
+   */
+  until?: string
   /** Formats a time for this phone (the approve rows' grant end). */
   formatTime?: (iso: string) => string
   /** The phone's face or fingerprint check (HcpApproveView). */
@@ -58,7 +62,7 @@ export interface HcpConnectFlowViewProps {
   fromOwnScan?: boolean
   /** The phone's lock, which Approve names (HcpApproveView's `lockKind`). */
   lockKind?: OwnerLockKind
-  /** The phone's clock for the approve screen's "Until" row (HcpApproveView's `now`). */
+  /** The phone's clock for the approve screen's "For" row, how long (HcpApproveView's `now`). */
   now?: () => number
   /** The name the scanned code gave for itself (HcpApproveView's `selfName`). */
   selfName?: string

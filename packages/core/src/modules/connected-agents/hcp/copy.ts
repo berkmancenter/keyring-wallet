@@ -85,10 +85,10 @@ export type HcpCopyKey =
   | 'ApproveSiteTitle'
   | 'ApproveReads'
   | 'ApproveSiteWants'
-  | 'ApproveUntilHour'
-  | 'ApproveUntilHours'
-  | 'ApproveUntilMinute'
-  | 'ApproveUntilMinutes'
+  | 'ApproveForHour'
+  | 'ApproveForHours'
+  | 'ApproveForMinute'
+  | 'ApproveForMinutes'
   | 'ApproveWithFaceId'
   | 'ApproveWithTouchId'
   | 'ApproveWithOpticId'
@@ -587,29 +587,30 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     ptBr: 'Lê: {{what}}',
     source: 'PROPOSED',
   },
-  // The grant's end on this phone, and how long from now. One key per unit and number, as the copy rule's keys.
-  ApproveUntilHour: {
-    en: 'Until: {{time}} (1 hour)',
-    fr: "Jusqu'à : {{time}} (1 heure)",
-    ptBr: 'Até: {{time}} (1 hora)',
+  // How long the grant is asked for, before it is approved: the length only, never a clock time (the grant's own end
+  // is known only once the VTA issues it). One key per unit and number, as the copy rule's keys.
+  ApproveForHour: {
+    en: 'For: 1 hour',
+    fr: 'Pendant : 1 heure',
+    ptBr: 'Por: 1 hora',
     source: 'PROPOSED',
   },
-  ApproveUntilHours: {
-    en: 'Until: {{time}} ({{n}} hours)',
-    fr: "Jusqu'à : {{time}} ({{n}} heures)",
-    ptBr: 'Até: {{time}} ({{n}} horas)',
+  ApproveForHours: {
+    en: 'For: {{n}} hours',
+    fr: 'Pendant : {{n}} heures',
+    ptBr: 'Por: {{n}} horas',
     source: 'PROPOSED',
   },
-  ApproveUntilMinute: {
-    en: 'Until: {{time}} (1 minute)',
-    fr: "Jusqu'à : {{time}} (1 minute)",
-    ptBr: 'Até: {{time}} (1 minuto)',
+  ApproveForMinute: {
+    en: 'For: 1 minute',
+    fr: 'Pendant : 1 minute',
+    ptBr: 'Por: 1 minuto',
     source: 'PROPOSED',
   },
-  ApproveUntilMinutes: {
-    en: 'Until: {{time}} ({{n}} minutes)',
-    fr: "Jusqu'à : {{time}} ({{n}} minutes)",
-    ptBr: 'Até: {{time}} ({{n}} minutos)',
+  ApproveForMinutes: {
+    en: 'For: {{n}} minutes',
+    fr: 'Pendant : {{n}} minutes',
+    ptBr: 'Por: {{n}} minutos',
     source: 'PROPOSED',
   },
   // Approve names the phone's own lock (`ownerLockKind`, as the confirm sheets do); a lock it cannot name is "Approve".

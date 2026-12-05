@@ -47,7 +47,7 @@
         "Hcp.ApproveSiteTitle",
         "Hcp.ApproveReads",
         "Hcp.ApproveSiteWants",
-        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveForHours",
         "Hcp.ApproveStartedYourself",
         "VtaLink.Details",
         "Hcp.ApproveWithFaceId",
@@ -69,7 +69,7 @@
       ],
       "appOnly": [
         {
-          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"For:\" (how long, never a clock time) on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
           "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
         }
       ]
@@ -83,7 +83,7 @@
       "words": [
         "Hcp.ApproveSiteTitle",
         "Hcp.ApproveReads",
-        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveForHours",
         "Hcp.ApproveAllowsPurposes",
         "Hcp.ApproveStartedYourself",
         "VtaLink.Details",
@@ -110,7 +110,7 @@
           "why": "the request named no purpose (`hcpPurpose` with `choose: true`, VTI A3); frame 50 draws a request that names its purpose"
         },
         {
-          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"For:\" (how long, never a clock time) on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
           "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
         }
       ]
@@ -130,7 +130,7 @@
         "Hcp.ApproveSiteTitle",
         "Hcp.ApproveReads",
         "Hcp.ApproveSiteWants",
-        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveForHours",
         "Hcp.ApproveStartedYourself",
         "VtaLink.Details",
         "Hcp.ApproveWithFaceId",
@@ -158,7 +158,7 @@
       ],
       "appOnly": [
         {
-          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"For:\" (how long, never a clock time) on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
           "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
         },
         {
@@ -177,7 +177,7 @@
         "Hcp.ApproveSiteTitle",
         "Hcp.ApproveReads",
         "Hcp.ApproveSiteWants",
-        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveForHours",
         "VtaLink.Details",
         "Hcp.ApproveWithFaceId",
         "Global.Decline"
@@ -198,7 +198,7 @@
       ],
       "appOnly": [
         {
-          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"For:\" (how long, never a clock time) on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
           "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
         },
         {
@@ -222,7 +222,7 @@
         "Hcp.ApproveSiteTitle",
         "Hcp.ApproveReads",
         "Hcp.ApproveSiteWants",
-        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveForHours",
         "Hcp.ApproveStartedYourself",
         "VtaLink.Details",
         "Hcp.ApproveWithFaceId",
@@ -250,7 +250,7 @@
       ],
       "appOnly": [
         {
-          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"For:\" (how long, never a clock time) on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
           "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
         },
         {
@@ -269,7 +269,7 @@
         "Hcp.ApproveSiteTitle",
         "Hcp.ApproveReads",
         "Hcp.ApproveSiteWants",
-        "Hcp.ApproveUntilHours",
+        "Hcp.ApproveForHours",
         "Hcp.ApproveStartedYourself",
         "VtaLink.Details",
         "Hcp.ApproveWithFaceId",
@@ -295,7 +295,7 @@
           "why": "the flow is approving (`approving`); frame 50 draws Approve before it is pressed"
         },
         {
-          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"Until:\" on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
+          "what": "the simpler layout (12-05): what the request says it wants (as the site's claim), \"Reads:\" and \"For:\" (how long, never a clock time) on the main screen, the rest under \"Details\" (closed), Approve naming the phone's lock, and Decline",
           "why": "frame 50 draws every effect as its own row; the person's word on a phone was \"too dense on the eyes, make it simpler\""
         }
       ]
