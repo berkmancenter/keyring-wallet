@@ -3903,7 +3903,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setAgentConnectEnabled(false)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, ...HCP_SCREENS]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, Screens.MemoryItems, ...HCP_SCREENS]) expect(names).not.toContain(name)
   })
 
   it('control: with HCP on but agent connect off, the stack is still as it was', () => {
@@ -3911,7 +3911,7 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setHcpEnabled(true)
     const names = stack().map((s) => s.name)
     expect(names).toContain(Screens.MyAgent)
-    for (const name of [...AGENT_SCREENS, ...HCP_SCREENS]) expect(names).not.toContain(name)
+    for (const name of [...AGENT_SCREENS, Screens.MemoryItems, ...HCP_SCREENS]) expect(names).not.toContain(name)
   })
 
   it('with HCP on too, HcpConnect is registered after the four and the chat, inside the root, titled as Connect', () => {
@@ -3919,8 +3919,9 @@ describe('MyAgentStack registers the agent screens only with the switch on', () 
     setHcpEnabled(true)
     const screens = stack()
     const names = screens.map((s) => s.name)
-    // The base gained the agent chat (step 7.9) after the four since #1206 was written; HCP's routes follow it.
-    expect(names.slice(0, 6)).toEqual([...AGENT_SCREENS, Screens.AgentChat, Screens.HcpConnect])
+    // The base gained the agent chat (step 7.9) after the four since #1206 was written, and one memory's screen
+    // (MemoryItems) right after Your memories, which opens it; HCP's routes follow the chat.
+    expect(names.slice(0, 7)).toEqual([...AGENT_SCREENS, Screens.MemoryItems, Screens.AgentChat, Screens.HcpConnect])
     const hcp = screens.find((s) => s.name === Screens.HcpConnect)
     expect((hcp?.component as React.FC).displayName).toBe('InConnectedAgentsRoot(HcpConnectScreen)')
     expect((hcp?.options as { title: string }).title).toBe('ConnectedAgents.ConnectAnAgent')
