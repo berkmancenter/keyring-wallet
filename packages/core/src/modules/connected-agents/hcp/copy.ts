@@ -29,6 +29,7 @@ export type HcpCopyKey =
   | 'StatusExpired'
   | 'StatusRevoked'
   | 'RevokeTelling'
+  | 'RevokeTellingLater'
   | 'RevokeWaitingForAgent'
   | 'RevokeTold'
   | 'RevokeNotTold'
@@ -204,6 +205,14 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     fr: 'Révoqué. Nous prévenons « {{name}} »…',
     ptBr: 'Revogado. Avisando "{{name}}"…',
     source: 'companion finding 6',
+  },
+  // "Telling…" with no confirmation 10 s after it first showed (`HCP_TELLING_LATER_MS`): the access has already ended,
+  // only the notice waits. A confirmation that comes later still shows `RevokeTold`.
+  RevokeTellingLater: {
+    en: 'Revoked. "{{name}}" will be told when it\'s next online.',
+    fr: 'Révoqué. « {{name}} » sera prévenu à sa prochaine connexion.',
+    ptBr: 'Revogado. "{{name}}" será avisado quando estiver on-line de novo.',
+    source: 'PROPOSED',
   },
   // The VTA's grant list shows the grant revoked while the notice is still being sent.
   RevokeWaitingForAgent: {

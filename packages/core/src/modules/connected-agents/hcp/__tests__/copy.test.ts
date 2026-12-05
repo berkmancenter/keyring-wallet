@@ -24,6 +24,8 @@ const KEYS: HcpCopyKey[] = [
   'RevokeTelling',
   // Added for the VTA's grant list showing the grant revoked while the notice is still being sent.
   'RevokeWaitingForAgent',
+  // Added for a revoke whose notice waits: "Telling…" with no confirmation after 10 s (12-05).
+  'RevokeTellingLater',
   'RevokeTold',
   'RevokeNotTold',
   'RevokeTitle',
@@ -186,6 +188,7 @@ describe('HCP_COPY', () => {
     for (const lang of ['en', 'fr', 'ptBr'] as const) {
       for (const key of [
         'RevokeTelling',
+        'RevokeTellingLater',
         'RevokeWaitingForAgent',
         'RevokeTold',
         'RevokeNotTold',

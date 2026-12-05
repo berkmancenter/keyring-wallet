@@ -165,7 +165,7 @@ const LinkedAgentDetailsView: React.FC<LinkedAgentDetailsViewProps> = ({
       </View>
 
       {connection.revokedAt !== undefined ? (
-        <HcpNoticeLine line={hcpNoticeLine(connection, now)} formatTime={formatTime} />
+        <HcpNoticeLine line={hcpNoticeLine(connection, now)} formatTime={formatTime} revokedAt={connection.revokedAt} />
       ) : null}
 
       {linkedCanRevoke(status) ? (

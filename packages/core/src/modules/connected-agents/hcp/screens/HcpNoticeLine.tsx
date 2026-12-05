@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
@@ -60,11 +60,47 @@ const styles = StyleSheet.create({
   text: { flex: 1, fontFamily: 'SourceSans3-Bold', fontSize: 17, lineHeight: 23 },
 })
 
+/**
+ * How long 'Revoked. Telling "<name>"…' shows with no confirmation before it says the site will be told when it is
+ * next online (12-05: it stayed for 2 minutes while the site was offline). The access has already ended; only the
+ * notice waits, and a confirmation that comes later still shows "was told at".
+ */
+export const HCP_TELLING_LATER_MS = 10 * 1000
+
 export interface HcpNoticeLineProps {
   /** The notice of a revoked record (`hcpNoticeLine`, or the `notice` of `hcpStatus`'s `StatusRevoked`). */
   line: HcpNoticeLineData
   /** Formats an ISO-8601 instant for this phone. */
   formatTime: (iso: string) => string
+  /**
+   * When the revoke was recorded (the connection's `revokedAt`, on this phone's clock). The 10 s before "Telling…"
+   * gives way are measured from it, or from when this line first showed if that is earlier: once, whatever re-renders,
+   * re-reads and polls, and a screen opened again later shows the later line at once. Left out, from when the line
+   * first showed here.
+   */
+  revokedAt?: string
+  /** The phone's clock; `Date.now` by default. */
+  now?: () => number
+}
+
+/**
+ * Whether a "Telling…" line has waited {@link HCP_TELLING_LATER_MS} with no confirmation. The start is fixed: the
+ * revoke's own time, or when the line first showed (kept in state, so a re-render or a poll's new record does not move
+ * it). One timer wakes the line at the deadline; nothing polls.
+ */
+function useTellingLater(telling: boolean, revokedAt: string | undefined, now: () => number): boolean {
+  const [shownAt] = useState(() => now())
+  const revoked = revokedAt === undefined ? Number.NaN : Date.parse(revokedAt)
+  const due = (Number.isNaN(revoked) ? shownAt : Math.min(revoked, shownAt)) + HCP_TELLING_LATER_MS
+  const [, wake] = useState(0)
+  useEffect(() => {
+    if (!telling) return undefined
+    const left = due - now()
+    if (left <= 0) return undefined
+    const timer = setTimeout(() => wake((n) => n + 1), left)
+    return () => clearTimeout(timer)
+  }, [telling, due, now])
+  return telling && now() >= due
 }
 
 /**
@@ -72,17 +108,26 @@ export interface HcpNoticeLineProps {
  * client is told, "… was told at <time>." once it has heard, or "… stops being usable at <time>." if telling it was
  * abandoned ("… stopped being usable at <time>." once that time has passed), "… had already ended" or "… had already
  * disconnected, so there was nothing to tell", or "Revoked." alone when nothing was disclosed to it. A status line, so it is announced as text, not as an alert.
+ * "Telling…" with no confirmation {@link HCP_TELLING_LATER_MS} after the revoke reads '… "<name>" will be told when
+ * it's next online.', with no spinner, until the notice settles.
  */
-const HcpNoticeLine: React.FC<HcpNoticeLineProps> = ({ line, formatTime }) => {
+const HcpNoticeLine: React.FC<HcpNoticeLineProps> = ({ line, formatTime, revokedAt, now = Date.now }) => {
   const hcp = useHcpCopy()
-  const text = !('params' in line)
-    ? hcp(line.key)
-    : 'time' in line.params
-      ? hcp(line.key, { ...line.params, time: formatTime(line.params.time) })
-      : hcp(line.key, line.params)
+  const tellingName = line.key === 'RevokeTelling' ? line.params.name : undefined
+  const later = useTellingLater(tellingName !== undefined, revokedAt, now)
+  const text =
+    later && tellingName !== undefined
+      ? hcp('RevokeTellingLater', { name: tellingName })
+      : !('params' in line)
+        ? hcp(line.key)
+        : 'time' in line.params
+          ? hcp(line.key, { ...line.params, time: formatTime(line.params.time) })
+          : hcp(line.key, line.params)
   const tone = TONES[line.key]
   const pending = line.key === 'RevokeTelling' || line.key === 'RevokeWaitingForAgent'
   const icon = pending ? undefined : HCP_NOTICE_ICONS[line.key]
+  // The later line waits with no spinner: nothing more happens on this screen until the site is next online.
+  const spinner = pending && !later
   const color = tone ? tone.text : AGENT_COLORS.muted
   return (
     <View
@@ -91,7 +136,7 @@ const HcpNoticeLine: React.FC<HcpNoticeLineProps> = ({ line, formatTime }) => {
       accessibilityLabel={text}
       testID={testIdWithKey('HcpNoticeLine')}
     >
-      {pending ? <ActivityIndicator size="small" color={AGENT_COLORS.primary} /> : null}
+      {spinner ? <ActivityIndicator size="small" color={AGENT_COLORS.primary} /> : null}
       {icon ? <Icon name={icon} size={22} color={color} accessibilityElementsHidden /> : null}
       <ThemedText style={[styles.text, { color }]}>{text}</ThemedText>
     </View>
