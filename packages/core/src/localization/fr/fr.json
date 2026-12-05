@@ -4170,6 +4170,7 @@
     "RevokeNotConfirmedBody": "« {{name}} » a peut-être encore accès. Keyring vérifiera de nouveau.",
     "RevokeOtherVta": "« {{name}} » appartient à un autre VTA que celui lié actuellement. Liez ce VTA pour le révoquer.",
     "OtherVtaLine": "Connecté via un autre VTA que celui lié actuellement.",
+    "ConnectedOn": "Connecté le {{date}}",
     "Remove": "Retirer",
     "Removing": "Retrait en cours…",
     "RemovePastTitle": "Retirer « {{name}} » ?",
