@@ -229,8 +229,8 @@ async function setup(
   }
 }
 
-async function pairToConfirmed(t: Awaited<ReturnType<typeof setup>>) {
-  await t.driver.start(choice())
+async function pairToConfirmed(t: Awaited<ReturnType<typeof setup>>, chosen: AgentConnectChoice = choice()) {
+  await t.driver.start(chosen)
   await t.driver.scan(fallbackLink())
   expect(t.driver.state.phase).toBe('awaitingApproval')
   await t.driver.approve()
@@ -693,5 +693,246 @@ describe('two writers of one record at app start (step 7.10 and the driver)', ()
     await t.driver.cancel()
     expect(await t.driver.settled()).toEqual({ state: 'kept', subject: K_T })
     expect(t.connections.records.has(K_T)).toBe(false)
+  })
+})
+
+// "Connect again" on a revoked agent: the pairing runs in full, and the record it makes starts fresh. Only when the old
+// access ended is kept, as `previousRevokedAt`.
+describe('Connect again on a revoked agent', () => {
+  const OLD = 'did:key:z6MkOldNotesHelperKey'
+  const REVOKED_AT = '2026-11-20T09:15:00.000Z'
+  const freshHandle = (deriveHandle('Notes helper', K_A, []) as { handle: string }).handle
+  /** A revoked record with every member of `AgentConnection` filled, none of which a new pairing may keep. */
+  const revoked = (id: string, over: Partial<AgentConnection> = {}): AgentConnection => ({
+    id,
+    name: 'Old notes helper',
+    // The handle the new pairing derives for K_A: a revoked agent's handle is no collision for its own key.
+    handle: freshHandle,
+    agentDid: id,
+    deviceId: 'dev-old',
+    ownerPersonaDid: 'did:webvh:QmOldPersona:persona.example.org',
+    vtaDid: VTA,
+    contexts: ['keyring-memory-old', 'keyring-persona-old'],
+    memoryContexts: ['keyring-memory-old'],
+    pendingContexts: ['keyring-memory-pending'],
+    capabilities: ['memory-read'],
+    purposes: ['personalisation'],
+    grantType: 'persistent',
+    persistentElectedAt: '2026-11-10T08:00:00.000Z',
+    answersOthers: true,
+    state: 'revoked',
+    keyChanged: true,
+    lastReconciledAt: REVOKED_AT,
+    lastSeenAt: '2026-11-19T10:00:00.000Z',
+    createdAt: '2026-11-01T08:00:00.000Z',
+    chatDid: 'did:peer:2.oldchat',
+    mediatorDid: 'did:web:old-mediator.example',
+    chatConnectionId: 'conn-old',
+    vdcGrant: { old: 'grant' },
+    vdcAcceptance: { old: 'acceptance' },
+    rooms: [
+      {
+        roomId: 'room-old',
+        hostDid: 'did:web:host.example',
+        name: 'Old room',
+        tier: 'open',
+        addedAt: '2026-11-11T08:00:00.000Z',
+        personaDid: PERSONA,
+        personaContext: 'keyring-persona-old',
+      },
+    ],
+    introduction: { old: 'introduction' },
+    firstSent: { grantAt: '2026-11-01T08:05:00.000Z', settingsAt: '2026-11-01T08:06:00.000Z' },
+    pairingId: 'did:key:z6MkOldTemporary|1',
+    clearOwnContext: true,
+    hcpLink: { hcpId: 'hcp-old', boundAt: '2026-11-12T08:00:00.000Z' },
+    ...over,
+  })
+  const connected = (id: string, over: Partial<AgentConnection> = {}): AgentConnection =>
+    revoked(id, { state: 'active', expiresAt: undefined, grantType: 'persistent', handle: 'connected-k3qa', ...over })
+
+  /** The record a pairing makes with nothing stored before it: what every re-pair must equal, but for its history. */
+  async function brandNew(): Promise<AgentConnection> {
+    const t = await setup()
+    await pairToConfirmed(t)
+    return t.connections.records.get(K_A) as AgentConnection
+  }
+  const withoutGrant = ({ vdcGrant: _grant, ...rest }: AgentConnection) => rest
+
+  it('same key: the new pairing replaces the revoked record, starts fresh, and keeps only previousRevokedAt', async () => {
+    const control = await brandNew()
+    const t = await setup([revoked(K_A)])
+    expect(await pairToConfirmed(t)).toEqual({ state: 'active' })
+    const record = t.connections.records.get(K_A) as AgentConnection
+    // Every member is the new pairing's, as for an agent never seen before; the one addition is the history.
+    expect(withoutGrant(record)).toEqual({ ...withoutGrant(control), previousRevokedAt: REVOKED_AT })
+    expect(record).toMatchObject({ state: 'active', answersOthers: false, grantType: 'temporary', keyChanged: false })
+    for (const gone of [
+      'persistentElectedAt',
+      'chatDid',
+      'mediatorDid',
+      'chatConnectionId',
+      'vdcAcceptance',
+      'rooms',
+      'introduction',
+      'firstSent',
+      'clearOwnContext',
+      'hcpLink',
+      'lastSeenAt',
+      'pairingInFlight',
+    ])
+      expect(record).not.toHaveProperty(gone)
+    // A new grant, issued to the new pairing; not the old one.
+    expect(record.vdcGrant).not.toHaveProperty('old')
+    expect((record.vdcGrant as { credentialSubject?: { id?: string } }).credentialSubject?.id).toBe(K_A)
+    expect(t.connections.records.size).toBe(1)
+  })
+
+  it('same key as the waiting row: the revoked record is replaced by it, and its time reaches the new record', async () => {
+    const t = await setup([revoked(K_T)])
+    await t.driver.start(choice())
+    await t.driver.scan(fallbackLink())
+    await t.driver.approve()
+    await t.driver.settled()
+    const waiting = t.connections.records.get(K_T) as AgentConnection
+    expect(waiting).toMatchObject({ state: 'notFinished', previousRevokedAt: REVOKED_AT })
+    expect(waiting.pairingInFlight).toBeDefined()
+    expect(waiting).not.toHaveProperty('rooms')
+    expect(waiting).not.toHaveProperty('chatDid')
+    t.vta.rotate()
+    await t.driver.poll()
+    expect(await t.driver.settled()).toEqual({ state: 'active' })
+    expect([...t.connections.records.keys()]).toEqual([K_A])
+    expect(t.connections.records.get(K_A)?.previousRevokedAt).toBe(REVOKED_AT)
+  })
+
+  it('new key with againFrom: the old revoked row goes, the new record has previousRevokedAt, and one row is left', async () => {
+    const control = await brandNew()
+    const t = await setup([revoked(OLD, { handle: 'old-notes-helper-zzzz' })])
+    expect(await pairToConfirmed(t, { ...choice(), againFrom: OLD })).toEqual({ state: 'active' })
+    expect([...t.connections.records.keys()]).toEqual([K_A])
+    const record = t.connections.records.get(K_A) as AgentConnection
+    expect(withoutGrant(record)).toEqual({ ...withoutGrant(control), previousRevokedAt: REVOKED_AT })
+  })
+
+  it('new key with againFrom an expired row: it goes too, and no previousRevokedAt is kept (an expiry is not a revoke)', async () => {
+    const expiredAt = new Date(T0 - 60_000).toISOString()
+    const old = revoked(OLD, { state: 'active', grantType: 'temporary', expiresAt: expiredAt, handle: 'old-k3qa' })
+    const t = await setup([old])
+    await pairToConfirmed(t, { ...choice(), againFrom: OLD })
+    expect([...t.connections.records.keys()]).toEqual([K_A])
+    expect(t.connections.records.get(K_A)).not.toHaveProperty('previousRevokedAt')
+  })
+
+  it('the old row stays while the new record is pairing, and goes once it is active', async () => {
+    const before = revoked(OLD, { handle: 'old-k3qa' })
+    const t = await setup([before])
+    t.vta.failSigning()
+    expect(await pairToConfirmed(t, { ...choice(), againFrom: OLD })).toEqual({ state: 'pairing', reason: 'vdc' })
+    expect(t.connections.records.get(K_A)?.state).toBe('pairing')
+    expect(t.connections.records.get(OLD)).toEqual(before)
+    t.vta.restoreSigning()
+    await t.driver.reconcilePairing()
+    expect(t.connections.records.get(K_A)).toMatchObject({ state: 'active', previousRevokedAt: REVOKED_AT })
+    expect([...t.connections.records.keys()]).toEqual([K_A])
+  })
+
+  it('CONTROL: a new record that never becomes active ends Not finished, and the old revoked row stays', async () => {
+    const before = revoked(OLD, { handle: 'old-k3qa' })
+    const t = await setup([before])
+    t.vta.failSigning()
+    await pairToConfirmed(t, { ...choice(), againFrom: OLD })
+    t.advance(NOT_FINISHED_AFTER_MS)
+    await t.driver.reconcilePairing()
+    expect(t.connections.records.get(K_A)?.state).toBe('notFinished')
+    expect(t.connections.records.get(OLD)).toEqual(before)
+  })
+
+  describe("a revoked agent's handle is free only for its own pairing again", () => {
+    const extended = (deriveHandle('Notes helper', K_A, [freshHandle]) as { handle: string }).handle
+
+    it('the same key gets the old handle back', async () => {
+      const t = await setup([revoked(K_A)])
+      await pairToConfirmed(t)
+      expect(t.connections.records.get(K_A)?.handle).toBe(freshHandle)
+    })
+
+    it('a pairing from its row by Connect again (againFrom) gets it back', async () => {
+      const t = await setup([revoked(OLD, { handle: freshHandle })])
+      await pairToConfirmed(t, { ...choice(), againFrom: OLD })
+      expect(t.connections.records.get(K_A)?.handle).toBe(freshHandle)
+    })
+
+    it('CONTROL: another agent with the same name does not get it: the handle stays taken', async () => {
+      const t = await setup([revoked(OLD, { handle: freshHandle })])
+      await pairToConfirmed(t)
+      expect(extended).not.toBe(freshHandle)
+      expect(t.connections.records.get(K_A)?.handle).toBe(extended)
+    })
+  })
+
+  it('CONTROL: without againFrom, a new key leaves the revoked row beside the new record, and keeps no history', async () => {
+    const t = await setup([revoked(OLD, { handle: 'old-k3qa' })])
+    await pairToConfirmed(t)
+    expect([...t.connections.records.keys()].sort()).toEqual([K_A, OLD].sort())
+    expect(t.connections.records.get(K_A)).not.toHaveProperty('previousRevokedAt')
+  })
+
+  it.each([
+    ['connected', () => connected(OLD)],
+    ['connected until a time', () => connected(OLD, { grantType: 'temporary', expiresAt: '2099-01-01T00:00:00.000Z' })],
+    ['revoke not confirmed', () => revoked(OLD, { state: 'revoking', handle: 'old-k3qa' })],
+  ])('CONTROL: againFrom naming a %s row never removes it, and gives no history', async (_, row) => {
+    const before = row()
+    const t = await setup([before])
+    expect(await pairToConfirmed(t, { ...choice(), againFrom: OLD })).toEqual({ state: 'active' })
+    expect(t.connections.records.get(OLD)).toEqual(before)
+    expect(t.connections.records.size).toBe(2)
+    expect(t.connections.records.get(K_A)).not.toHaveProperty('previousRevokedAt')
+  })
+
+  it('CONTROL: a connected record with the same key is never replaced by a pairing', async () => {
+    const before = connected(K_A)
+    const t = await setup([before])
+    expect(await pairToConfirmed(t, { ...choice(), againFrom: K_A })).toEqual({ state: 'kept', subject: K_A })
+    expect(t.connections.records.get(K_A)).toEqual(before)
+    expect(t.connections.records.size).toBe(1)
+  })
+
+  it("the full pairing still runs: the scan, the owner's approval and the agent's rotation, nothing skipped", async () => {
+    const before = revoked(K_A)
+    const t = await setup([before])
+    await t.driver.start({ ...choice(), againFrom: K_A })
+    expect(t.driver.state.phase).toBe('awaitingScan')
+    await t.driver.scan(fallbackLink())
+    expect(t.driver.state.phase).toBe('awaitingApproval')
+    // Known or not, nothing is granted or written until the owner approves.
+    await t.driver.poll()
+    expect(t.driver.state.phase).toBe('awaitingApproval')
+    expect(t.vta.grants).toHaveLength(0)
+    expect(t.connections.records.get(K_A)).toEqual(before)
+    await t.driver.approve()
+    expect(t.driver.state.phase).toBe('awaitingEnrolment')
+    expect(t.vta.grants).toHaveLength(1)
+    // Until the agent registers and rotates, the revoked record stands as it was.
+    await t.driver.poll()
+    expect(t.driver.state.phase).toBe('awaitingEnrolment')
+    expect(t.connections.records.get(K_A)).toEqual(before)
+    t.vta.rotate()
+    await t.driver.poll()
+    expect(await t.driver.settled()).toEqual({ state: 'active' })
+    expect(t.phases).toEqual(['awaitingScan', 'awaitingApproval', 'awaitingEnrolment', 'confirmed'])
+    expect(t.vta.signed).toHaveLength(1)
+  })
+
+  it('CONTROL: an owner who does not approve leaves the revoked record as it was', async () => {
+    const before = revoked(K_A)
+    const t = await setup([before])
+    await t.driver.start({ ...choice(), againFrom: K_A })
+    await t.driver.scan(fallbackLink())
+    await t.driver.cancel()
+    await t.driver.settled()
+    expect(t.vta.grants).toHaveLength(0)
+    expect([...t.connections.records.values()]).toEqual([before])
   })
 })

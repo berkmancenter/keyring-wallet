@@ -244,7 +244,7 @@ export type MyAgentStackParams = {
   // Agent connect (developer switch on only): the owner's AI agents, one of them, connecting one, and the memories.
   [Screens.AiAgents]: undefined
   [Screens.AgentDetails]: { agentId: string; name: string }
-  // `againFrom`: "Connect again", from an expired agent's id.
+  // `againFrom`: "Connect again", from an expired or revoked agent's id.
   [Screens.ConnectAgent]: { againFrom?: string; actingAs?: string; link?: string } | undefined
   [Screens.HcpConnect]: { link: string }
   // The HCP lane's new memory, for the agent named (HCP switch on only).

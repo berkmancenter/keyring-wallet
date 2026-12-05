@@ -1128,7 +1128,13 @@ describe('the owner ended the pairing: no check of the entry, wherever it is, co
     expect(p.vta.entries).toEqual([])
     expect(states(p)).toEqual(['K_a: notFinished'])
     expect(row(p, K_A)?.vdcGrant).toBeUndefined()
-    // The row left names an entry the VTA no longer lists: Remove shows it gone and drops it.
+    // The row left names an entry the VTA no longer lists. Remove asks by its key alone (12-05: never by the device,
+    // whose entries may be a newer pairing's), so the empty listing proves it gone only once the entry's recorded
+    // expiry has passed; then it is dropped.
+    expect(await actionsOf(p).remove(K_A)).toEqual({ ok: false, code: 'goneUnproven' })
+    const until = row(p, K_A)?.expiresAt
+    expect(until).toBeDefined()
+    p.clock.now = Date.parse(until ?? '')
     expect(await actionsOf(p).remove(K_A)).toEqual({ ok: true })
     expect(p.connections.records.size).toBe(0)
   })

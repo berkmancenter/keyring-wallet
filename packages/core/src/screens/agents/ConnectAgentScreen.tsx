@@ -191,6 +191,9 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
     })
     return line ? { ...line, menu: t('Screens.Settings') } : undefined
   }, [actingAs, personasLoading, names, personas, vtaState.agents, t])
+  // "Connect again" from an ended agent: its row id goes with the pairing, so the driver can drop that row once the new
+  // record is saved. The pairing itself runs in full, as any other.
+  const againFrom = route?.params?.againFrom
   const onContinue = useCallback(
     (choice: ConnectFormChoice) => {
       // The persona the owner acts as (283.7: the form's "Acting as" pick was dropped, and only the first persona
@@ -199,9 +202,11 @@ const ConnectAgentScreen: React.FC<ConnectAgentScreenProps> = ({ navigation, rou
       // were read is not in `named`, so it is never chosen unseen (review of #1461).
       const own = (did: string | undefined) => named.find((p) => p.did === did)?.did
       const owner = own(choice.ownerPersonaDid) ?? own(actingAs) ?? named[0]?.did ?? ''
-      void pairing.start({ ...choice, ownerPersonaDid: owner }).catch(() => undefined)
+      void pairing
+        .start({ ...choice, ownerPersonaDid: owner, ...(againFrom ? { againFrom } : {}) })
+        .catch(() => undefined)
     },
-    [pairing, named, actingAs]
+    [pairing, named, actingAs, againFrom]
   )
 
   const onLink = useCallback(

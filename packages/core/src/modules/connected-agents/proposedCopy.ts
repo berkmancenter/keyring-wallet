@@ -31,7 +31,6 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   DeleteMemoryRecordsLeft_one: 'backlog (step 7.16): records not updated after a delete',
   DeleteMemoryRecordsLeft_other: 'backlog (step 7.16): as above',
   // Run 1 F12 (Alberto, approved 12-01); §6 quotes them in the plan and canvas change that follows.
-  Delete: 'run 1 F12 (approved 12-01): "Delete memory", so a memory\'s delete is not read as the agent\'s Revoke',
   DeleteMemoryBody_one: 'run 1 F12 (approved 12-01): en "the items in it", since "it remembers" read as the agent',
   DeleteMemoryBody_other: 'run 1 F12 (approved 12-01): as above',
   UnnamedAgent: 'backlog (step 7.16): an agent with no name in the delete body',
@@ -125,7 +124,15 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   // Approved 12-04: memory access entries are "notes about you", apart from an agent's own memories.
   HcpNotesTitle: '12-04: the heading over notes about you, under the Memory access rows of the AI agents list',
   HcpNotesHelper: '12-04: under it, who can read a note: any tool whose access covers general preferences',
-  HcpAddNote: "12-04: the row that opens the new note screen, and that screen's header title",
+  // Remove past agents, 12-05: Remove on a revoked agent, asked first, and one link for every past row.
+  RemovePastTitle: 'remove past agents, 12-05: the question before a revoked or expired agent is removed',
+  RemovePastBody: 'remove past agents, 12-05: its body',
+  RemoveAllPast: 'remove past agents, 12-05: the link under the list, shown only while a past row is listed',
+  RemoveAllPastTitle: 'remove past agents, 12-05: the one question before every past row is removed',
+  RemoveAllPastBody: 'remove past agents, 12-05: its body, with how many past rows there are',
+  // eb (12-05): two base agents of one name are told apart by when each was connected.
+  ConnectedOn:
+    '12-05 (eb): on the list, only on base rows whose name another row shares; with the time when they share the day too',
 }
 
 /**

@@ -12,7 +12,7 @@
  *
  * Two ways to start a visit:
  * - one scan (`hcp connect --await-vta`, fork.11 or later): the CLI shows one code on stderr (its `link` line and its
- *   QR). The phone answers which VTA to ask; on yes the CLI asks that VTA and writes `link-shown` with the number
+ *   QR). The phone answers with the VTA it is linked to; on yes the CLI asks that VTA and writes `link-shown` with the number
  *   (no link: the phone already has it), on no it exits 3, with no answer by the code's expiry it exits 4;
  * - the paste fallback (`hcp connect --vta-did <typed address>`), as before.
  *
