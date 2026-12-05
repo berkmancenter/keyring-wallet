@@ -56,6 +56,7 @@ import VtiJoin from '../modules/trust-tasks/screens/VtiJoin'
 import VtiVetting from '../modules/trust-tasks/screens/VtiVetting'
 import EditRCard from '../modules/vrc/screens/EditRCard'
 import AgentMemoriesScreen from '../screens/agents/AgentMemoriesScreen'
+import MemoryItemsScreen from '../screens/agents/MemoryItemsScreen'
 import { MyAgentStackParams, Screens } from '../types/navigators'
 
 import { useDefaultStackOptions } from './defaultStackOptions'
@@ -315,6 +316,8 @@ export function roomScreens(
 
 /** "Your memories" (step 7.16) in the moved stack, inside the agent-connect services as in `MyAgentStack`. */
 const AgentMemories = inConnectedAgentsRoot(AgentMemoriesScreen)
+/** One memory, opened from a row of "Your memories" (step 7.31 part 2), in the same root. */
+const MemoryItems = inConnectedAgentsRoot(MemoryItemsScreen)
 
 interface VtaStackProps {
   route?: RouteProp<ParamListBase>
@@ -347,6 +350,14 @@ const VtaStack: React.FC<VtaStackProps> = () => {
         name={Screens.AgentMemories}
         component={AgentMemories}
         options={{ title: t('ConnectedAgents.MemoriesTitle'), ...ScreenOptionsDictionary[Screens.AgentMemories] }}
+      />
+      <Stack.Screen
+        name={Screens.MemoryItems}
+        component={MemoryItems}
+        options={({ route }) => ({
+          title: route.params.name ?? t('ConnectedAgents.UnnamedMemory'),
+          ...ScreenOptionsDictionary[Screens.MemoryItems],
+        })}
       />
     </Stack.Navigator>
   )
