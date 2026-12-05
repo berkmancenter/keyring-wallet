@@ -184,3 +184,25 @@ describe('HcpAgentDetailsView', () => {
     expect(tree.queryByTestId(id('HcpAgentDetailsUnchecked'))).toBeNull()
   })
 })
+
+/** The marks are hidden from screen readers (the words say it): found with hidden elements included. */
+const HIDDEN = { includeHiddenElements: true }
+
+// A website (its code said `_c=site`): the globe and "Website" at the head, never the robot. Ported from eb's 84a646b24.
+describe('HcpAgentDetailsView: a website', () => {
+  it('draws the globe and "Website" in place of the robot', () => {
+    const { tree } = details({ ...HCP_CONNECTED, kind: 'site' })
+    expect(tree.getByTestId(id('SiteAvatar'), HIDDEN)).toBeTruthy()
+    expect(within(tree.getByTestId(id('SiteTag'))).getByText('SignIn.Website')).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentAvatar'), HIDDEN)).toBeNull()
+    expect(tree.queryByTestId(id('AgentTag'))).toBeNull()
+  })
+
+  it('CONTROL: a reader without the marker keeps its head as today: the robot, and no tag', () => {
+    const { tree } = details(HCP_CONNECTED)
+    expect(tree.getByTestId(id('AgentAvatar'), HIDDEN)).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentTag'))).toBeNull()
+    expect(tree.queryByTestId(id('SiteAvatar'), HIDDEN)).toBeNull()
+    expect(tree.queryByTestId(id('SiteTag'))).toBeNull()
+  })
+})

@@ -313,3 +313,27 @@ it('changes nothing itself: no HCP action is imported, only what reads a record'
     )
   ).toEqual([])
 })
+
+// A website (its code said `_c=site`): a globe in place of the reader's eye, "Website" beside its name, read aloud as
+// one, and its name still said to be unchecked. Ported in part from eb's 84a646b24, written for #1698's row.
+describe('a website on Your profile', () => {
+  const HIDDEN = { includeHiddenElements: true }
+  it('the globe, "Website" beside the name, read aloud as a website; the name still unchecked', () => {
+    const { tree } = rows([{ ...HCP_CONNECTED, kind: 'site' }])
+    expect(tree.getByTestId(testIdWithKey('ReaderMarkSite'), HIDDEN)).toBeTruthy()
+    expect(tree.queryByTestId(testIdWithKey('ReaderMark'), HIDDEN)).toBeNull()
+    expect(tree.getByTestId(testIdWithKey('SiteTag'))).toBeTruthy()
+    expect(tree.getByText('SignIn.Website')).toBeTruthy()
+    expect(tree.getByTestId(testIdWithKey('HcpAgentRowOpen')).props.accessibilityLabel).toMatch(/, SignIn\.Website, /)
+    expect(tree.getByTestId(testIdWithKey('HcpAgentRowUnverified'))).toBeTruthy()
+  })
+
+  it('CONTROL: a reader without the marker is drawn as before: the eye, no tag, no "website" read aloud', () => {
+    const { tree } = rows([HCP_CONNECTED])
+    expect(tree.getByTestId(testIdWithKey('ReaderMark'), HIDDEN)).toBeTruthy()
+    expect(tree.queryByTestId(testIdWithKey('ReaderMarkSite'), HIDDEN)).toBeNull()
+    expect(tree.queryByTestId(testIdWithKey('SiteTag'))).toBeNull()
+    expect(tree.getByTestId(testIdWithKey('HcpAgentRowOpen')).props.accessibilityLabel).not.toMatch(/Website/)
+    expect(tree.getByTestId(testIdWithKey('HcpAgentRowUnverified'))).toBeTruthy()
+  })
+})

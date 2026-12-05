@@ -28,3 +28,9 @@ export const AGENT_COLORS = {
 
 /** The MaterialCommunityIcons glyph for a connected agent (§6, "The agent icon"); never drawn without the words. */
 export const AGENT_ICON = 'robot-outline'
+
+/**
+ * The MaterialCommunityIcons glyph for a website with memory access (an HCP connection whose code said `_c=site`), in
+ * place of the robot, so a site never looks like an agent; never drawn without the word "Website".
+ */
+export const SITE_ICON = 'web'

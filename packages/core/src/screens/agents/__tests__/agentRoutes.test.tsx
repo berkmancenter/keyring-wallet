@@ -2137,7 +2137,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     })
 
     // After a site's "which VTA?" code (VtaAsk): the name that code gave is offered, never the plugin's default
-    // "AI agent", and the step says it is not checked. `site` is carried, and nothing reads it yet.
+    // "AI agent", and the step says it is not checked. `site` (the code said `_c=site`) starts the flow as a website.
     describe('the name a "which VTA?" code gave', () => {
       const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
       const open = (params: Record<string, unknown>) => {
@@ -2162,7 +2162,20 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         expect(view.queryByText('ConnectedAgents.NameThisAgent')).toBeNull()
         expect(view.queryByText('ConnectedAgents.ConnectAnAgent')).toBeNull()
         goLabel(view)
-        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS })
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS, site: true })
+      })
+
+      it('a site code scanned directly (its own _c=site and _label): the same name, and the flow starts as a website', () => {
+        const { view, flow } = open({ link: `${HCP_LINK}&_c=site&_label=Notes%20site` })
+        expect(view.getByTestId(id('HcpConnectLabelTitle'))).toBeTruthy()
+        goLabel(view)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS, site: true })
+      })
+
+      it("CONTROL: a code that does not say _c=site (an AI agent's) starts with no site, as before", () => {
+        const { view, flow } = open({ link: `${HCP_LINK}&_label=Notes%20helper` })
+        goLabel(view)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes helper', link: LINK_PARTS })
       })
 
       it('"Change name" opens the field with the name in it, editable, and says it is not checked', () => {

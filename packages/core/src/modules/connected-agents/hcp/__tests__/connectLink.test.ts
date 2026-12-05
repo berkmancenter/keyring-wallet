@@ -5,7 +5,7 @@
  */
 import { utf8ToBytes } from '@noble/hashes/utils.js'
 
-import { HCP_LINK_MAX_BYTES, hcpConnectLink, readHcpConnectLink } from '../connectLink'
+import { HCP_LINK_MAX_BYTES, hcpConnectLink, readHcpConnectLink, readHcpConnectLinkClaims } from '../connectLink'
 import vectors from './vectors/match-number.json'
 
 const CLIENT = vectors.cases[0].clientVid
@@ -190,5 +190,67 @@ describe('hcpConnectLink', () => {
   it('refuses to write a link the reader would refuse', () => {
     expect(() => hcpConnectLink({ clientVid: 'did:web:example.org', uuid: UUID })).toThrow()
     expect(() => hcpConnectLink({ clientVid: CLIENT, uuid: UUID.toUpperCase() })).toThrow()
+  })
+})
+
+// What a link says of whoever shows it: `_c=site` (a website) and `_label` (its name for itself), read apart, so the
+// link's parts above are unchanged by them.
+describe('readHcpConnectLinkClaims', () => {
+  const ok = `_from=${CLIENT}&_id=${UUID}&_type=/vti/flow/hcp-connect/0.1`
+  const parts = { clientVid: CLIENT, uuid: UUID, threadId: `urn:uuid:${UUID}` }
+
+  it('reads _c=site and _label as a website and its name, and the parts are the same as without them', () => {
+    const link = `${BASE}${ok}&_c=site&_label=Test%20site`
+    expect(readHcpConnectLinkClaims(link)).toEqual({ site: true, label: 'Test site' })
+    expect(readHcpConnectLink(link)).toEqual(parts)
+  })
+
+  it('reads them first, between the members and last', () => {
+    expect(readHcpConnectLinkClaims(`${BASE}_label=A&_c=site&${ok}`)).toEqual({ site: true, label: 'A' })
+    expect(
+      readHcpConnectLinkClaims(`${BASE}_from=${CLIENT}&_c=site&_id=${UUID}&_label=A&_type=/vti/flow/hcp-connect/0.1`)
+    ).toEqual({
+      site: true,
+      label: 'A',
+    })
+  })
+
+  it('control: a link without _c is no site, and one without _label has no name', () => {
+    expect(readHcpConnectLinkClaims(`${BASE}${ok}`)).toEqual({})
+    expect(readHcpConnectLinkClaims(`${BASE}${ok}&_label=Notes`)).toEqual({ label: 'Notes' })
+    expect(readHcpConnectLinkClaims(`${BASE}${ok}&_c=site`)).toEqual({ site: true })
+  })
+
+  it.each([
+    ['another value', '_c=other'],
+    ['an upper-case value', '_c=SITE'],
+    ['an empty value', '_c='],
+    ['_c twice', '_c=site&_c=site'],
+    ['_c=site beside another _c', '_c=site&_c=agent'],
+  ])('is no site with %s', (_why, part) => {
+    const link = `${BASE}${ok}&${part}`
+    expect(readHcpConnectLink(link)).toEqual(parts)
+    expect(readHcpConnectLinkClaims(link)).toEqual({})
+  })
+
+  it('has no name for an empty _label or for _label twice', () => {
+    expect(readHcpConnectLinkClaims(`${BASE}${ok}&_label=`)).toEqual({})
+    expect(readHcpConnectLinkClaims(`${BASE}${ok}&_label=A&_label=B`)).toEqual({})
+  })
+
+  it('says nothing of a text that is not an HCP connect link, whatever it carries', () => {
+    expect(readHcpConnectLinkClaims(`${BASE}_from=${CLIENT}&_id=${UUID}&_c=site&_label=A`)).toBeUndefined()
+    expect(readHcpConnectLinkClaims(`${BASE}${ok}&c=site`)).toBeUndefined()
+    expect(readHcpConnectLinkClaims(`${BASE}${ok}&_c=site&_label=%E0%A4%A`)).toBeUndefined()
+    expect(readHcpConnectLinkClaims('not a link')).toBeUndefined()
+  })
+
+  it('keeps the 251-byte limit: _c=site and _label count, and a link over it says nothing', () => {
+    const fits = `${BASE}${ok}&_c=site&_label=${'x'.repeat(69)}`
+    expect(bytes(fits)).toBe(HCP_LINK_MAX_BYTES)
+    expect(readHcpConnectLinkClaims(fits)).toEqual({ site: true, label: 'x'.repeat(69) })
+    expect(bytes(`${fits}x`)).toBe(HCP_LINK_MAX_BYTES + 1)
+    expect(readHcpConnectLink(`${fits}x`)).toBeUndefined()
+    expect(readHcpConnectLinkClaims(`${fits}x`)).toBeUndefined()
   })
 })

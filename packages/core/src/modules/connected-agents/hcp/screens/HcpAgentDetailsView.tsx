@@ -5,7 +5,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../../utils/testable'
-import { AgentAvatar } from '../../components/AgentMark'
+import { AgentAvatar, SiteAvatar, SiteTag } from '../../components/AgentMark'
 import { AGENT_COLORS } from '../../components/agentStyle'
 import type { HcpAnswersChange, HcpAnswersView } from '../answersOn/view'
 import { hcpStatusKept, hcpStatusLive } from '../status'
@@ -120,6 +120,7 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
         : hcp(status.key)
   const tone = HCP_CHIP_TONE[status.key]
   const connected = hcpStatusLive(status)
+  const site = connection.kind === 'site'
   const remembers = t('ConnectedAgents.WhatItRemembers', { name: connection.name, ...RAW })
   const newMemory = t('ConnectedAgents.NewMemory')
   const revokeWord = hcp('Revoke')
@@ -129,12 +130,14 @@ const HcpAgentDetailsView: React.FC<HcpAgentDetailsViewProps> = ({
   return (
     <ScrollView contentContainerStyle={styles.body} testID={testIdWithKey('HcpAgentDetails')}>
       <View style={styles.head}>
-        <AgentAvatar size={64} />
+        {/* A website (its code said `_c=site`): the globe and "Website", never the robot and "AI agent". */}
+        {site ? <SiteAvatar size={64} /> : <AgentAvatar size={64} />}
         <View style={styles.who}>
           <View style={styles.nameRow}>
             <ThemedText style={styles.name} accessibilityRole="header">
               {connection.name}
             </ThemedText>
+            {site ? <SiteTag /> : null}
           </View>
           <View
             style={[styles.chip, { backgroundColor: tone.bg }]}

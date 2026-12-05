@@ -260,7 +260,7 @@ export function useHcpApproveFlow(): {
   state: HcpApproveState
   /** The connection this flow's approval wrote, as last read from the store; undefined until it is read. */
   recorded?: HcpConnection
-  start: (input: { name: string; link: HcpConnectLink }) => Promise<HcpApproveState>
+  start: (input: { name: string; link: HcpConnectLink; site?: boolean }) => Promise<HcpApproveState>
   typeNumber: (digits: string) => Promise<HcpApproveState>
   approve: () => Promise<HcpApproveState>
   cancel: () => Promise<HcpApproveState>
