@@ -297,7 +297,9 @@ let agentActions: ReturnType<typeof actions>
 beforeEach(() => {
   ;(Toast.show as jest.Mock).mockClear()
   // The VTA linked now: none, unless a test says otherwise.
-  mockHooks.useConnectedAgentsServices = jest.fn(() => ({ listConnections: async () => [], clock: () => Date.now() }))
+  // One services object, as the root mounts one: a new object each render would read the records again each render.
+  const services = { listConnections: async () => [], clock: () => Date.now() }
+  mockHooks.useConnectedAgentsServices = jest.fn(() => services)
   mockChatService = undefined
   agentActions = actions()
   removalsForTests()
@@ -1460,11 +1462,8 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       it('a Memory access agent made through another VTA says so; CONTROL: one made through this VTA does not', async () => {
         on()
         baseList([])
-        mockHooks.useConnectedAgentsServices = jest.fn(() => ({
-          vtaDid: 'did:web:vta-now',
-          listConnections: async () => [],
-          clock: () => Date.now(),
-        }))
+        const services = { vtaDid: 'did:web:vta-now', listConnections: async () => [], clock: () => Date.now() }
+        mockHooks.useConnectedAgentsServices = jest.fn(() => services)
         hcpList({
           connections: [
             { ...HCP_CONNECTION, vtaDid: 'did:web:vta-before' },
