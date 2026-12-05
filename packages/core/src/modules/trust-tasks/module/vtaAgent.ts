@@ -656,6 +656,19 @@ export const KEY_FETCH_WAIT_MS = 20_000
 export const LOOK_MAX_MS = 12_000
 
 /**
+ * How many consent requests are kept, in memory only, while this phone's identity at their agent is not known yet (a
+ * start from a notification: the request can come before the sign-in has loaded the identity). Past this many, the
+ * oldest goes.
+ */
+export const MAX_HELD_CONSENT_REQUESTS = 20
+
+/** Whether a request's own expiry, where it can be read, has passed at `now` (the rule `stillWaiting` uses). */
+function expiredAt(approval: VtiApproval, now: number): boolean {
+  const expiry = Date.parse(String(approval.expiresAt ?? ''))
+  return Number.isFinite(expiry) && expiry <= now
+}
+
+/**
  * Tell an agent this phone is leaving it: stop waking it (`device/set-wake`
  * with no handle), then end its sessions (`auth/revoke-session`, all). Best-
  * effort: a refusal or a silence changes nothing. `sent` runs when the first
@@ -771,6 +784,15 @@ export class VtaAgentController {
   }
   private listeners = new Set<Listener>()
   private current?: { client: VtaClient; vtaDid: string; store: VtiIdentityStore; agent: Agent }
+  /**
+   * Consent requests that came before this phone's identity at their agent was known, by agent and request id, oldest
+   * first. In memory only, never stored, and never shown: each is checked once that agent's sign-in finishes
+   * (`releaseHeld`), and listed only if it passes.
+   */
+  private readonly heldRequests = new Map<
+    string,
+    { vtaDid: string; approval: VtiApproval; doc: Record<string, unknown> }
+  >()
   /** A recheck of the phone's clock in flight (recheckPhoneClock). */
   private clockCheck?: Promise<void>
   /** The agent the app handed over at restore; the app builds a new one after every lock. */
@@ -1053,6 +1075,7 @@ export class VtaAgentController {
       // never sees the session that is already there.
       if (this.state.status !== 'connected')
         this.set({ status: 'connected', managerDid: client.managerDid, error: undefined })
+      this.releaseHeld(client, vtaDid)
       return
     }
     // One session per client: a screen asking while the app reopens it after
@@ -1089,6 +1112,8 @@ export class VtaAgentController {
         if (abandoned || this.abandonedClients.has(client))
           return void (await client.disconnect().catch(() => undefined))
         this.set({ status: 'connected', managerDid: client.managerDid, sessionOpenedAt: this.now() })
+        // Signed in: this phone's identity here is known, so what came before it is checked now.
+        this.releaseHeld(client, vtaDid)
         // With a name already shown for the agent, asking it again waits behind the session's first work, with the
         // ask of what it serves (agentLastKnownSwitch.ts). With none, or with the switch off: at once, as before.
         if (isAgentLastKnownOn()) {
@@ -1428,6 +1453,8 @@ export class VtaAgentController {
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = undefined
     this.reconnectAttempt = 0
+    // Requests held for the agent being left are dropped with what was live for it.
+    this.heldRequests.clear()
     await this.reset()
     this.set({
       status: 'disconnected',
@@ -4151,7 +4178,10 @@ export class VtaAgentController {
       if (this.state.approvals.some((a) => a.id === approval.id)) return
       const current = this.current
       if (!current) return
-      void this.listIfChecked(current, approval, plaintext.body as unknown as Record<string, unknown>)
+      const doc = plaintext.body as unknown as Record<string, unknown>
+      // This phone's identity at the agent is not loaded yet (a start from a notification): kept until it is.
+      if (!current.client.managerDid) return this.holdRequest(current, approval, doc)
+      void this.listIfChecked(current, approval, doc)
       return
     }
     if (kept && 'granted' in kept) {
@@ -4162,6 +4192,52 @@ export class VtaAgentController {
         consentNotGiven: undefined,
         ...(taskType ? { consentGranted: { taskType, at: Date.now() } } : {}),
       })
+    }
+  }
+
+  /**
+   * Keep a consent request that came before this phone's identity at its agent was known, in memory only, until
+   * that agent's sign-in finishes (`releaseHeld`). Past {@link MAX_HELD_CONSENT_REQUESTS} the oldest goes.
+   */
+  private holdRequest(current: { vtaDid: string; agent: Agent }, approval: VtiApproval, doc: Record<string, unknown>) {
+    const log = current.agent.config?.logger
+    const now = this.now()
+    for (const [key, held] of [...this.heldRequests]) if (expiredAt(held.approval, now)) this.heldRequests.delete(key)
+    if (expiredAt(approval, now)) return
+    const key = `${current.vtaDid}\n${approval.id}`
+    if (this.heldRequests.has(key)) return
+    this.heldRequests.set(key, { vtaDid: current.vtaDid, approval, doc })
+    log?.info?.(
+      "[TrustTasks:VtaAgent] a consent request came before this phone's identity at its agent was known: kept until it is"
+    )
+    while (this.heldRequests.size > MAX_HELD_CONSENT_REQUESTS) {
+      const oldest = this.heldRequests.keys().next().value
+      if (oldest === undefined) break
+      this.heldRequests.delete(oldest)
+      log?.warn?.('[TrustTasks:VtaAgent] too many consent requests waiting for an identity: the oldest is dropped')
+    }
+  }
+
+  /**
+   * The sign-in to `vtaDid` finished and this phone's identity there is known: each request held for that agent is
+   * checked once, as one that came now would be, and the held list lets them go. A request past its own expiry is
+   * dropped unshown. Requests held for another agent stay held: only their own agent's identity can check them.
+   */
+  private releaseHeld(client: VtaClient, vtaDid: string) {
+    const current = this.current
+    if (!current || current.client !== client || current.vtaDid !== vtaDid || !client.managerDid) return
+    const now = this.now()
+    for (const [key, held] of [...this.heldRequests]) {
+      if (held.vtaDid !== vtaDid) continue
+      this.heldRequests.delete(key)
+      if (expiredAt(held.approval, now)) {
+        current.agent.config?.logger?.warn?.(
+          '[TrustTasks:VtaAgent] a consent request expired while it waited for an identity: not shown'
+        )
+        continue
+      }
+      if (this.state.approvals.some((a) => a.id === held.approval.id)) continue
+      void this.listIfChecked(current, held.approval, held.doc)
     }
   }
 
