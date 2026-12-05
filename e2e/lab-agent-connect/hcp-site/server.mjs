@@ -5,10 +5,12 @@
  * what it read once the person approves in Keyring, and shows that access ended after Revoke. Lab only.
  *
  *   HCP_SITE_PLUGIN=<vta-agent-memory built with hcp> HCP_SITE_HOME=<an empty folder of its own> \
- *   [HCP_SITE_PORT=8787] node server.mjs
+ *   [HCP_SITE_MEDIATOR_DID=<the mediator for one scan>] [HCP_SITE_PORT=8787] node server.mjs
  *
- * The site knows no VTA of its own: the person types their VTA's address on the page before Connect, and that visit
- * uses it, and only it. Nothing keeps it after the visit: a test site should not have a person's VTA built in. It
+ * The site knows no VTA of its own. With HCP_SITE_MEDIATOR_DID set (and a CLI of fork.11 or later), Connect is one
+ * scan: the page shows one code, and the person's phone tells the site which VTA to ask (`hcp connect --await-vta`).
+ * The paste box stays as a fallback: the person types their VTA's address, and that visit uses it, and only it.
+ * Nothing keeps an address after the visit: a test site should not have a person's VTA built in. It
  * listens on 127.0.0.1 only: reach it from another Mac with `ssh -L 8787:127.0.0.1:8787 <the lab Mac>`.
  * One visit at a time: one CLI process connects as the HCP identity (`vta-agent-memory hcp --help`). Each visit gets a
  * fresh home folder under HCP_SITE_HOME, so no state carries over.
@@ -19,7 +21,7 @@ import { createServer as httpServer } from "node:http";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderPage } from "./page.mjs";
+import { renderPage, SITE_NAME } from "./page.mjs";
 import { createSession, DEFAULT_QUESTIONS } from "./session.mjs";
 
 /**
@@ -42,11 +44,14 @@ function readBody(req) {
   });
 }
 
-/** The site as a request handler, for the server and for tests. `makeSession(vtaDid)` builds one visit. */
-export function createSite({ makeSession }) {
+/**
+ * The site as a request handler, for the server and for tests. `makeSession(vtaDid)` builds one visit: with an
+ * address, the paste fallback; with none, one scan, offered only when `oneScan` is true.
+ */
+export function createSite({ makeSession, oneScan = false }) {
   let session = null;
   let error = null;
-  const snapshot = () => (session ? session.snapshot() : { phase: "idle", answers: [], refused: [], error });
+  const snapshot = () => (session ? session.snapshot() : { phase: "idle", answers: [], refused: [], error, oneScan });
   const redirect = (res) => {
     res.writeHead(303, { Location: "/" });
     res.end();
@@ -64,12 +69,25 @@ export function createSite({ makeSession }) {
     }
     if (req.method === "POST" && url.pathname === "/start") {
       if (session && !["failed", "ended"].includes(session.snapshot().phase)) return redirect(res);
-      let vta = "";
+      let form = new URLSearchParams();
       try {
-        vta = (new URLSearchParams(await readBody(req)).get("vta") ?? "").trim();
+        form = new URLSearchParams(await readBody(req));
       } catch {
-        vta = "";
+        form = new URLSearchParams();
       }
+      if (form.get("how") === "one-scan") {
+        session?.stop();
+        session = null;
+        if (!oneScan) {
+          error = "One scan is not set up on this site. Paste your VTA's address instead.";
+          return redirect(res);
+        }
+        error = null;
+        session = makeSession(undefined);
+        session.start();
+        return redirect(res);
+      }
+      const vta = (form.get("vta") ?? "").trim();
       if (!isVtaAddress(vta)) {
         session?.stop();
         session = null;
@@ -107,8 +125,15 @@ function main() {
   const plugin = need("HCP_SITE_PLUGIN");
   const homeBase = need("HCP_SITE_HOME");
   const port = Number(process.env.HCP_SITE_PORT || 8787);
+  const mediatorDid = process.env.HCP_SITE_MEDIATOR_DID || undefined;
   const handler = createSite({
-    makeSession: (vtaDid) => createSession({ plugin, vtaDid, home: mkdtempSync(path.join(homeBase, "visit-")) }),
+    oneScan: Boolean(mediatorDid),
+    makeSession: (vtaDid) =>
+      createSession({
+        plugin,
+        home: mkdtempSync(path.join(homeBase, "visit-")),
+        ...(vtaDid ? { vtaDid } : { mediatorDid, label: SITE_NAME }),
+      }),
   });
   httpServer(handler).listen(port, "127.0.0.1", () =>
     console.log(`hcp-site: http://127.0.0.1:${port}/ (lab only, made-up data)`),

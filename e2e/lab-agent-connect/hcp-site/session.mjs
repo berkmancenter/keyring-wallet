@@ -10,8 +10,15 @@
  * - stdout: one JSON line per answer, and `{"stopped": "revoked"}` when the person revokes, after which it exits.
  * Questions go in on stdin, one per line, asked only after the grant, one at a time.
  *
- * Phases: idle → starting → waiting (link and number shown) → approved (reading, then answered) → ended (revoked)
- * or failed (no grant: expired, refused, or the CLI stopped).
+ * Two ways to start a visit:
+ * - one scan (`hcp connect --await-vta`, fork.11 or later): the CLI shows one code on stderr (its `link` line and its
+ *   QR). The phone answers which VTA to ask; on yes the CLI asks that VTA and writes `link-shown` with the number
+ *   (no link: the phone already has it), on no it exits 3, with no answer by the code's expiry it exits 4;
+ * - the paste fallback (`hcp connect --vta-did <typed address>`), as before.
+ *
+ * Phases: idle → starting → asking (one scan: the code shown, the phone not answered yet) → waiting (number shown) →
+ * approved (reading, then answered) → ended (revoked) or failed (no grant: said no, no answer, expired, refused, or
+ * the CLI stopped).
  *
  * @module e2e/lab-agent-connect/hcp-site/session
  */
@@ -27,8 +34,22 @@ export const DEFAULT_QUESTIONS = Object.freeze([
   "What do I prefer when I travel?",
 ]);
 
-/** Why a visit ended without a grant, from the CLI's own words. */
-export function failureFrom(stderrText, exitCode) {
+/** `hcp connect --await-vta`'s exit statuses: the phone said no; no answer came before the code expired. */
+export const EXIT_DECLINED = 3;
+export const EXIT_NO_ANSWER = 4;
+
+/**
+ * Why a visit ended without a grant, from the CLI's own words and, on one scan (`mode`), its exit status: 3 and 4 mean
+ * said-no and no-answer only for `--await-vta`.
+ */
+export function failureFrom(stderrText, exitCode, mode = "paste") {
+  if (mode === "one-scan" && exitCode === EXIT_DECLINED)
+    return { code: "declined", words: "You said no on your phone. This site was not told your VTA's address." };
+  if (mode === "one-scan" && exitCode === EXIT_NO_ANSWER)
+    return {
+      code: "no-answer",
+      words: "Your phone did not answer before the code expired (10 minutes). Start over for a new code.",
+    };
   const t = plain(stderrText);
   const m = t.match(/Not approved \(([A-Za-z]+)\)/);
   if (m) return { code: m[1], words: "The phone did not approve this request (it may have expired)." };
@@ -40,12 +61,15 @@ export function failureFrom(stderrText, exitCode) {
 }
 
 /**
- * A visit. `plugin` is the CLI's path, `vtaDid` the VTA to ask, `home` a folder of its own (never a real person's).
- * `spawn`, `readFile` and `pollMs` are for tests.
+ * A visit. `plugin` is the CLI's path, `home` a folder of its own (never a real person's). Either `vtaDid`, the VTA
+ * the person typed (the paste fallback), or `mediatorDid` and `label` for one scan: the mediator the CLI's one-time
+ * address uses, and the site name the phone shows. `spawn`, `readFile` and `pollMs` are for tests.
  */
 export function createSession({
   plugin,
   vtaDid,
+  mediatorDid,
+  label,
   home,
   questions = DEFAULT_QUESTIONS,
   spawn = nodeSpawn,
@@ -53,10 +77,12 @@ export function createSession({
   pollMs = 500,
   now = () => new Date(),
 }) {
-  if (!plugin || !vtaDid || !home) throw new Error("createSession needs plugin, vtaDid and home");
+  if (!plugin || !home || (!vtaDid && !(mediatorDid && label)))
+    throw new Error("createSession needs plugin, home, and vtaDid or mediatorDid and label");
   const configDir = path.join(home, ".config", "vta-agent-memory");
   const eventsFile = path.join(configDir, "hcp-events.jsonl");
   const state = {
+    mode: vtaDid ? "paste" : "one-scan",
     phase: "idle",
     link: null,
     matchNumber: null,
@@ -90,9 +116,18 @@ export function createSession({
     } catch {
       /* not written yet */
     }
+    // One scan: the code is on stderr (its link line and its QR) before any event; the phone has not answered yet.
+    if (state.mode === "one-scan" && state.phase === "starting") {
+      const code = plain(stderr).match(/^\s*link\s+(\S+)/m);
+      if (code) {
+        state.link = code[1];
+        state.phase = "asking";
+      }
+    }
     const shown = events.filter((e) => e.kind === "link-shown").pop();
-    if (shown?.detail && state.phase === "starting") {
-      state.link = shown.detail.link ?? null;
+    if (shown?.detail && (state.phase === "starting" || state.phase === "asking")) {
+      // On one scan the event has no link (the phone already has it): the code shown stays.
+      state.link = shown.detail.link ?? state.link;
       state.matchNumber = shown.detail.matchNumber ?? null;
       state.phase = "waiting";
     }
@@ -145,7 +180,10 @@ export function createSession({
         VTI_SECURE_STORE: "file",
         VTA_AGENT_MEMORY_CONFIG: path.join(configDir, "config.json"),
       };
-      child = spawn(plugin, ["hcp", "connect", "--vta-did", vtaDid], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const args = vtaDid
+        ? ["hcp", "connect", "--vta-did", vtaDid]
+        : ["hcp", "connect", "--await-vta", "--label", label, "--mediator-did", mediatorDid];
+      child = spawn(plugin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
       child.on("exit", (code) => {
@@ -153,7 +191,7 @@ export function createSession({
         clearInterval(timer);
         if (state.phase !== "ended" && !state.grant) {
           state.phase = "failed";
-          state.failure = failureFrom(stderr, code);
+          state.failure = failureFrom(stderr, code, state.mode);
         } else if (state.phase === "approved" && !state.ended) {
           state.phase = "ended";
           state.ended = { reason: "stopped", at: now().toISOString() };
