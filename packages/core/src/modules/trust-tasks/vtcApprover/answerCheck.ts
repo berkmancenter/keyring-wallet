@@ -11,16 +11,10 @@
  *
  * @module trust-tasks/vtcApprover/answerCheck
  */
-import type { Agent } from '@credo-ts/core'
-
-import { verifyDocumentProof } from '../documentProof'
-
 import { APPROVE_RESPONSE_TYPE } from './approverStatement'
 import type { CommunityReader } from './communityPost'
+import { readCommunityReply } from './communityReply'
 import type { ShownStepUp } from './shownStepUp'
-
-const RESPONSE_TYPE = `${APPROVE_RESPONSE_TYPE}#response`
-const ERROR_TYPE_PREFIX = 'https://trusttasks.org/spec/trust-task-error/'
 
 /** What this phone sent: its answer, and the document's own id and thread. */
 export type SentAnswer = { decision: 'approved' | 'declined'; id: string; threadId?: string }
@@ -37,18 +31,7 @@ export type CheckedAnswer =
 
 const MAY_HAVE_GONE: CheckedAnswer = { kind: 'mayHaveGone' }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
-
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
-
-/** The proof, held to the community's own document, read afresh: no second look-up of anything else. */
-async function signedByCommunity(reply: Record<string, unknown>, communityDid: string, communities: CommunityReader) {
-  const communityDocument = await communities.read(communityDid)
-  if (communityDocument.id !== communityDid) return false
-  const resolver = { dids: { resolveDidDocument: async () => communityDocument } } as unknown as Agent
-  return verifyDocumentProof(resolver, reply, communityDid, { proofPurpose: 'authentication' })
-}
 
 /** Check the community's reply to what this phone sent. Never throws: what can't be checked may have gone through. */
 export async function checkAnswer(
@@ -57,34 +40,25 @@ export async function checkAnswer(
   sent: SentAnswer,
   communities: CommunityReader
 ): Promise<CheckedAnswer> {
-  try {
-    if (!isObject(reply)) return MAY_HAVE_GONE
-    // The reply is to this document, from this community, for this identity.
-    if (reply.threadId !== (sent.threadId ?? sent.id)) return MAY_HAVE_GONE
-    if (reply.issuer !== shown.communityDid || reply.recipient !== shown.subject) return MAY_HAVE_GONE
-    if (!(await signedByCommunity(reply, shown.communityDid, communities))) return MAY_HAVE_GONE
-
-    const payload = isObject(reply.payload) ? reply.payload : undefined
-    if (!payload) return MAY_HAVE_GONE
-
-    if (typeof reply.type === 'string' && reply.type.startsWith(ERROR_TYPE_PREFIX)) {
-      // A signed refusal: nothing was recorded, whichever answer was sent.
-      return { kind: 'notAccepted', theirWords: text(payload.message) }
-    }
-    if (reply.type !== RESPONSE_TYPE) return MAY_HAVE_GONE
-
-    if (payload.status === 'recorded') {
-      // Recorded for the operation the person saw, and only ever after an approval.
-      return sent.decision === 'approved' && payload.boundTo === shown.boundTo ? { kind: 'approved' } : MAY_HAVE_GONE
-    }
-    if (payload.status === 'rejected') {
-      // A decline is answered "rejected" too: what was sent says which.
-      return sent.decision === 'declined'
-        ? { kind: 'declined' }
-        : { kind: 'notAccepted', theirWords: text(payload.reason) }
-    }
-    return MAY_HAVE_GONE
-  } catch {
-    return MAY_HAVE_GONE
+  const read = await readCommunityReply(
+    reply,
+    { type: APPROVE_RESPONSE_TYPE, id: sent.id, threadId: sent.threadId },
+    { communityDid: shown.communityDid, identityDid: shown.subject },
+    communities
+  )
+  // A signed refusal: nothing was recorded, whichever answer was sent.
+  if (read.kind === 'error') return { kind: 'notAccepted', theirWords: read.message }
+  if (read.kind !== 'response') return MAY_HAVE_GONE
+  const { payload } = read
+  if (payload.status === 'recorded') {
+    // Recorded for the operation the person saw, and only ever after an approval.
+    return sent.decision === 'approved' && payload.boundTo === shown.boundTo ? { kind: 'approved' } : MAY_HAVE_GONE
   }
+  if (payload.status === 'rejected') {
+    // A decline is answered "rejected" too: what was sent says which.
+    return sent.decision === 'declined'
+      ? { kind: 'declined' }
+      : { kind: 'notAccepted', theirWords: text(payload.reason) }
+  }
+  return MAY_HAVE_GONE
 }
