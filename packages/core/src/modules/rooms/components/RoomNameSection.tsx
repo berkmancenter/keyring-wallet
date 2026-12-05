@@ -6,9 +6,13 @@
  * Drawn only where a name can be sent (`useRoomNameWrite`). The editor starts empty while
  * {@link ROOM_NAME_EDITOR_STARTS_EMPTY}; else with the member's Keyring profile name.
  *
+ * The editor offers the name on the member's own community card as one tap, only where the card shows it to the
+ * public (`publicCardNameOf`): read once, when the editor first opens, and not offered while it reads, when the read
+ * fails, or when the box already holds that name. The tap only fills the box; Continue and the confirm step follow.
+ *
  * @module rooms/components/RoomNameSection
  */
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { StyleSheet, TextInput, View } from 'react-native'
 
@@ -16,6 +20,7 @@ import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { useTheme } from '../../../contexts/theme'
 import { testIdWithKey } from '../../../utils/testable'
+import { sameNameKey } from '../publicCardName'
 import { MEMBER_NAME_MAX, memberNameOf } from '../roomNames'
 import { ROOM_NAME_EDITOR_STARTS_EMPTY } from '../roomNameWritingSwitch'
 import type { RoomNameWrite } from '../useRoomNameWrite'
@@ -34,6 +39,16 @@ export const RoomNameSection: React.FC<RoomNameSectionProps> = ({ write, profile
   const [step, setStep] = useState<Step>({ kind: 'view' })
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState(false)
+  // The card's public name, read once, when the editor first opens.
+  const [cardName, setCardName] = useState<string>()
+  const cardAsked = useRef(false)
+  const live = useRef(true)
+  useEffect(
+    () => () => {
+      live.current = false
+    },
+    []
+  )
   const styles = StyleSheet.create({
     box: { gap: 8 },
     muted: { color: ColorPalette.grayscale.mediumGrey },
@@ -51,6 +66,15 @@ export const RoomNameSection: React.FC<RoomNameSectionProps> = ({ write, profile
 
   const startEditing = () => {
     setFailed(false)
+    if (write.publicCardName && !cardAsked.current) {
+      cardAsked.current = true
+      write.publicCardName().then(
+        (name) => {
+          if (live.current) setCardName(name)
+        },
+        () => undefined
+      )
+    }
     setStep({ kind: 'edit', draft: ROOM_NAME_EDITOR_STARTS_EMPTY ? '' : (profileName ?? '') })
   }
   const send = async (name: string) => {
@@ -90,6 +114,14 @@ export const RoomNameSection: React.FC<RoomNameSectionProps> = ({ write, profile
           onSubmitEditing={name ? () => setStep({ kind: 'confirm', name }) : undefined}
           testID={testIdWithKey('RoomNameInput')}
         />
+        {cardName && sameNameKey(cardName) !== sameNameKey(step.draft) ? (
+          <Button
+            title={t('Rooms.RoomNameUseCard', { name: cardName, interpolation: { escapeValue: false } })}
+            buttonType={ButtonType.Tertiary}
+            onPress={() => setStep({ kind: 'edit', draft: cardName })}
+            testID={testIdWithKey('RoomNameUseCard')}
+          />
+        ) : null}
         <Button
           title={t('Global.Continue')}
           buttonType={ButtonType.Primary}

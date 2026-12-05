@@ -97,6 +97,7 @@ import { permanentRefusal, postRefusalWhy } from '../postRefusal'
 import { isChatPost, isNoteMarker, reactionValueOfBody, readMarkerOf, type RoomPost } from '../roomPosts'
 import { byArrival, drawnInChat, quotedWords, type RoomReactionTally } from '../roomThread'
 import { openInMyAgent } from '../roomLinks'
+import { publicCardNameOf } from '../publicCardName'
 import type { Identity, RecordFeatures, RoomFile, RoomSummary } from '../types'
 import { useMyName } from '../useMyName'
 import { usePetnames } from '../usePetname'
@@ -428,13 +429,20 @@ const RoomScreen: React.FC = () => {
   const directoryNames = useDirectoryNames(directory, communityDid, authors)
   // The names members gave themselves in this room (their `memberProfile` records the screen holds).
   const { roomNames } = feed
+  // The name on the member's own community card, offered in their name box as one tap only where the card shows it
+  // to the public (publicCardNameOf). Read when they open the box, not here.
+  const publicCardName = useCallback(
+    () => (directory && communityDid ? publicCardNameOf(directory, communityDid) : Promise.resolve(undefined)),
+    [directory, communityDid]
+  )
   // The member's own name in this room, for their sheet: undefined where none can be sent (useRoomNameWrite).
   const nameWrite = useRoomNameWrite(
     service,
     roomId,
     room?.tier,
     room ? roomNames.get(room.actingAs.did) : undefined,
-    feed.refresh
+    feed.refresh,
+    directory && communityDid ? publicCardName : undefined
   )
   // The people "@" offers (283.14): the room's other writers this phone has a name for: the member's own name for them
   // first, then the name they gave themselves in this room, then the one on their directory card. One known only as

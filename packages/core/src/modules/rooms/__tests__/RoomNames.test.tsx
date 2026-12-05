@@ -14,7 +14,8 @@ import { testIdWithKey } from '../../../utils/testable'
 import { deriveRoomCapabilities, sampleCapabilities } from '../capabilities'
 import { initialsOf } from '../components/RoomIdentitySheet'
 import { toInertText } from '../inertText'
-import type { Note, Room as RoomRecord, RoomsService } from '../types'
+import { setRoomNameWritingEnabled } from '../roomNameWritingSwitch'
+import type { Note, RecordFeatures, Room as RoomRecord, RoomsService } from '../types'
 import type { MyName } from '../useMyName'
 import { drawBar } from './fixtures/roomBar'
 
@@ -38,8 +39,9 @@ let mockDirectoryNames = new Map<string, string>()
 const mockUseDirectoryNames = jest.fn(
   (_service: unknown, _communityDid?: string, _dids?: readonly string[]) => mockDirectoryNames
 )
+let mockDirectory: unknown
 jest.mock('../../directory/useDirectory', () => ({
-  useDirectoryService: () => undefined,
+  useDirectoryService: () => mockDirectory,
   useDirectoryNames: (service: unknown, communityDid?: string, dids?: readonly string[]) =>
     mockUseDirectoryNames(service, communityDid, dids),
 }))
@@ -353,5 +355,70 @@ describe('names members give themselves in the room', () => {
     const withdrawn = nameRecord('', { key: 'p1', bodyStoredAt: '2026-10-29T11:00:00Z' })
     const tree = await show([withdrawn, older])
     expect(tree.getByTestId(id('RoomPostAuthor'))).toHaveTextContent('Rooms.MemberTail')
+  })
+})
+
+// Step 2b of the room-name follow-ups: the room's community card name, offered in the member's own name box only where
+// the card shows it to the public.
+describe("the member's name box offers their public community card name", () => {
+  const myCard = (audience: string) => ({
+    entryId: 'e1',
+    revision: 1,
+    name: toInertText('Alberto Card'),
+    visibility: { displayName: audience },
+    missingRequired: [],
+    updatedAt: '2026-12-05T00:00:00Z',
+  })
+  const showOwnBox = async () => {
+    setRoomNameWritingEnabled(true)
+    mockService = {
+      ...(service([], 'attributed') as object),
+      sendRecord: jest.fn(async () => ({ key: 'k', version: 1 })),
+      recordSendingOn: () => true,
+      recordFeaturesIn: async (): Promise<RecordFeatures> => ({
+        listed: ['kind', 'memberProfile'],
+        canSeal: true,
+        unresolved: false,
+      }),
+    } as unknown as RoomsService
+    const tree = render(
+      <BasicAppContext>
+        <Room />
+      </BasicAppContext>
+    )
+    await waitFor(() => expect(tree.getAllByTestId(/RoomPost_/)).toHaveLength(2))
+    await press(tree, 'RoomComposerPostingAsButton')
+    await waitFor(() => expect(sheet(tree).getByTestId(id('RoomNameAdd'))).toBeTruthy())
+    await press(tree, 'RoomNameAdd')
+    return tree
+  }
+  afterEach(() => {
+    setRoomNameWritingEnabled(false)
+    mockDirectory = undefined
+  })
+
+  test("the room's community card is read when the editor opens, and its public name offered", async () => {
+    const showMyCard = jest.fn(async () => myCard('public'))
+    mockDirectory = { showMyCard, cardFields: jest.fn(async () => []) }
+    const tree = await showOwnBox()
+    await waitFor(() => expect(sheet(tree).getByTestId(id('RoomNameUseCard'))).toBeTruthy())
+    expect(showMyCard).toHaveBeenCalledWith('did:webvh:lab')
+  })
+
+  // control: handing the reader whatever the card's audience offers a members-only name, and this fails.
+  test('control: a name shown to members only is not offered', async () => {
+    const showMyCard = jest.fn(async () => myCard('members'))
+    mockDirectory = { showMyCard, cardFields: jest.fn(async () => []) }
+    const tree = await showOwnBox()
+    await waitFor(() => expect(showMyCard).toHaveBeenCalled())
+    await act(async () => undefined)
+    expect(sheet(tree).queryByTestId(id('RoomNameUseCard'))).toBeNull()
+  })
+
+  test('control: no directory, no tap and nothing read', async () => {
+    const tree = await showOwnBox()
+    await act(async () => undefined)
+    expect(sheet(tree).getByTestId(id('RoomNameInput'))).toBeTruthy()
+    expect(sheet(tree).queryByTestId(id('RoomNameUseCard'))).toBeNull()
   })
 })

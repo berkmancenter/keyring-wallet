@@ -7,6 +7,10 @@
  * members see the identity, not the name. Another member can be given a name of the member's own ("Name them"), kept
  * on this phone and always shown as theirs; a name can be given or changed here, not left blank.
  *
+ * Where another member is shown by the name they gave themselves in this room and their directory card holds a
+ * different one, the sheet says the card's name too ("On their community card: …"): a room name is only their claim,
+ * and could be another member's name.
+ *
  * With agent connect's rooms tier on (`isAgentRoomsEnabled()`, step 7.14, §3.16), the sheet asks
  * `useAgentIdentity(roomId, did)` who the author is, and for an agent draws `AgentIdentityBody` in place of the
  * person's; until the hook settles (`'loading'`) it draws neither body. The hook is called inside the sheet, so its callers don't change; it is mounted only with the switch on,
@@ -48,6 +52,7 @@ import { usePetname } from '../usePetname'
 import { useDirectoryName, useRoomName } from './memberWords'
 import { RoomNameSection } from './RoomNameSection'
 import type { RoomNameWrite } from '../useRoomNameWrite'
+import { sameNameKey } from '../publicCardName'
 import { memberText } from './roomWords'
 
 /** Up to two letters for a name's circle; "?" when there is no name. */
@@ -338,6 +343,8 @@ const SheetBody: React.FC<Omit<RoomIdentitySheetProps, 'identity'> & { identity:
           : identity.identityWords
             ? t('Rooms.NameFromCommunity')
             : t('Rooms.NameNotKnown')
+  // Shown by their room name, and their card says another: the card's name is said too.
+  const cardDiffers = !mine && !petname.name && !!inRoom && !!theirOwn && sameNameKey(inRoom) !== sameNameKey(theirOwn)
   const canSave = !!draft?.trim() && !saving
   const save = async () => {
     if (!draft?.trim()) return
@@ -422,6 +429,11 @@ const SheetBody: React.FC<Omit<RoomIdentitySheetProps, 'identity'> & { identity:
             <ThemedText style={styles.muted} testID={testIdWithKey('RoomIdentitySource')}>
               {source}
             </ThemedText>
+            {cardDiffers ? (
+              <ThemedText style={styles.muted} testID={testIdWithKey('RoomIdentityCardName')}>
+                {t('Rooms.RoomNameOnCard', { name: theirOwn, interpolation: { escapeValue: false } })}
+              </ThemedText>
+            ) : null}
             {/* Their card is reachable only where they show their identity to members; most members don't. */}
             {!mine && communityDid && !theirOwn ? (
               <ThemedText variant="caption" style={styles.muted} testID={testIdWithKey('RoomIdentityNoCard')}>

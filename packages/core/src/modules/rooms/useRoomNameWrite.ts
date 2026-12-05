@@ -21,18 +21,25 @@ export interface RoomNameWrite {
   open: boolean
   /** Sends the name; an empty one removes it. Rejects when it was not sent. */
   send: (name: string) => Promise<void>
+  /**
+   * Reads the name on the member's own community card, given only where the card shows it to the public
+   * (`publicCardNameOf`): the name box offers it as one tap. Absent where the room screen has no directory.
+   */
+  publicCardName?: () => Promise<string | undefined>
 }
 
 /**
  * The member's name in this room, or undefined where none can be sent. `current` is the name the room's records give
  * them now; `onSent` runs after a send succeeds (the room reads its records again, so the new name shows).
+ * `publicCardName` is handed through to the name box as it is.
  */
 export function useRoomNameWrite(
   service: RoomsService | undefined,
   roomId: string,
   tier: RoomTier | 'unknown' | undefined,
   current: string | undefined,
-  onSent?: () => void
+  onSent?: () => void,
+  publicCardName?: () => Promise<string | undefined>
 ): RoomNameWrite | undefined {
   const [takes, setTakes] = useState(false)
   const tierTakes = tier === 'attributed' || (tier === 'open' && ROOM_NAMES_IN_OPEN_ROOMS)
@@ -62,5 +69,5 @@ export function useRoomNameWrite(
     [service, roomId, onSent]
   )
 
-  return on && takes ? { current, open: tier === 'open', send } : undefined
+  return on && takes ? { current, open: tier === 'open', send, publicCardName } : undefined
 }
