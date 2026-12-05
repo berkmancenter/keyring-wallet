@@ -1144,6 +1144,7 @@
     "Credentials": "Credentials",
     "Wallet": "Wallet",
     "MyAgent": "My Agent",
+    "AiAgents": "AI agents",
     "RequestsWaiting_one": "1 request waiting",
     "RequestsWaiting_other": "{{count}} requests waiting"
   },
