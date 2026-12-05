@@ -109,7 +109,7 @@ describe('HcpApproveView', () => {
     const formatTime = (iso: string) => `LOCAL(${iso})`
     const simple = (over: Partial<HcpApproveViewProps> = {}) =>
       approve({ view: HCP_APPROVAL_VIEW_WORDED, formatTime, now: clock, onDecline: jest.fn(), ...over })
-    const UNTIL = en('ApproveUntilHours', { time: 'LOCAL(2026-11-27T14:30:00Z)', n: '4' })
+    const FOR = en('ApproveForHours', { n: '4' })
 
     it('titles the screen with the name confirmed on the name step', () => {
       const { tree } = simple({ name: 'Riverside School' })
@@ -123,7 +123,7 @@ describe('HcpApproveView', () => {
       expect(tree.queryByText(en('ApproveSiteTitle', { site: 'Notes helper' }))).toBeNull()
     })
 
-    it('shows the three lines, what the site says it wants, Reads and Until, and no effect row on the main screen', () => {
+    it('shows the three lines, what the site says it wants, Reads and For, and no effect row on the main screen', () => {
       const { tree } = simple()
       expect(textsOf(tree.getByTestId(id('HcpApproveWants')))).toEqual([
         en('ApproveSiteWants', { site: 'Notes helper', description: 'personalise its answers for you' }),
@@ -131,8 +131,8 @@ describe('HcpApproveView', () => {
       expect(textsOf(tree.getByTestId(id('HcpApproveReads')))).toEqual([
         en('ApproveReads', { what: 'general preferences' }),
       ])
-      expect(textsOf(tree.getByTestId(id('HcpApproveUntil')))).toEqual([UNTIL])
-      expect(UNTIL).toBe('Until: LOCAL(2026-11-27T14:30:00Z) (4 hours)')
+      expect(textsOf(tree.getByTestId(id('HcpApproveUntil')))).toEqual([FOR])
+      expect(FOR).toBe('For: 4 hours')
       expect(tree.queryAllByTestId(id('HcpApproveRow'))).toHaveLength(0)
     })
 
@@ -198,24 +198,48 @@ describe('HcpApproveView', () => {
     })
 
     it.each([
-      [60 * 60_000, en('ApproveUntilHour', { time: 'T' })],
-      [90 * 60_000 + 1, en('ApproveUntilHours', { time: 'T', n: '2' })],
-      [45 * 60_000, en('ApproveUntilMinutes', { time: 'T', n: '45' })],
-      [60_000, en('ApproveUntilMinute', { time: 'T' })],
-    ])('says an end %i ms ahead as "%s"', (ahead, words) => {
+      [2 * 60 * 60_000, 'For: 2 hours'],
+      [60 * 60_000, en('ApproveForHour')],
+      [90 * 60_000 + 1, en('ApproveForHours', { n: '2' })],
+      [45 * 60_000, en('ApproveForMinutes', { n: '45' })],
+      [60_000, en('ApproveForMinute')],
+    ])('says an end %i ms ahead as "%s", the length only', (ahead, words) => {
       const end = Date.parse('2026-11-27T14:30:00Z')
       const { tree } = simple({ now: () => end - ahead, formatTime: () => 'T' })
       expect(textsOf(tree.getByTestId(id('HcpApproveUntil')))).toEqual([words])
     })
 
-    // control: an end that is not ahead, or no formatter, gives no Until line: the term row is drawn as before.
-    it('control: no Until line for an end already past, or with no formatter; the term row stays on the main screen', () => {
-      for (const over of [{ now: () => Date.parse('2026-11-27T15:00:00Z') }, { formatTime: undefined }]) {
-        const { tree } = simple(over)
-        expect(tree.queryByTestId(id('HcpApproveUntil'))).toBeNull()
-        expect(tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(1)
-        tree.unmount()
-      }
+    // B (12-05 run): the approve screen said "until 5:34 am" while the grant ran until 5:29. Before approval it says how
+    // long, and draws no clock time anywhere on the main screen or under Details.
+    it('shows "For: 2 hours" and no clock time, on the main screen or under Details', () => {
+      const end = Date.parse('2026-11-27T14:30:00Z')
+      const { tree } = simple({ now: () => end - 2 * 60 * 60_000 })
+      expect(textsOf(tree.getByTestId(id('HcpApproveUntil')))).toEqual(['For: 2 hours'])
+      openDetails(tree)
+      const all = textsOf(tree.toJSON()).join('\n')
+      expect(all).not.toContain('LOCAL(')
+      expect(all).not.toMatch(/\bUntil\b|\d{1,2}:\d{2}/)
+    })
+
+    // control: the check sees a clock time where one is drawn: an end already past has no length, so the term row
+    // stays, worded with its end (as before), and the same check finds it.
+    it('control: the no-clock-time check finds the time of a term row drawn with one', () => {
+      const { tree } = simple({ now: () => Date.parse('2026-11-27T15:00:00Z') })
+      const all = textsOf(tree.toJSON()).join('\n')
+      expect(all).toContain('LOCAL(2026-11-27T14:30:00Z)')
+      expect(all).toMatch(/\d{1,2}:\d{2}/)
+    })
+
+    // control: an end that is not ahead gives no For line: the term row is drawn as before. With no formatter the
+    // length still reads (it needs no clock time).
+    it('control: no For line for an end already past; the term row stays on the main screen', () => {
+      const past = simple({ now: () => Date.parse('2026-11-27T15:00:00Z') })
+      expect(past.tree.queryByTestId(id('HcpApproveUntil'))).toBeNull()
+      expect(past.tree.getAllByTestId(id('HcpApproveRow'))).toHaveLength(1)
+      past.tree.unmount()
+      const bare = simple({ formatTime: undefined })
+      expect(textsOf(bare.tree.getByTestId(id('HcpApproveUntil')))).toEqual([FOR])
+      expect(bare.tree.queryAllByTestId(id('HcpApproveRow'))).toHaveLength(0)
     })
 
     it('Details is closed: one tap opens it with the key, the copy rule, the directives line and "not signing in"', () => {
@@ -704,6 +728,59 @@ describe('HcpConnectFlowView', () => {
     expect(tree.getAllByRole('button')).toHaveLength(1)
     fireEvent.press(tree.getByTestId(id('HcpConnectEndClose')))
     expect(props.onClose).toHaveBeenCalledTimes(1)
+  })
+
+  // Done's time line (12-05): the grant's own end once known ("Connected until <time>."); before that, how long, with the
+  // approve screen's "For" length and rounding.
+  describe('Done says until when, or how long', () => {
+    const END = '2026-11-27T14:30:00Z'
+    const done = (until: string | undefined, ahead: number) =>
+      show(
+        <HcpConnectFlowView
+          state={{ state: 'approved', view: { ...HCP_APPROVAL_VIEW, expiresAt: END } }}
+          name="Notes helper"
+          {...(until ? { until } : {})}
+          now={() => Date.parse(END) - ahead}
+          confirm={jest.fn(async () => true)}
+          onApprove={jest.fn()}
+          onSubmitNumber={jest.fn()}
+          onCancel={jest.fn()}
+          onClose={jest.fn()}
+          onSeeDetails={jest.fn()}
+        />
+      )
+
+    it('no grant end means "Connected for 2 hours"', () => {
+      const tree = done(undefined, 2 * 60 * 60_000)
+      expect(tree.getByText('Connected for 2 hours')).toBeTruthy()
+      expect(en('ConnectedForHours', { n: '2' })).toBe('Connected for 2 hours')
+      expect(tree.queryByText('ConnectedAgents.ConnectedUntilSentence')).toBeNull()
+    })
+
+    it.each([
+      [60 * 60_000, en('ConnectedForHour')],
+      [45 * 60_000, en('ConnectedForMinutes', { n: '45' })],
+      [60_000, en('ConnectedForMinute')],
+    ])('no grant end, %i ms left, says "%s"', (ahead, words) => {
+      expect(done(undefined, ahead).getByText(words)).toBeTruthy()
+    })
+
+    // The base sentence is a ConnectedAgents key (this test's i18n shows keys): its time is read from the view's prop.
+    it('a grant end means "Connected until <grant time>", and no length', () => {
+      const tree = done('11:55 am', 2 * 60 * 60_000)
+      expect(tree.UNSAFE_getByType(ConnectedView).props.until).toBe('11:55 am')
+      expect(tree.getByText('ConnectedAgents.ConnectedUntilSentence')).toBeTruthy()
+      expect(tree.queryByText(/^Connected for /)).toBeNull()
+    })
+
+    // control: the base agent's Done is unchanged: its "Connected until" from `until`, and no length line of its own.
+    it('control: the base agent’s connected view is unchanged', () => {
+      const base = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={() => undefined} />)
+      expect(base.getByText('ConnectedAgents.ConnectedUntilSentence')).toBeTruthy()
+      expect(base.UNSAFE_getByType(ConnectedView).props.untilLine).toBeUndefined()
+      expect(base.queryByText(/^Connected for /)).toBeNull()
+      expect(base.getByTestId(id('AgentTag'))).toBeTruthy()
+    })
   })
 
   // control: the shared Done, as the base path draws it (no `showAgentTag`), keeps its mark.

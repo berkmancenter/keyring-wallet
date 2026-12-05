@@ -44,6 +44,7 @@ import {
   useOptionalConnectedAgentsServices,
   type VaultCard,
 } from '../ConnectedAgentsProvider'
+import { displayMemoryNames } from '../memoryName'
 import { statusOf } from '../status'
 import { base64UrlJson, readEnvelope } from './envelope'
 import { credentialFactsOf, givableMemory, givableSubject, type GiveInput, type GiveOutcome } from './give'
@@ -222,7 +223,10 @@ export function useGivableCredentials(): GivableCredentialItem[] {
 export async function giveTargetsOf(services: ConnectedAgentsServices): Promise<GiveTarget[]> {
   const [records, names] = await Promise.all([
     services.listConnections(),
-    services.memoryNames().catch(() => ({}) as Record<string, string>),
+    services
+      .memoryNames()
+      .then(displayMemoryNames)
+      .catch(() => ({}) as Record<string, string>),
   ])
   const now = services.clock()
   return records

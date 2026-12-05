@@ -496,6 +496,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/screens/HcpConnectFlowView',
+      // Done's "Connected until": the grant's own end on the stored connection (`hcpGrantEnd`), as the list and details.
+      'screens/agents/HcpConnectScreen.tsx -> hcp/status',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/hooks',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/newMemory',
       'screens/agents/HcpNewMemoryScreen.tsx -> hcp/screens/HcpNewMemoryView',
@@ -513,8 +515,9 @@ describe('ConnectedAgents words', () => {
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedAgentRow',
       'screens/agents/LinkedAgentsPreviewScreen.tsx -> linked/screens/LinkedRevokeSheet',
       // A memory's items (step 7.31 part 2), and "Add to my profile" (§3.19): drawn only where the VTA serves HCP, and
-      // sent only through "Add a note"'s own save.
+      // sent only through "Add a note"'s own save; what this phone added this session reads "On your profile".
       'screens/agents/MemoryItemsScreen.tsx -> ConnectedAgentsProvider',
+      'screens/agents/MemoryItemsScreen.tsx -> addedToProfile',
       'screens/agents/MemoryItemsScreen.tsx -> hcp/hooks',
       'screens/agents/MemoryItemsScreen.tsx -> hcp/useHcpLane',
       'screens/agents/MemoryItemsScreen.tsx -> memoryItems',

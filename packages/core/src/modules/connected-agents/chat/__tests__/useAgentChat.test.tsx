@@ -31,6 +31,8 @@ import {
   AgentChatProvider,
   AgentChatService,
   agentChatView,
+  CHAT_STRIP_GRACE_MS,
+  CHAT_STRIP_UNANSWERED_MS,
   DELIVERY_REASON_TAG,
   WRITTEN_FOR_TAG,
   DELIVERY_TAG,
@@ -766,6 +768,129 @@ describe('state', () => {
     expect(agentChatView({ ...record, lastHeartbeatAt: at(10 * MINUTE) }, [], opts).state).toBe('connected')
     expect(agentChatView({ ...record, lastReplyAt: at(21 * MINUTE) }, [], opts).state).toBe('notConnected')
     expect(agentChatView(undefined, [], opts).state).toBe('notConnected')
+  })
+})
+
+// Right after pairing, the agent has sent neither a heartbeat nor a reply, so it is `notConnected` at once, though it
+// may be running. The view's "hasn't answered yet" strip waits while `quietGrace`: 2 minutes from the pairing, or less
+// once a message has waited at the mediator for more than a minute. `state` is unchanged throughout.
+describe('the "not answered" strip waits for a new pairing (quietGrace)', () => {
+  const SECOND = 1000
+  const opts = (now: number) => ({ now, versionMismatch: false })
+  const pairedAgo = (ms: number, extra: Partial<LiveAgentConnection> = {}): LiveAgentConnection => ({
+    ...agentRecord({ chatDid: K_C, chatConnectionId: CONNECTION, createdAt: new Date(FIXTURE_NOW - ms).toISOString() }),
+    ...extra,
+  })
+  const ago = (ms: number) => new Date(FIXTURE_NOW - ms).toISOString()
+
+  it('the numbers: 2 minutes from the pairing, 1 minute for a message at the mediator', () => {
+    expect(CHAT_STRIP_GRACE_MS).toBe(2 * MINUTE)
+    expect(CHAT_STRIP_UNANSWERED_MS).toBe(MINUTE)
+  })
+
+  it('freshly paired, never heard from: notConnected, and the strip waits until 2 minutes from the pairing', () => {
+    expect(agentChatView(pairedAgo(0), [], opts(FIXTURE_NOW))).toMatchObject({
+      state: 'notConnected',
+      quietGrace: true,
+      quietGraceUntil: FIXTURE_NOW + 2 * MINUTE,
+    })
+  })
+
+  it('CONTROL: paired 3 minutes ago, never heard from: notConnected, and nothing held back (the "yet" strip)', () => {
+    const view = agentChatView(pairedAgo(3 * MINUTE), [], opts(FIXTURE_NOW))
+    expect(view).toMatchObject({ state: 'notConnected', quietGrace: false })
+    expect(view.quietGraceUntil).toBeUndefined()
+  })
+
+  it('the edge: held a millisecond before 2 minutes; at 2 minutes exactly, no longer', () => {
+    expect(agentChatView(pairedAgo(2 * MINUTE - 1), [], opts(FIXTURE_NOW)).quietGrace).toBe(true)
+    expect(agentChatView(pairedAgo(2 * MINUTE), [], opts(FIXTURE_NOW)).quietGrace).toBe(false)
+  })
+
+  it('fresh, with a message at the mediator unanswered for 30 s: held; at 60 s still; at 61 s, no longer', async () => {
+    const t = await started(setup(), { createdAt: new Date(FIXTURE_NOW).toISOString() })
+    await t.service.send(t.record.id, 'Are you there?')
+    const at = async () => agentChatView(await t.store.get(t.record.id), await t.stored(), opts(t.now()))
+    t.advance(30 * SECOND)
+    expect(await at()).toMatchObject({
+      state: 'notConnected',
+      quietGrace: true,
+      // The first moment the message has waited more than a minute, before the pairing's 2 minutes.
+      quietGraceUntil: FIXTURE_NOW + MINUTE + 1,
+    })
+    t.advance(30 * SECOND)
+    expect((await at()).quietGrace).toBe(true)
+    t.advance(SECOND)
+    expect(await at()).toMatchObject({ state: 'notConnected', quietGrace: false })
+  })
+
+  it('the oldest message at the mediator is the one that counts; CONTROL: one that never reached it does not', async () => {
+    const t = await started(setup(), { createdAt: new Date(FIXTURE_NOW).toISOString() })
+    t.answerWith(() => ({ result: 'unreachable', reason: 'transport' }))
+    await t.service.send(t.record.id, 'not sent')
+    t.advance(10 * SECOND)
+    t.answerWith(() => ({ result: 'sent', id: 'x', settled: 'fenced' }))
+    await t.service.send(t.record.id, 'first at the mediator')
+    t.advance(10 * SECOND)
+    await t.service.send(t.record.id, 'second at the mediator')
+    const at = async () => agentChatView(await t.store.get(t.record.id), await t.stored(), opts(t.now()))
+    // 61 s after the unsent one, 51 s after the first at the mediator: still held.
+    t.advance(41 * SECOND)
+    expect((await at()).quietGrace).toBe(true)
+    // 61 s after the first at the mediator (41 s after the second): no longer.
+    t.advance(10 * SECOND)
+    expect((await at()).quietGrace).toBe(false)
+  })
+
+  it('a heartbeat arrived: connected, and nothing held back', () => {
+    expect(agentChatView(pairedAgo(0, { lastHeartbeatAt: ago(0) }), [], opts(FIXTURE_NOW))).toMatchObject({
+      state: 'connected',
+      quietGrace: false,
+    })
+  })
+
+  it('CONTROL: heard from once and silent for 21 minutes: notConnected and nothing held back, as before', () => {
+    const view = agentChatView(pairedAgo(30 * MINUTE, { lastReplyAt: ago(21 * MINUTE) }), [], opts(FIXTURE_NOW))
+    expect(view).toMatchObject({ state: 'notConnected', quietGrace: false })
+    // Heard from is what ends it, whatever the pairing's age.
+    expect(agentChatView(pairedAgo(0, { lastReplyAt: ago(21 * MINUTE) }), [], opts(FIXTURE_NOW)).quietGrace).toBe(false)
+    expect(agentChatView(pairedAgo(0, { lastHeartbeatAt: ago(21 * MINUTE) }), [], opts(FIXTURE_NOW)).quietGrace).toBe(
+      false
+    )
+  })
+
+  it('no record: nothing held back', () => {
+    expect(agentChatView(undefined, [], opts(FIXTURE_NOW)).quietGrace).toBe(false)
+  })
+
+  describe('the hook draws again by itself when the grace ends', () => {
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    const flush = async () => {
+      for (let i = 0; i < 5; i++) await act(async () => undefined)
+    }
+
+    it('paired 90 s ago: held; at the 2-minute edge (30 s on, before the 1-minute tick) the strip is no longer held', async () => {
+      const t = await started(setup(), { createdAt: new Date(FIXTURE_NOW - 90 * SECOND).toISOString() })
+      jest.useFakeTimers()
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <AgentChatProvider chat={t.service}>{children}</AgentChatProvider>
+      )
+      const { result, unmount } = renderHook(() => useAgentChat(t.record.id), { wrapper })
+      await flush()
+      expect(result.current).toMatchObject({ state: 'notConnected', quietGrace: true })
+      t.advance(30 * SECOND - 1)
+      act(() => jest.advanceTimersByTime(30 * SECOND - 1))
+      expect(result.current.quietGrace).toBe(true)
+      t.advance(1)
+      act(() => jest.advanceTimersByTime(1))
+      expect(result.current).toMatchObject({ state: 'notConnected', quietGrace: false })
+      unmount()
+      // Its timer and the tick are cleared on unmount.
+      expect(jest.getTimerCount()).toBe(0)
+    })
   })
 })
 

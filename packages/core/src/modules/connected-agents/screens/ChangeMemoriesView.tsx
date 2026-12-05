@@ -41,6 +41,9 @@ export interface ChangeMemoriesViewProps {
 
 type Ask = { kind: 'widen' | 'narrow'; memory: PickerMemory }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   body: { padding: 16, gap: 10, paddingBottom: 24 },
@@ -190,11 +193,13 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
         <View style={styles.sheet} testID={testIdWithKey('ChangeMemoriesSheet')} accessibilityViewIsModal>
           <ThemedText style={styles.title} accessibilityRole="header">
             {ask.kind === 'widen'
-              ? t('ConnectedAgents.WidenTitle', { name, memory })
-              : t('ConnectedAgents.NarrowTitle', { name, memory })}
+              ? t('ConnectedAgents.WidenTitle', { name, memory, ...RAW })
+              : t('ConnectedAgents.NarrowTitle', { name, memory, ...RAW })}
           </ThemedText>
           <ThemedText style={styles.line}>
-            {ask.kind === 'widen' ? t('ConnectedAgents.WidenBody') : t('ConnectedAgents.NarrowBody', { memory })}
+            {ask.kind === 'widen'
+              ? t('ConnectedAgents.WidenBody')
+              : t('ConnectedAgents.NarrowBody', { memory, ...RAW })}
           </ThemedText>
           {line ? <AgentActionNotice line={line} testID={testIdWithKey('ChangeMemoriesLine')} /> : null}
           {line ? null : (

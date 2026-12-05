@@ -494,7 +494,7 @@ describe('AgentDetailsView', () => {
       try {
         const { tree } = details({ agent: agent({ memories: [EDU, { ...HEALTH, name: '' }] }) })
         expect(access(tree).map((n) => n.props.children)).toEqual([
-          `ConnectedAgents.CanUseMemory ${JSON.stringify({ names: 'Education' })}`,
+          `ConnectedAgents.CanUseMemory ${JSON.stringify({ names: 'Education', interpolation: { escapeValue: false } })}`,
         ])
       } finally {
         spy.mockRestore()
@@ -526,7 +526,7 @@ describe('AgentDetailsView', () => {
       try {
         const { tree } = details({ namesFailed: true, onRetryNames: jest.fn() })
         expect(access(tree).map((n) => n.props.children)).toEqual([
-          `ConnectedAgents.CanUseMemory ${JSON.stringify({ names: 'Education, Healthcare' })}`,
+          `ConnectedAgents.CanUseMemory ${JSON.stringify({ names: 'Education, Healthcare', interpolation: { escapeValue: false } })}`,
         ])
         expect(tree.queryByTestId(id('AgentDetailsNamesFailed'))).toBeNull()
         expect(tree.queryByTestId(id('AgentDetailsMemoryNameUnknown'))).toBeNull()

@@ -83,7 +83,7 @@ const textsOf = (node: unknown, out: string[] = []): string[] => {
   return out
 }
 
-/** An hour before the grant's end: the "Until" line says "1 hour". */
+/** An hour before the grant's end: the "For" line says "1 hour". */
 const NOW = Date.parse(GRANT_EXPIRES_AT) - 60 * 60 * 1000
 
 /**
@@ -121,7 +121,7 @@ describe('the memory-access approval screen’s rows', () => {
       main: [
         [en('ApproveSiteWants', { site: 'Notes helper', description: 'Carry out a task you asked the agent to do' })],
         [en('ApproveReads', { what: 'preferences' })],
-        [en('ApproveUntilHour', { time: formatTime(GRANT_EXPIRES_AT) })],
+        [en('ApproveForHour')],
       ],
       rows: [],
       folded: [
@@ -179,10 +179,23 @@ describe('the memory-access approval screen’s rows', () => {
     expect(folded).toHaveLength(2)
   })
 
-  // control: with no formatter for the end, the term row is the summary as sent.
-  it('control: keep the term summary when there is no way to show the end on this phone', () => {
+  // The length needs no clock: with no formatter for times the "For" line still reads, and no line says until when.
+  it('say how long with no formatter too, and never "Until:"', () => {
     const { main, rows } = drawn(liveEffects(), false)
+    expect(main).toContainEqual([en('ApproveForHour')])
     expect(main.flat().some((line) => line.startsWith('Until:'))).toBe(false)
+    expect(rows).toEqual([])
+  })
+
+  // control: a term Keyring cannot say as a length (an end already past) keeps the summary as sent, as before.
+  it('control: keep the term summary when the end is not ahead', () => {
+    const effects = liveEffects()
+    effects[4] = {
+      ...effects[4],
+      detail: { expiresAt: new Date(NOW - 60_000).toISOString(), persistence: 'temporary' },
+    }
+    const { main, rows } = drawn(effects, false)
+    expect(main.flat().some((line) => line.startsWith('For:'))).toBe(false)
     expect(rows).toEqual([[liveEffects()[4].summary]])
   })
 })

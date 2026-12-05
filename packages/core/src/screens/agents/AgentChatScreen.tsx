@@ -228,6 +228,7 @@ const Chat: React.FC<AgentChatScreenProps> = ({ navigation, route }) => {
         onEditSuggestion={offered ? setEditing : undefined}
         state={chat.state}
         heardFromAgent={heardFromAgent}
+        quietGrace={chat.quietGrace}
         stopped={chat.stopped}
         keyChanged={chat.keyChanged}
         onSend={(text) => void chat.send(text).catch(() => undefined)}

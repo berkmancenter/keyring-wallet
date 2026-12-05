@@ -23,6 +23,9 @@ export interface MemoryAccessNoticeProps {
   compact?: boolean
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   box: {
     backgroundColor: '#FFF6E5',
@@ -60,7 +63,7 @@ const MemoryAccessNotice: React.FC<MemoryAccessNoticeProps> = ({ extra, missing,
   if (extra.length === 0 && missing.length === 0) return null
   const lost =
     missing.length > 0
-      ? t('ConnectedAgents.LostAccessTo', { memory: missing.map((m) => m.name).join(', ') })
+      ? t('ConnectedAgents.LostAccessTo', { memory: missing.map((m) => m.name).join(', '), ...RAW })
       : undefined
   const showButtons = !compact && (onRestore || onRevoke)
   return (

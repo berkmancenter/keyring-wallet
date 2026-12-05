@@ -405,7 +405,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
                     >
                       <Icon name="alert-outline" size={20} color={AGENT_COLORS.warnText} accessibilityElementsHidden />
                       <ThemedText style={styles.warnText}>
-                        {t('ConnectedAgents.MemoryCountWarning', { memory: memory.name, limit: warnAbove })}
+                        {t('ConnectedAgents.MemoryCountWarning', { memory: memory.name, limit: warnAbove, ...RAW })}
                       </ThemedText>
                     </View>
                   ) : null}
@@ -416,7 +416,9 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
         })}
         {agent.pending.map((memory, i) => (
           <View key={`pending-${memory.id}`} style={styles.memory} testID={testIdWithKey('AgentDetailsPending')}>
-            <ThemedText style={styles.small}>{t('ConnectedAgents.PendingMemory', { memory: memory.name })}</ThemedText>
+            <ThemedText style={styles.small}>
+              {t('ConnectedAgents.PendingMemory', { memory: memory.name, ...RAW })}
+            </ThemedText>
             {/* §6 keeps "Try again" after a failed retry; only a retry the logic says is gone or no longer offered
                 leaves a line, and then the retry is spent. */}
             {actionLines.retryPending ? null : (
@@ -450,7 +452,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
             <View style={[styles.fact, styles.rule]} accessible>
               <Icon name="check" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
               <ThemedText style={styles.factText}>
-                {t('ConnectedAgents.CanUseInEveryRoom', { names: roomNames })}
+                {t('ConnectedAgents.CanUseInEveryRoom', { names: roomNames, ...RAW })}
               </ThemedText>
             </View>
           ) : (
@@ -459,7 +461,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
         ) : names !== '' ? (
           <View style={[styles.fact, styles.rule]} accessible>
             <Icon name="check" size={22} color={AGENT_COLORS.primary} accessibilityElementsHidden />
-            <ThemedText style={styles.factText}>{t('ConnectedAgents.CanUseMemory', { names })}</ThemedText>
+            <ThemedText style={styles.factText}>{t('ConnectedAgents.CanUseMemory', { names, ...RAW })}</ThemedText>
           </View>
         ) : (
           namesLine

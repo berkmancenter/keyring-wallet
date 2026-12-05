@@ -17,6 +17,9 @@ import {
   listMemoryItems,
   MEMORY_ITEMS_MAX_PAGES,
   MEMORY_ITEMS_PAGE,
+  NOT_PROFILE_KEY_PREFIXES,
+  profileFact,
+  profileText,
 } from '../memoryItems'
 import { agentRecord } from '../testing/fixtures'
 
@@ -155,16 +158,27 @@ describe('listMemoryItems (§3.19): vta/memory/list/0.3 with values, every page'
     ])
   })
 
-  it('shows a plugin record by its name and description, and any other value by its text', async () => {
+  it('shows a plugin record by its name and its fact (never its description), and any other value by its text', async () => {
     const { port } = memoryVta([
       [
-        live('user/diet', pluginRecord('Diet', 'Vegetarian since 2019'), '2026-12-02T10:00:00Z'),
+        live(
+          'user/diet',
+          pluginRecord('Diet', 'Load when choosing food', 'Vegetarian since 2019'),
+          '2026-12-02T10:00:00Z'
+        ),
         live('user/note-abcdefghij', '  I prefer mornings.  ', '2026-12-01T10:00:00Z'),
       ],
     ])
     const answer = await listMemoryItems(port, MEMORY)
     expect(answer.ok && answer.items).toEqual([
-      { key: 'user/diet', title: 'Diet', text: 'Vegetarian since 2019', updatedAt: '2026-12-02T10:00:00Z' },
+      {
+        key: 'user/diet',
+        title: 'Diet',
+        text: 'Vegetarian since 2019',
+        record: true,
+        profileText: 'Vegetarian since 2019',
+        updatedAt: '2026-12-02T10:00:00Z',
+      },
       { key: 'user/note-abcdefghij', text: 'I prefer mornings.', updatedAt: '2026-12-01T10:00:00Z' },
     ])
   })
@@ -196,11 +210,87 @@ describe('listMemoryItems (§3.19): vta/memory/list/0.3 with values, every page'
   })
 })
 
+/** The coordinator's case: a real record as the plugin writes one, with the agent's cue and guidance in it. */
+const FOOD = JSON.stringify({
+  v: 2,
+  name: 'Food preferences',
+  type: 'user',
+  description: 'Load when choosing or suggesting food',
+  body: 'Vegetarian, no peanuts.\n\n**Why:** they told me at lunch.\n**How to apply:** suggest veggie places.',
+  links: [],
+  updatedAt: '2026-12-05T00:00:00Z',
+})
+
+describe('profileText: only the fact goes to the profile', () => {
+  it("a real plugin record: its body's fact, nothing of the description or the Why/How lines", () => {
+    expect(profileText(FOOD)).toBe('Vegetarian, no peanuts.')
+    expect(profileText(FOOD)).not.toContain('Load when')
+    expect(profileText(FOOD)).not.toMatch(/why|how to apply|lunch|veggie places/i)
+  })
+
+  it('CONTROL: a body with no guidance lines is kept whole', () => {
+    const body = 'Vegetarian, no peanuts.\nAllergic to shellfish too.\n\nPrefers spicy food.'
+    expect(profileText(pluginRecord('Food', 'Load when choosing food', body))).toBe(body)
+  })
+
+  it('CONTROL: a plain value that is not a record keeps its text', () => {
+    expect(profileText('  I prefer mornings.\nWhy: I sleep early.  ')).toBe('I prefer mornings.\nWhy: I sleep early.')
+    expect(profileText('{"name":"x"}')).toBe('{"name":"x"}')
+  })
+
+  it('a record with an empty body (or a body of guidance only) falls back to its name, never its description', () => {
+    expect(profileText(pluginRecord('Food preferences', 'Load when choosing food', ''))).toBe('Food preferences')
+    expect(profileText(pluginRecord('Food preferences', 'Load when choosing food', '**Why:** asked.'))).toBe(
+      'Food preferences'
+    )
+  })
+
+  it.each([
+    ['Why: x'],
+    ['why: x'],
+    ['**Why:** x'],
+    ['*Why:* x'],
+    ['**Why**: x'],
+    ['- How to apply: x'],
+    ['## HOW TO APPLY: x'],
+    ['  **How to apply:** x'],
+  ])('drops a guidance line written "%s" and every line after it', (line) => {
+    expect(profileText(pluginRecord('N', 'cue', `Fact one.\n${line}\nMore after.`))).toBe('Fact one.')
+  })
+
+  it('CONTROL: a line that only mentions why, or has no colon after it, is kept', () => {
+    const body = 'Why not: no.\nAsks why often.\nWhy this matters'
+    expect(profileText(pluginRecord('N', 'cue', `Fact.\n${body}`))).toBe(`Fact.\n${body}`)
+  })
+})
+
 describe('itemWords', () => {
-  it('a record with an empty description shows its body; one with no name shows its words alone', () => {
-    expect(itemWords(pluginRecord('Diet', '', 'Body text'))).toEqual({ title: 'Diet', text: 'Body text' })
-    expect(itemWords(pluginRecord('', 'Only a description'))).toEqual({ text: 'Only a description' })
-    expect(itemWords(pluginRecord('Only a name', '', ''))).toEqual({ text: 'Only a name' })
+  it('a record shows its name over the first line of its fact, never its description', () => {
+    expect(itemWords(FOOD)).toEqual({
+      title: 'Food preferences',
+      text: 'Vegetarian, no peanuts.',
+      record: true,
+      profileText: 'Vegetarian, no peanuts.',
+    })
+    expect(itemWords(pluginRecord('Diet', 'cue', 'Line one.\nLine two.'))).toEqual({
+      title: 'Diet',
+      text: 'Line one.',
+      record: true,
+      profileText: 'Line one.\nLine two.',
+    })
+  })
+
+  it('a record with no name shows its fact alone; one whose body holds no fact shows its name alone', () => {
+    expect(itemWords(pluginRecord('', 'Only a description', 'Body text'))).toEqual({
+      text: 'Body text',
+      record: true,
+      profileText: 'Body text',
+    })
+    expect(itemWords(pluginRecord('Only a name', 'A description', ''))).toEqual({
+      text: 'Only a name',
+      record: true,
+      profileText: 'Only a name',
+    })
   })
 
   it('CONTROL: JSON that is not the record shape, and text that is not JSON, are shown as their text', () => {
@@ -240,14 +330,37 @@ describe('"Add to my profile": where it is offered (§3.19)', () => {
     expect(boundToAnAgent([record], BOUND, VTA)).toBe(false)
   })
 
-  it('offered only with all three: a bound memory, an open key and a VTA that serves HCP', () => {
-    const offered = (over: Partial<Parameters<typeof addToProfileOffered>[0]>) =>
-      addToProfileOffered({ key: 'user/diet', memoryBound: true, hcpServed: true, ...over })
+  it('offered only with all three: a bound memory, a fact about the person and a VTA that serves HCP', () => {
+    const offered = (over: { key?: string; record?: true; memoryBound?: boolean; hcpServed?: boolean }) =>
+      addToProfileOffered(
+        { key: over.key ?? 'user/diet', record: over.record },
+        { memoryBound: over.memoryBound ?? true, hcpServed: over.hcpServed ?? true }
+      )
     expect(offered({})).toBe(true)
+    expect(offered({ record: true })).toBe(true)
     expect(offered({ memoryBound: false })).toBe(false)
     expect(offered({ hcpServed: false })).toBe(false)
     expect(offered({ key: 'credential/urn%3Auuid%3A1' })).toBe(false)
     expect(offered({ key: 'archive/user/diet/v1' })).toBe(false)
+    expect(offered({ key: 'feedback/terse', record: true })).toBe(false)
+  })
+
+  it('a user/ item is offered, record or not; feedback/, project/ and reference/ never are', () => {
+    expect(profileFact({ key: 'user/food-preferences', record: true })).toBe(true)
+    expect(profileFact({ key: 'user/food-preferences' })).toBe(true)
+    for (const key of ['feedback/terse-replies', 'project/launch', 'reference/dashboard', 'Feedback/x', 'PROJECT/y']) {
+      expect([key, profileFact({ key, record: true })]).toEqual([key, false])
+      // Not even as plain words: the key says it is the agent's working note.
+      expect([key, profileFact({ key })]).toEqual([key, false])
+    }
+    expect(NOT_PROFILE_KEY_PREFIXES).toEqual(['feedback/', 'project/', 'reference/'])
+  })
+
+  it('CONTROL: a plain value under any other open key is offered; a record under one is not', () => {
+    expect(profileFact({ key: 'note-abcdefghij' })).toBe(true)
+    expect(profileFact({ key: 'misc/notes' })).toBe(true)
+    expect(profileFact({ key: 'misc/notes', record: true })).toBe(false)
+    expect(profileFact({ key: 'credential/urn%3Auuid%3A1' })).toBe(false)
   })
 
   it('the hidden prefixes are exactly archive/ and credential/', () => {

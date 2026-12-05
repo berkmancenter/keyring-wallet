@@ -86,14 +86,15 @@ export const HCP_APPROVAL_VIEW_NO_PURPOSE_WORDED: HcpApprovalView = {
   details: DETAILS.filter((_, i) => i !== 2),
 }
 
-/** Four hours before the views' end (2026-11-27T14:30:00Z): the "Until" line reads "(4 hours)". */
+/** Four hours before the views' end (2026-11-27T14:30:00Z): the "For" line reads "4 hours". */
 const NOW = () => Date.parse('2026-11-27T10:30:00Z')
 
-const flow = (state: HcpApproveState, fromOwnScan = false) => (
+// `until` null: Done before the grant's own end is known, which says how long ("Connected for 4 hours").
+const flow = (state: HcpApproveState, fromOwnScan = false, until: string | null = '14:30') => (
   <HcpConnectFlowView
     state={state}
     name="Notes helper"
-    until="14:30"
+    {...(until ? { until } : {})}
     formatTime={() => '14:30'}
     confirm={yes}
     onApprove={none}
@@ -120,6 +121,7 @@ export const SCREEN_STATES: Record<string, () => React.ReactElement> = {
   'hcp-approve-approve-own-scan-details': () => flow({ state: 'approve', view: HCP_APPROVAL_VIEW_WORDED }, true),
   'hcp-approve-approving': () => flow({ state: 'approving', view: HCP_APPROVAL_VIEW_WORDED }),
   'hcp-approve-approved': () => flow({ state: 'approved', view: HCP_APPROVAL_VIEW }),
+  'hcp-approve-approved-for': () => flow({ state: 'approved', view: HCP_APPROVAL_VIEW }, false, null),
   'hcp-approve-expired': () => flow({ state: 'expired', message: { key: 'CodeExpiredStartAgain' } }),
   'hcp-approve-wrong-number': () => flow({ state: 'wrongNumber', message: { key: 'WrongNumberWhereStarted' } }),
   'hcp-approve-locked': () => flow({ state: 'locked', minutes: 3, message: { key: 'Locked', params: { n: '3' } } }),
