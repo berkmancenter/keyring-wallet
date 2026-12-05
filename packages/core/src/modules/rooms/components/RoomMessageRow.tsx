@@ -20,6 +20,7 @@ import Toast from 'react-native-toast-message'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../components/texts/ThemedText'
+import { useOwnAgentNames } from '../../connected-agents/rooms/ownAgentNames'
 import { rowTime } from '../../../components/listItems/messagesListRow'
 import SwipeRow from '../../../components/listItems/SwipeRow'
 import { UNDO_WINDOW_MS } from '../../chat/pendingChatDeletes'
@@ -59,6 +60,8 @@ const RoomMessageRow: React.FC<RoomMessageRowProps> = ({ row, onOpen }) => {
   const petnames = usePetnames(row.communityDid)
   // Names already on this phone only: an empty list asks the directory nothing.
   const directoryNames = useDirectoryNames(useDirectoryService(), row.communityDid, NO_DIDS)
+  // The phone's own agents by their Keyring names, from its own records, as the room screen names them (T6GD-RSA4).
+  const ownAgentNames = useOwnAgentNames()
 
   const name = roomTitle(t, { name: row.roomName, nameFrom: row.nameFrom })
   const community = row.communityName ? String(row.communityName) : undefined
@@ -93,7 +96,9 @@ const RoomMessageRow: React.FC<RoomMessageRowProps> = ({ row, onOpen }) => {
       ? (t('MessagesList.You', { text: what, ...asWritten }) as string)
       : post.by
         ? (t('Rooms.RowBy', {
-            who: memberText(t, post.by, petnames.get(post.by.did), directoryNames.get(post.by.did)),
+            who:
+              ownAgentNames.get(post.by.did) ??
+              memberText(t, post.by, petnames.get(post.by.did), directoryNames.get(post.by.did)),
             text: what,
             ...asWritten,
           }) as string)

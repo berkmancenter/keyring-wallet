@@ -12,10 +12,27 @@
  */
 import { useCallback } from 'react'
 
-import { useLoaded, useOptionalConnectedAgentsServices } from '../ConnectedAgentsProvider'
+import { type ConnectedAgentsServices, useLoaded, useOptionalConnectedAgentsServices } from '../ConnectedAgentsProvider'
 import type { AgentConnection } from '../types'
 
 const NONE: ReadonlyMap<string, string> = new Map()
+
+/** The read under way for each services: every row and the room screen that ask while it runs join it. */
+const reading = new WeakMap<ConnectedAgentsServices, Promise<ReadonlyMap<string, string>>>()
+
+/** {@link ownAgentNamesOf} over the phone's records, one read at a time per services. Exported for tests. */
+export function readOwnAgentNames(services: ConnectedAgentsServices): Promise<ReadonlyMap<string, string>> {
+  const running = reading.get(services)
+  if (running) return running
+  const read = services
+    .listConnections()
+    .then(ownAgentNamesOf)
+    .finally(() => {
+      if (reading.get(services) === read) reading.delete(services)
+    })
+  reading.set(services, read)
+  return read
+}
 
 /**
  * Each own agent's Keyring name by its first key (`id`) and its current key (`agentDid`), since a post may carry
@@ -40,15 +57,15 @@ export function ownAgentNamesOf(records: readonly AgentConnection[]): ReadonlyMa
 }
 
 /**
- * {@link ownAgentNamesOf} over the phone's records, read once when the room screen mounts. Empty outside a
- * ConnectedAgentsProvider, until the read settles, and on any failure, so names fall back to what the room says.
+ * {@link readOwnAgentNames}, read once when the screen or row asking mounts. Empty outside a ConnectedAgentsProvider,
+ * until the read settles, and on any failure, so names fall back to what the room says.
  */
 export function useOwnAgentNames(): ReadonlyMap<string, string> {
   const services = useOptionalConnectedAgentsServices()
   const load = useCallback(async () => {
     if (!services) return NONE
     try {
-      return ownAgentNamesOf(await services.listConnections())
+      return await readOwnAgentNames(services)
     } catch {
       return NONE
     }
