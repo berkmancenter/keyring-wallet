@@ -253,6 +253,8 @@ const HCP_TEST_IDS: string[] = [
   'HcpAgentListConnect',
   'HcpAgentRow',
   'HcpAgentRowRevoke',
+  // The HCP half of a linked agent's details (linked/screens/LinkedAgentDetailsView.tsx).
+  'LinkedAgentDetailsHcp',
   'HcpAgentRowUnchecked',
   'HcpAgentRowWhatItSaw',
   'HcpAnswersConfirm',
