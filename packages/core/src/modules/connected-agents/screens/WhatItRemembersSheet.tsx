@@ -90,7 +90,18 @@ const WhatItRemembersSheet: React.FC<WhatItRemembersSheetProps> = ({
       {memoryNames.length > 0 ? (
         <>
           <ThemedText style={styles.body}>
-            {t('ConnectedAgents.WhatItRemembersBody', { name, names: memoryNames.join(', '), ...RAW })}
+            {/* In rooms its access also holds the persona's context (the line below), so the body does not say the
+                VTA keeps it to these memories. */}
+            {t(
+              roomContext !== undefined
+                ? 'ConnectedAgents.WhatItRemembersBodyInRooms'
+                : 'ConnectedAgents.WhatItRemembersBody',
+              {
+                name,
+                names: memoryNames.join(', '),
+                ...RAW,
+              }
+            )}
           </ThemedText>
           <View style={styles.card}>
             {memoryNames.map((memory, i) => (

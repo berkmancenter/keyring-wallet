@@ -4398,6 +4398,7 @@
     "AddAnAgent": "Add an agent",
     "WhatItRemembers": "What {{name}} remembers",
     "WhatItRemembersBody": "{{name}} can use only these memories: {{names}}, when you chat with it. It doesn't use memories when it answers in a room. Your VTA keeps it to them.",
+    "WhatItRemembersBodyInRooms": "{{name}} can use only these memories: {{names}}, when you chat with it. It doesn't use memories when it answers in a room.",
     "WhatItRemembersRoomAccess": "Because it's in your rooms, your VTA also lets it read and change what you keep as {{persona}} (\"{{context}}\"). It doesn't use that to answer in rooms.",
     "WhatItRemembersRoomAccessPersona": "Because it's in your rooms, your VTA also lets it read and change what you keep as {{persona}}. It doesn't use that to answer in rooms.",
     "WhatItRemembersNone": "{{name}} can't use any of your memories.",

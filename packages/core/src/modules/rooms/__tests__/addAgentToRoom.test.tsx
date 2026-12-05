@@ -582,7 +582,7 @@ describe('room info, wired to the room hooks (both switches on)', () => {
     fireEvent.press(tree.getByTestId(id('AgentRoomRow')))
     expect(
       tree.getByText(
-        'ConnectedAgents.WhatItRemembersBody {"name":"Notes helper","names":"Education, Healthcare","interpolation":{"escapeValue":false}}'
+        'ConnectedAgents.WhatItRemembersBodyInRooms {"name":"Notes helper","names":"Education, Healthcare","interpolation":{"escapeValue":false}}'
       )
     ).toBeTruthy()
     // The room's listing carries the context the add put in its access: the same one the add sheet named.
@@ -951,7 +951,7 @@ describe('"What it remembers"', () => {
     )
     expect(texts(tree)).toEqual([
       'ConnectedAgents.WhatItRemembers',
-      'ConnectedAgents.WhatItRemembersBody',
+      'ConnectedAgents.WhatItRemembersBodyInRooms',
       'ConnectedAgents.CanUseEveryRoomAs',
       'ConnectedAgents.WhatItRemembersRoomAccess',
       'ConnectedAgents.MemoryIsText',
@@ -983,6 +983,23 @@ describe('"What it remembers"', () => {
       spy.mockRestore()
     }
   )
+
+  test.each([
+    ['with a room context', 'Personal', 'ConnectedAgents.WhatItRemembersBodyInRooms'],
+    ['without one (control)', undefined, 'ConnectedAgents.WhatItRemembersBody'],
+  ])('the body %s: "Your VTA keeps it to them." only where its access holds nothing else', (_, ctx, key) => {
+    const tree = show(
+      <WhatItRemembersSheet
+        name={NOTES_HELPER.name}
+        persona={PERSONA}
+        memoryNames={NOTES_HELPER.memoryNames}
+        roomContext={ctx}
+        onDone={jest.fn()}
+        onConnectAnother={jest.fn()}
+      />
+    )
+    expect(texts(tree)[1]).toBe(key)
+  })
 
   test('an agent with no memory: WhatItRemembersNone, and no rows', () => {
     const tree = show(

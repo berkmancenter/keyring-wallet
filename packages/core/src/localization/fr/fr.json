@@ -4363,6 +4363,7 @@
     "AddAnAgent": "Ajouter un agent",
     "WhatItRemembers": "Ce dont {{name}} se souvient",
     "WhatItRemembersBody": "{{name}} ne peut utiliser que ces mémoires : {{names}}, quand vous discutez avec lui. Il n'utilise pas de mémoires quand il répond dans un salon. Votre VTA le limite à celles-ci.",
+    "WhatItRemembersBodyInRooms": "{{name}} ne peut utiliser que ces mémoires : {{names}}, quand vous discutez avec lui. Il n'utilise pas de mémoires quand il répond dans un salon.",
     "WhatItRemembersRoomAccess": "Comme il est dans vos salons, votre VTA lui permet aussi de lire et de modifier ce que vous gardez en tant que {{persona}} (« {{context}} »). Il ne s'en sert pas pour répondre dans les salons.",
     "WhatItRemembersRoomAccessPersona": "Comme il est dans vos salons, votre VTA lui permet aussi de lire et de modifier ce que vous gardez en tant que {{persona}}. Il ne s'en sert pas pour répondre dans les salons.",
     "WhatItRemembersNone": "{{name}} ne peut utiliser aucune de vos mémoires.",
