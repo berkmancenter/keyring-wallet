@@ -447,11 +447,14 @@ describe('ConnectedAgents words', () => {
       'screens/agents/ConnectAgentScreen.tsx -> screens/ConnectedView',
       // 283.9 (eb): "Acting as" names each persona by the person's name there and its community, never its label.
       'screens/agents/ConnectAgentScreen.tsx -> usePersonaNames',
+      // The "Answers other people" row is drawn only when the VTA lists the task it sends (hcp/directives/set/0.1).
+      'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/answersOn/directive',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/hooks',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpAgentDetailsView',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/useHcpCopy',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/status',
+      'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/useHcpTaskServed',
       'screens/agents/HcpConnectScreen.tsx -> agentCodeHooks',
       'screens/agents/HcpConnectScreen.tsx -> hcp/connectLink',
       'screens/agents/HcpConnectScreen.tsx -> hcp/hooks',

@@ -81,6 +81,12 @@ jest.mock('../../../modules/connected-agents/hcp/useHcpLane', () => ({
     mockLane.current ??
     (jest.requireActual('../../../modules/connected-agents/hcp/hcpFlag').isHcpEnabled() ? 'hcp' : 'base'),
 }))
+// "Answers other people" is drawn only when the VTA lists hcp/directives/set/0.1: the demo's VTA answers that task, so
+// it lists it (agentRoutes.test covers the list itself, through vtaAgent.servedTypes).
+jest.mock('../../../modules/connected-agents/hcp/useHcpTaskServed', () => ({
+  useHcpTaskServed: (task: string) =>
+    task === jest.requireActual('../../../modules/connected-agents/hcp/answersOn/directive').HCP_DIRECTIVES_SET,
+}))
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 jest.mock('../../../modules/trust-tasks/module/ownerConfirm', () => ({
   confirmOwner: jest.fn(async () => ({ ok: true })),

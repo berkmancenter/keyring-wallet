@@ -52,6 +52,8 @@ import AgentDetailsView from '../../../modules/connected-agents/screens/AgentDet
 import ConnectedView from '../../../modules/connected-agents/screens/ConnectedView'
 import { formatAgentTime, retryPendingTitle } from '../AgentDetailsScreen'
 import { hcpAnswersView } from '../../../modules/connected-agents/hcp/answersOn/view'
+import { HCP_DIRECTIVES_SET } from '../../../modules/connected-agents/hcp/answersOn/directive'
+import { HCP_LANE_TASKS } from '../../../modules/connected-agents/hcp/hcpServed'
 import { removalsForTests } from '../../../modules/connected-agents/removals'
 import HcpAgentDetailsScreen from '../HcpAgentDetailsScreen'
 import HcpConnectScreen from '../HcpConnectScreen'
@@ -1922,6 +1924,10 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
   describe('HcpAgentDetailsScreen (backlog 5 part 5)', () => {
     let hcpAnswers: { change: jest.Mock }
+    // The VTA's task list, as `vtaAgent.servedTypes` gives it (the same list hcpServed.ts reads): by default it lists
+    // `hcp/directives/set/0.1`, so "Answers other people" may be drawn; a test may change it. It answers on a timer, so
+    // a test that never waits for it has unmounted before it lands.
+    let served: jest.SpyInstance
     beforeEach(() => {
       hcpAnswers = {
         change: jest.fn(async () => ({ ok: true, view: hcpAnswersView('on', 'Notes helper'), sent: true })),
@@ -1931,6 +1937,14 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         change: hcpAnswers.change,
         reload: jest.fn(),
       }))
+      mockVta.did = 'did:web:vta'
+      served = jest
+        .spyOn(vtaAgent, 'servedTypes')
+        .mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve([HCP_DIRECTIVES_SET]), 0)))
+    })
+    afterEach(() => {
+      served.mockRestore()
+      mockVta.did = undefined
     })
     const details = (nav = navigation(), connectionId = HCP_CONNECTION.id) =>
       show(<HcpAgentDetailsScreen {...screenProps(nav, { connectionId, name: 'Notes helper' })} />)
@@ -1958,14 +1972,14 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(nav.navigate).toHaveBeenCalledWith(Screens.HcpWhatItSaw, { id: HCP_CONNECTION.id, name: 'Notes helper' })
     })
 
-    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', () => {
+    it('draws "Answers on" from useHcpAnswers for the grant\'s Client Operator, in the app\'s language', async () => {
       mockHooks.useHcpConnections = jest.fn(() => ({
         connections: [{ ...HCP_CONNECTION, operator: { id: 'did:web:labs.example', name: 'Example Labs' } }],
         loading: false,
         refresh: jest.fn(async () => undefined),
       }))
       const view = details()
-      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
       expect(mockHooks.useHcpAnswers).toHaveBeenCalledWith(
         { connectionId: HCP_CONNECTION.id, name: 'Notes helper', operatorId: 'did:web:labs.example' },
         'en'
@@ -1993,7 +2007,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
 
     it('"Answers on" asks first, then turns on through useHcpAnswers().change', async () => {
       const view = details()
-      fireEvent.press(view.getByTestId(id('HcpAnswersSwitch')))
+      fireEvent.press(await view.findByTestId(id('HcpAnswersSwitch')))
       expect(view.getByTestId(id('HcpAnswersSheet'))).toBeTruthy()
       expect(hcpAnswers.change).not.toHaveBeenCalled()
       await act(async () => {
@@ -2001,6 +2015,54 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       })
       expect(hcpAnswers.change).toHaveBeenCalledTimes(1)
       expect(hcpAnswers.change).toHaveBeenCalledWith('on')
+    })
+
+    // What else the details draw while connected: none of it hangs on whether the VTA lists the directive's task.
+    const others = ['HcpAgentDetails', 'HcpAgentDetailsStatus', 'HcpAgentDetailsWhatItSaw', 'HcpAgentDetailsRevoke']
+
+    it('the VTA lists hcp/directives/set/0.1: "Answers other people" is drawn, with the rest of the details', async () => {
+      const view = details()
+      expect(await view.findByTestId(id('HcpAnswersRow'))).toBeTruthy()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+      expect(served).toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        'lists other tasks but not hcp/directives/set/0.1 (an older VTA)',
+        () => served.mockResolvedValue([...HCP_LANE_TASKS]),
+      ],
+      ['answers with no list', () => served.mockResolvedValue(undefined)],
+      ['cannot be asked (the ask fails)', () => served.mockRejectedValue(new Error('unreachable'))],
+    ])('the VTA %s: no "Answers other people" row, and the rest of the details stay', async (_, set) => {
+      set()
+      const view = details()
+      await act(async () => undefined)
+      expect(served).toHaveBeenCalled()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      expect(view.queryByTestId(id('HcpAnswersSwitch'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+    })
+
+    it('while the VTA\'s list is still being read, no "Answers other people" row; it comes once the list names the task', async () => {
+      let answer: (types: string[] | undefined) => void = () => undefined
+      served.mockReturnValue(new Promise<string[] | undefined>((resolve) => (answer = resolve)))
+      const view = details()
+      await waitFor(() => expect(served).toHaveBeenCalled())
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
+      // control: the same screen draws the row once the list comes back with the task in it.
+      await act(async () => answer([HCP_DIRECTIVES_SET]))
+      expect(view.getByTestId(id('HcpAnswersRow'))).toBeTruthy()
+    })
+
+    it('with no VTA administered, the list is not asked and no "Answers other people" row is drawn', async () => {
+      mockVta.did = undefined
+      const view = details()
+      await act(async () => undefined)
+      expect(served).not.toHaveBeenCalled()
+      expect(view.queryByTestId(id('HcpAnswersRow'))).toBeNull()
+      for (const key of others) expect(view.getByTestId(id(key))).toBeTruthy()
     })
 
     it('control: no answers view (no operator id, or still reading) draws no "Answers on" row', () => {
