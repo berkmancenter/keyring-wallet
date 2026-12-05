@@ -4294,6 +4294,7 @@
     "MemoriesLoadFailed": "Impossible de charger vos mémoires.",
     "MemoriesTitle": "Vos mémoires",
     "MemoriesEntryHelper": "Toutes les mémoires de votre VTA, pour tous les agents.",
+    "UnnamedMemory": "Mémoire sans nom",
     "Delete": "Supprimer la mémoire",
     "DeleteMemoryTitle": "Supprimer « {{memory}} » ?",
     "DeleteMemoryBody_one": "Cela détruit {{count}} élément qu'elle contient et retire la mémoire de {{agents}}. C'est irréversible.",

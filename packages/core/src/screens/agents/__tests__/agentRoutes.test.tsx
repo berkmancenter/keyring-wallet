@@ -117,6 +117,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useAgentPairing',
     'useConnectGuard',
     'useMemories',
+    'useListedMemories',
     'useMemoryCounts',
     'useMemoryNamesFailed',
     'usePersonas',
@@ -330,6 +331,12 @@ beforeEach(() => {
     memories: [{ id: 'keyring-memory-a', name: 'Work', containsOthers: false }],
     loading: false,
     create: jest.fn(async () => ({ ok: false, code: 'failed' })),
+  }))
+  mockHooks.useListedMemories = jest.fn(() => ({
+    memories: [{ id: 'keyring-memory-a', name: 'Work' }],
+    loading: false,
+    failed: false,
+    refresh: jest.fn(async () => undefined),
   }))
   mockHooks.useMemoryCounts = jest.fn(() => [])
   mockHooks.useMemoryNamesFailed = jest.fn(() => ({ failed: false, retry: jest.fn(async () => undefined) }))
@@ -3735,6 +3742,13 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
 })
 
 describe('AgentMemoriesScreen', () => {
+  // A translation spy one test sets is put back whatever that test came to, so its failure fails nothing else.
+  let spy: jest.SpyInstance | undefined
+  afterEach(() => {
+    spy?.mockRestore()
+    spy = undefined
+  })
+
   it('draws the memories, and Delete previews, opens the sheet, and removes only from its Delete', async () => {
     const del = {
       preview: jest.fn(async () => ({
@@ -3758,6 +3772,58 @@ describe('AgentMemoriesScreen', () => {
       fireEvent.press(view.getByTestId(id('DeleteMemoryConfirm')))
     })
     await waitFor(() => expect(del.remove).toHaveBeenCalledWith('keyring-memory-a', true))
+  })
+
+  it('lists an unnamed memory as "Unnamed memory" and deletes it by its id, the sheet never naming the id (§3.19)', async () => {
+    spy = withKeyParams()
+    const UNNAMED = 'keyring-memory-n0nameyet'
+    mockHooks.useListedMemories = jest.fn(() => ({
+      memories: [{ id: 'keyring-memory-a', name: 'Work' }, { id: UNNAMED }],
+      loading: false,
+      failed: false,
+      refresh: jest.fn(async () => undefined),
+    }))
+    const del = {
+      preview: jest.fn(async () => ({
+        ok: true,
+        count: { ok: true, count: 2, complete: true },
+        overWarning: false,
+        agents: [],
+      })),
+      remove: jest.fn(async () => ({ ok: true, recordsNotUpdated: 0 })),
+    }
+    mockHooks.useDeleteMemory = jest.fn(() => del)
+    const view = show(<AgentMemoriesScreen {...screenProps(navigation())} />)
+    expect(view.getByText('ConnectedAgents.UnnamedMemory')).toBeTruthy()
+    expect(mockHooks.useMemoryCounts).toHaveBeenCalledWith('memories-list', ['keyring-memory-a', UNNAMED])
+    // The list is the screen's own hook: the picker's is not what it lists.
+    expect(mockHooks.useMemories).not.toHaveBeenCalled()
+    fireEvent.press(view.getAllByTestId(id('MemoriesListDelete'))[1])
+    await waitFor(() => expect(view.getByTestId(id('DeleteMemoryConfirm'))).toBeTruthy())
+    expect(del.preview).toHaveBeenCalledWith(UNNAMED)
+    expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"ConnectedAgents.UnnamedMemory"}')).toBeTruthy()
+    expect(view.queryByText(new RegExp(UNNAMED))).toBeNull()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('DeleteMemoryConfirm')))
+    })
+    await waitFor(() => expect(del.remove).toHaveBeenCalledWith(UNNAMED, true))
+  })
+
+  it("CONTROL: a named memory's sheet names it by its name", async () => {
+    spy = withKeyParams()
+    mockHooks.useDeleteMemory = jest.fn(() => ({
+      preview: jest.fn(async () => ({
+        ok: true,
+        count: { ok: true, count: 1, complete: true },
+        overWarning: false,
+        agents: [],
+      })),
+      remove: jest.fn(async () => ({ ok: true, recordsNotUpdated: 0 })),
+    }))
+    const view = show(<AgentMemoriesScreen {...screenProps(navigation())} />)
+    fireEvent.press(view.getByTestId(id('MemoriesListDelete')))
+    await waitFor(() => expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"Work"}')).toBeTruthy())
+    expect(view.queryByText(/UnnamedMemory/)).toBeNull()
   })
 })
 

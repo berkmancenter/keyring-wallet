@@ -201,6 +201,28 @@ describe('connectedAgentsServices', () => {
     expect(await services.memoryNames()).toEqual({ 'keyring-memory-educat1on': 'Education' })
   })
 
+  it('"Your memories" lists the unnamed memory the names leave out, never by its id (§3.19)', async () => {
+    const { session } = fakeSession('did:peer:2.admin', {
+      listContexts: () => [
+        { id: 'keyring-memory-educat1on', name: 'Education' },
+        { id: 'keyring-memory-n0nameyet' },
+        { id: 'keyring-memory-asitsid00', name: 'keyring-memory-asitsid00' },
+        { id: 'vta' },
+      ],
+    })
+    const services = connectedAgentsServices(agent(), VTA, session, async () => [])
+    expect(await services.listedMemories?.()).toEqual([
+      { id: 'keyring-memory-educat1on', name: 'Education' },
+      { id: 'keyring-memory-asitsid00' },
+      { id: 'keyring-memory-n0nameyet' },
+    ])
+    // Control: the picker over the same session still offers named memories only.
+    expect((await services.pickerMemories()).map((m) => m.id)).toEqual([
+      'keyring-memory-educat1on',
+      'keyring-memory-asitsid00',
+    ])
+  })
+
   // The pairing's driver is given the actions' own Remove for an entry that came back differing from the grant: the
   // port is there, and it is that Remove (found by the id it is asked for), not a stand-in.
   it("gives the pairing's driver the actions' Remove, for a changed entry to be removed at once", async () => {

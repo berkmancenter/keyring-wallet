@@ -68,6 +68,7 @@ import {
   countMemory,
   createAgentContext,
   createMemory,
+  listedMemories,
   pickerMemories,
   type MemoryPort,
 } from './memories'
@@ -786,6 +787,7 @@ export function connectedAgentsServices(
         (await memory.listContexts()).filter((c) => typeof c.name === 'string').map((c) => [c.id, c.name as string])
       ),
     pickerMemories: () => pickerMemories(memory),
+    listedMemories: () => listedMemories(memory),
     createMemory: (name) => createMemory(memory, name, randomBytes, (error) => consentPendingOf(error) !== undefined),
     countMemory: (contextId) => countMemory(memory, contextId),
     lastCount: async (agentId, contextId) =>

@@ -4209,6 +4209,7 @@
     "MemoriesLoadFailed": "Não foi possível carregar suas memórias.",
     "MemoriesTitle": "Suas memórias",
     "MemoriesEntryHelper": "Todas as memórias no seu VTA, para todos os agentes.",
+    "UnnamedMemory": "Memória sem nome",
     "Delete": "Excluir memória",
     "DeleteMemoryTitle": "Excluir \"{{memory}}\"?",
     "DeleteMemoryBody_one": "Isso destrói {{count}} item que ela guarda e remove a memória de {{agents}}. Isso não pode ser desfeito.",

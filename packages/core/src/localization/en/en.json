@@ -4332,6 +4332,7 @@
     "MemoriesLoadFailed": "Couldn't load your memories.",
     "MemoriesTitle": "Your memories",
     "MemoriesEntryHelper": "All the memories on your VTA, for every agent.",
+    "UnnamedMemory": "Unnamed memory",
     "Delete": "Delete memory",
     "DeleteMemoryTitle": "Delete \"{{memory}}\"?",
     "DeleteMemoryBody_one": "This destroys the {{count}} item in it and removes the memory from {{agents}}. This can't be undone.",
