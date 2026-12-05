@@ -23,6 +23,9 @@ export interface AnswersOthersConfirmSheetProps {
   onKeepOff: () => void
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 // Canvas frame 15 (docs/plans/agent-connect-plan/canvas/15-answers-on.png), drawn like frame 23's sheet: a 22 pt
 // title, the body in the amber warning box with its triangle, then "Keep it off" filled in Keyring's purple above "Turn
 // on" outlined in it. Keeping it off is the filled, first choice.
@@ -97,7 +100,7 @@ const AnswersOthersConfirmSheet: React.FC<AnswersOthersConfirmSheetProps> = ({ n
   return (
     <View style={styles.sheet} testID={testIdWithKey('AnswersOnConfirm')}>
       <ThemedText style={styles.title} accessibilityRole="header">
-        {t('ConnectedAgents.AnswersOnTitle', { name })}
+        {t('ConnectedAgents.AnswersOnTitle', { name, ...RAW })}
       </ThemedText>
       <View style={styles.warn} accessible>
         <Icon name="alert-outline" size={22} color={AGENT_COLORS.warnText} accessibilityElementsHidden />

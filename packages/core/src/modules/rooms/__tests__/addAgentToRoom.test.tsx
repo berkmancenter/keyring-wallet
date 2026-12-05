@@ -407,7 +407,9 @@ describe('room info, wired to the room hooks (both switches on)', () => {
     await waitFor(() => tree.getByTestId(id('WhatItRemembersDone')))
     expect(tree.queryByTestId(id('AgentRoomSheet'))).toBeNull()
     expect(
-      tree.getByText('ConnectedAgents.WhatItRemembersBody {"name":"Study buddy","names":"Education"}')
+      tree.getByText(
+        'ConnectedAgents.WhatItRemembersBody {"name":"Study buddy","names":"Education","interpolation":{"escapeValue":false}}'
+      )
     ).toBeTruthy()
     expect(tree.getByText(`ConnectedAgents.CanUseEveryRoomAs {"persona":"${PERSONA}"}`)).toBeTruthy()
     expect(mockRoomAgents.refresh).toHaveBeenCalled()
@@ -562,7 +564,9 @@ describe('room info, wired to the room hooks (both switches on)', () => {
     const tree = await openRoomInfo()
     fireEvent.press(tree.getByTestId(id('AgentRoomRow')))
     expect(
-      tree.getByText('ConnectedAgents.WhatItRemembersBody {"name":"Notes helper","names":"Education, Healthcare"}')
+      tree.getByText(
+        'ConnectedAgents.WhatItRemembersBody {"name":"Notes helper","names":"Education, Healthcare","interpolation":{"escapeValue":false}}'
+      )
     ).toBeTruthy()
     fireEvent.press(tree.getByTestId(id('WhatItRemembersDone')))
     expect(tree.queryByTestId(id('WhatItRemembersDone'))).toBeNull()
@@ -872,9 +876,13 @@ describe('"What it remembers"', () => {
         {...props}
       />
     )
-    expect(tree.getByText('ConnectedAgents.WhatItRemembers {"name":"Notes helper"}')).toBeTruthy()
     expect(
-      tree.getByText('ConnectedAgents.WhatItRemembersBody {"name":"Notes helper","names":"Education, Healthcare"}')
+      tree.getByText('ConnectedAgents.WhatItRemembers {"name":"Notes helper","interpolation":{"escapeValue":false}}')
+    ).toBeTruthy()
+    expect(
+      tree.getByText(
+        'ConnectedAgents.WhatItRemembersBody {"name":"Notes helper","names":"Education, Healthcare","interpolation":{"escapeValue":false}}'
+      )
     ).toBeTruthy()
     expect(tree.getAllByTestId(id('WhatItRemembersRow')).map((r) => r.props.accessibilityRole)).toEqual([
       undefined,

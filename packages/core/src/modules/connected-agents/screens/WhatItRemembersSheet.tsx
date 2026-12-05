@@ -20,6 +20,9 @@ export interface WhatItRemembersSheetProps {
   onConnectAnother: () => void
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 // Canvas frame 36, drawn at 2x like the other agent sheets: 16 pt sides, a 22 pt title, a 17 pt body, the memories in
 // a bordered card, a grey note, and two full-width 52 pt buttons, "Done" filled in Keyring's purple and "Connect
 // another agent" outlined.
@@ -67,12 +70,12 @@ const WhatItRemembersSheet: React.FC<WhatItRemembersSheetProps> = ({
       onAccessibilityEscape={onDone}
     >
       <ThemedText style={styles.title} accessibilityRole="header">
-        {t('ConnectedAgents.WhatItRemembers', { name })}
+        {t('ConnectedAgents.WhatItRemembers', { name, ...RAW })}
       </ThemedText>
       {memoryNames.length > 0 ? (
         <>
           <ThemedText style={styles.body}>
-            {t('ConnectedAgents.WhatItRemembersBody', { name, names: memoryNames.join(', ') })}
+            {t('ConnectedAgents.WhatItRemembersBody', { name, names: memoryNames.join(', '), ...RAW })}
           </ThemedText>
           <View style={styles.card}>
             {memoryNames.map((memory, i) => (
@@ -88,7 +91,7 @@ const WhatItRemembersSheet: React.FC<WhatItRemembersSheetProps> = ({
           </View>
         </>
       ) : (
-        <ThemedText style={styles.body}>{t('ConnectedAgents.WhatItRemembersNone', { name })}</ThemedText>
+        <ThemedText style={styles.body}>{t('ConnectedAgents.WhatItRemembersNone', { name, ...RAW })}</ThemedText>
       )}
       <ThemedText style={styles.body}>{t('ConnectedAgents.CanUseEveryRoomAs', { persona })}</ThemedText>
       <View style={styles.note}>

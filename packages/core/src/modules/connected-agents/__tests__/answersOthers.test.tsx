@@ -296,7 +296,9 @@ describe('AgentDetailsView, the P1 lines', () => {
     try {
       const tree = show(<AgentDetailsView {...detailsProps(P1_DETAILS)} />)
       expect(
-        tree.getByText(`ConnectedAgents.CanUseInEveryRoom ${JSON.stringify({ names: 'Education, Healthcare, Ada' })}`)
+        tree.getByText(
+          `ConnectedAgents.CanUseInEveryRoom ${JSON.stringify({ names: 'Education, Healthcare, Ada', interpolation: { escapeValue: false } })}`
+        )
       ).toBeTruthy()
       expect(tree.getByText(`ConnectedAgents.CanUseEveryRoomAs ${JSON.stringify({ persona: 'Ada' })}`)).toBeTruthy()
       expect(
@@ -304,7 +306,9 @@ describe('AgentDetailsView, the P1 lines', () => {
       ).toBeTruthy()
       // control: the bound memories alone are not what the room line names when act holds more.
       expect(
-        tree.queryByText(`ConnectedAgents.CanUseInEveryRoom ${JSON.stringify({ names: 'Education, Healthcare' })}`)
+        tree.queryByText(
+          `ConnectedAgents.CanUseInEveryRoom ${JSON.stringify({ names: 'Education, Healthcare', interpolation: { escapeValue: false } })}`
+        )
       ).toBeNull()
     } finally {
       mocked.useTranslation = shared

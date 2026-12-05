@@ -13,6 +13,9 @@ import { LinkedHalfLines } from './LinkedParts'
 
 const DONE_TEXT = '#1F4A1A'
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 // As the HCP sheet (hcp/screens/HcpRevokeSheet, canvas frame 54): 16 pt sides, a 22 pt title, a 17 pt body, and two
 // full-width 52 pt buttons, "Revoke" filled in the danger red and "Keep" outlined in Keyring's purple.
 const styles = StyleSheet.create({
@@ -108,11 +111,11 @@ const LinkedRevokeSheet: React.FC<LinkedRevokeSheetProps> = ({ name, onRevoke, o
   const pressWord = again ? t('ConnectedAgents.TryAgain') : t('ConnectedAgents.Revoke')
   const keepWord = t('ConnectedAgents.Keep')
   const doneWord = t('Global.Done')
-  const doneLine = t('LinkedAgents.RevokeDone', { name })
+  const doneLine = t('LinkedAgents.RevokeDone', { name, ...RAW })
   return (
     <View style={styles.sheet} testID={testIdWithKey('LinkedRevokeSheet')}>
       <ThemedText style={styles.title} accessibilityRole="header">
-        {t('ConnectedAgents.RevokeTitle', { name })}
+        {t('ConnectedAgents.RevokeTitle', { name, ...RAW })}
       </ThemedText>
       <ThemedText style={styles.body}>{t('LinkedAgents.RevokeBody')}</ThemedText>
       {outcome?.kind === 'done' ? (

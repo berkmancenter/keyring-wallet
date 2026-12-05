@@ -5,6 +5,9 @@ import { testIdWithKey } from '../../../utils/testable'
 
 import ConnectNotice from './ConnectNotice'
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 /**
  * The agent actions whose failure the screens word (ac's #1122 obligation 1; backlog 3). `retryPending` keeps §6's
  * pending line and its "Try again" when unreachable; only its `noRecord` and `notOffered` get a line here.
@@ -78,7 +81,7 @@ const AgentActionNotice: React.FC<AgentActionNoticeProps> = ({ line, testID = te
   const { t } = useTranslation()
   return (
     <ConnectNotice
-      text={t(`ConnectedAgents.${line.key}`, { name: line.name ?? '' })}
+      text={t(`ConnectedAgents.${line.key}`, { name: line.name ?? '', ...RAW })}
       tone={agentActionLineTone(line.key)}
       testID={testID}
     />

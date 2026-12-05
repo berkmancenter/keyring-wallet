@@ -34,6 +34,9 @@ export interface KeepConnectedSheetProps {
   line?: AgentActionLine
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   sheet: {
     backgroundColor: '#FFFFFF',
@@ -91,7 +94,7 @@ const KeepConnectedSheet: React.FC<KeepConnectedSheetProps> = ({ name, confirm, 
   return (
     <View style={styles.sheet} testID={testIdWithKey('KeepConnectedSheet')} accessibilityViewIsModal>
       <ThemedText style={styles.title} accessibilityRole="header">
-        {t('ConnectedAgents.KeepConnectedTitle', { name })}
+        {t('ConnectedAgents.KeepConnectedTitle', { name, ...RAW })}
       </ThemedText>
       <ThemedText style={styles.body}>{t('ConnectedAgents.KeepConnectedBody')}</ThemedText>
       {line ? (

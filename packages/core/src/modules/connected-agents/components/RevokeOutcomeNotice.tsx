@@ -25,6 +25,9 @@ export interface RevokeOutcomeNoticeProps {
   onTryAgain?: () => void
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   box: {
     backgroundColor: AGENT_COLORS.warnBg,
@@ -60,10 +63,10 @@ const RevokeOutcomeNotice: React.FC<RevokeOutcomeNoticeProps> = ({ name, outcome
   if (outcome.kind === 'revoked') return null
   const line =
     outcome.kind === 'unreachable'
-      ? t('ConnectedAgents.RevokeUnreachable', { name })
+      ? t('ConnectedAgents.RevokeUnreachable', { name, ...RAW })
       : outcome.reason === 'otherVta'
-        ? t('ConnectedAgents.RevokeOtherVta', { name })
-        : t('ConnectedAgents.RevokeNotConfirmedBody', { name })
+        ? t('ConnectedAgents.RevokeOtherVta', { name, ...RAW })
+        : t('ConnectedAgents.RevokeNotConfirmedBody', { name, ...RAW })
   return (
     <View style={styles.box} testID={testIdWithKey('RevokeOutcomeNotice')} accessibilityRole="alert">
       <View style={styles.head}>

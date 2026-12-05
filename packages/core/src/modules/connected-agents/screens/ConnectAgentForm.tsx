@@ -48,6 +48,9 @@ const PURPOSE_KEY: Record<AgentPurpose, string> = {
   taskExecution: 'ConnectedAgents.PurposeTaskExecution',
 }
 
+/** Names are shown as typed: i18next's escaping would print an apostrophe as &#39; (as the agent list does). */
+const RAW = { interpolation: { escapeValue: false } }
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   body: { padding: 16, gap: 10, paddingBottom: 28 },
@@ -225,7 +228,7 @@ const ConnectAgentForm: React.FC<ConnectAgentFormProps> = ({
 
         {trimmed ? (
           <ThemedText style={styles.helper} testID={testIdWithKey('ConnectAgentOwnMemory')}>
-            {t('ConnectedAgents.ConnectOwnMemory', { name: trimmed })}
+            {t('ConnectedAgents.ConnectOwnMemory', { name: trimmed, ...RAW })}
           </ThemedText>
         ) : null}
 

@@ -3392,7 +3392,10 @@ describe('AgentDetailsScreen', () => {
       spy = withKeyParams()
       const view = open()
       const sheet = view.getByTestId(id('ExtendSheet'))
-      expect(sheet).toHaveTextContent('ConnectedAgents.ExtendTitle {"name":"Notes helper"}', { exact: false })
+      expect(sheet).toHaveTextContent(
+        'ConnectedAgents.ExtendTitle {"name":"Notes helper","interpolation":{"escapeValue":false}}',
+        { exact: false }
+      )
       const until = formatAgentTime(Date.now() + 4 * 60 * 60 * 1000)
       expect(sheet).toHaveTextContent(`ConnectedAgents.ExtendBody ${JSON.stringify({ time: until })}`, { exact: false })
       // Not the connect approval: no Approve screen, and none of its lines.
@@ -3514,6 +3517,23 @@ describe('ConnectAgentScreen draws each pairing phase', () => {
     // The body and the field's label keep the terminal words too.
     expect(view.getByText('ConnectedAgents.NumberBodyTwoDigits')).toBeTruthy()
     expect(view.getByTestId(id('ConnectNumberField')).props.accessibilityLabel).toBe('ConnectedAgents.NumberFieldLabel')
+  })
+
+  // The agent's own memory, made at this pairing, is named on Approve by the agent's name as typed, so "Maya's tutor's
+  // memory" never reads "Maya&#39;s tutor's memory": both the label and the Approve line ask i18next not to escape.
+  it("Approve names the agent's own memory with the agent's name as typed, so an apostrophe is not &#39;", () => {
+    const spy = withKeyParams()
+    try {
+      const own = 'keyring-agent-own'
+      const choice = { ...pending.choice, name: "Maya's tutor", agentContext: own, memoryContexts: [own] }
+      pairingIn({ phase: 'awaitingApproval', ...pending, choice })
+      const view = connect()
+      const raw = { interpolation: { escapeValue: false } }
+      const label = `ConnectedAgents.AgentOwnMemory ${JSON.stringify({ name: "Maya's tutor", ...raw })}`
+      expect(view.getByText(`ConnectedAgents.ApproveMemories ${JSON.stringify({ names: label, ...raw })}`)).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   // IN-1283: only a running connect stands in the way of a code that arrives (agentCode.ts).
@@ -4134,7 +4154,11 @@ describe('AgentMemoriesScreen', () => {
     fireEvent.press(view.getAllByTestId(id('MemoriesListDelete'))[1])
     await waitFor(() => expect(view.getByTestId(id('DeleteMemoryConfirm'))).toBeTruthy())
     expect(del.preview).toHaveBeenCalledWith(UNNAMED)
-    expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"ConnectedAgents.UnnamedMemory"}')).toBeTruthy()
+    expect(
+      view.getByText(
+        'ConnectedAgents.DeleteMemoryTitle {"memory":"ConnectedAgents.UnnamedMemory","interpolation":{"escapeValue":false}}'
+      )
+    ).toBeTruthy()
     expect(view.queryByText(new RegExp(UNNAMED))).toBeNull()
     await act(async () => {
       fireEvent.press(view.getByTestId(id('DeleteMemoryConfirm')))
@@ -4155,7 +4179,11 @@ describe('AgentMemoriesScreen', () => {
     }))
     const view = show(<AgentMemoriesScreen {...screenProps(navigation())} />)
     fireEvent.press(view.getByTestId(id('MemoriesListDelete')))
-    await waitFor(() => expect(view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"Work"}')).toBeTruthy())
+    await waitFor(() =>
+      expect(
+        view.getByText('ConnectedAgents.DeleteMemoryTitle {"memory":"Work","interpolation":{"escapeValue":false}}')
+      ).toBeTruthy()
+    )
     expect(view.queryByText(/UnnamedMemory/)).toBeNull()
   })
 })
