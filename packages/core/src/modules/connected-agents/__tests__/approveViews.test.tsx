@@ -56,7 +56,7 @@ describe('ApproveView', () => {
     expect(tree.queryByText('ConnectedAgents.ApproveNoMemory')).toBeNull()
   })
 
-  it('says "It will have no memory." and leaves the purposes out when no memory was picked', () => {
+  it("says it won't be able to use any of your memories, and leaves the purposes out, when no memory was picked", () => {
     const { tree } = approve({ memoryNames: [] })
     expect(tree.getByText('ConnectedAgents.ApproveNoMemory')).toBeTruthy()
     expect(tree.queryByText('ConnectedAgents.ApproveMemories')).toBeNull()
