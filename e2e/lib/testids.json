@@ -191,6 +191,7 @@
     "AgentListPartly": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListPartlyTryAgain": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListReadingMore": ["src/modules/connected-agents/screens/AgentListView.tsx"],
+    "AgentListRemoveAllPast": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListSetup": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListSetupStep": ["src/modules/connected-agents/screens/AgentListView.tsx"],
     "AgentListTryAgain": ["src/modules/connected-agents/screens/AgentListView.tsx"],

@@ -64,9 +64,9 @@ export type ActionFailure =
   /** Step 7.10's revoke ran, and a full listing does not show the entry gone. */
   | 'revokeNotConfirmed'
   /**
-   * The record has no `deviceId`, so the VTA was asked by key alone, and an entry that rotated to another key would
-   * not be listed: an empty listing does not show it gone, and the record is kept until its entry's recorded expiry
-   * has passed (with none recorded, until it is revoked).
+   * An unfinished pairing's Remove asks the VTA by the record's key alone (never by its device, whose entries may be a
+   * newer pairing's), and an entry that rotated to another key would not be listed: an empty listing does not show it
+   * gone, and the record is kept until its entry's recorded expiry has passed (with none recorded, until it is revoked).
    */
   | 'goneUnproven'
   /** The record belongs to a VTA other than the one linked now: nothing was asked and nothing changed. */
@@ -294,9 +294,14 @@ export class AgentActions {
   }
 
   /**
-   * Remove an agent that has ended (§3.10, §7.7): "Expired", "Revoked" or "Not finished". The entry is revoked if the
-   * VTA still lists it (found by its device and its key, §3.10), and the record is dropped either way, but only once
-   * the entry is known gone. A connected agent is not removed here: that is Revoke (step 7.10).
+   * Remove an agent that has ended (§3.10, §7.7): "Expired", "Revoked" or "Not finished". A connected agent is not
+   * removed here: that is Revoke (step 7.10).
+   *
+   * - **Revoked or expired: this phone's record alone.** No VTA is asked and nothing is revoked. One plugin on one
+   *   computer keeps its device, and can keep its key, across pairings, so the entries the VTA lists for that device
+   *   or key may belong to a newer pairing that is connected now. Ending them would disconnect that agent.
+   * - **Not finished:** the pairing is ended first, then the entry under the record's own key, and only that key, is
+   *   revoked if the VTA lists it; never by the device. The record is dropped once that entry is known gone.
    */
   public async remove(id: string): Promise<ActionResult> {
     const { connections, access, revokeEntry, clock } = this.ports
@@ -312,6 +317,11 @@ export class AgentActions {
       await connections.remove(id)
       return ok
     }
+    // Revoked or expired: its access has ended, and what the VTA lists for its device or key may be a newer pairing's.
+    if (status !== 'notFinished') {
+      await connections.remove(id)
+      return ok
+    }
     // The owner asked for it to go. An unfinished pairing is ended first, as a fact of the pairing and not of this
     // row: if the removal cannot be shown done below (the entry has moved to a key this row does not name yet), no
     // check of the entry, also one already on its way, may record the agent as connected afterwards, under whatever
@@ -319,30 +329,29 @@ export class AgentActions {
     // the agent is connected, and Remove is not offered for it, as for any connected agent. A claim older than the
     // pairing's ten minutes that has not reached the step to active does not stand in the way; one that has reached
     // it (`connected`) always does.
-    const pairingId = status === 'notFinished' ? pairingIdOfRecord(record) : undefined
+    const pairingId = pairingIdOfRecord(record)
     if (pairingId && this.ports.pairings) {
       const claimStands = clock() - Date.parse(record.createdAt) < NOT_FINISHED_AFTER_MS
       if ((await endPairing(this.ports.pairings, pairingId, claimStands)) !== 'ended') return fail('notOffered')
     }
     let listed: boolean
     try {
-      const found = await access.findAgentEntries({
-        ...(record.deviceId ? { deviceId: record.deviceId } : {}),
-        subject: record.agentDid,
-      })
+      // By its own key only: the device's entries may be a newer pairing's.
+      const found = await access.findAgentEntries({ subject: record.agentDid })
       // A partial listing cannot show the entry gone: treat it as still there.
       listed = !found.complete || found.matches.length > 0
-      // Asked by key alone, a complete empty listing misses an entry that rotated to another key: the device is what
-      // finds a rotated entry (`accessEntryReader`). So without a deviceId it proves nothing, until the entry's own
-      // expiry, recorded with the leftover, has passed: `acl/swap-key` 0.1 preserves it verbatim (`PairingCleanup`).
-      if (!listed && !record.deviceId && expiresAtMs(record) > clock()) return fail('goneUnproven')
+      // Asked by key alone, a complete empty listing misses an entry that rotated to another key. So it proves
+      // nothing until the entry's own expiry, recorded with the leftover, has passed: `acl/swap-key` 0.1 preserves it
+      // verbatim (`PairingCleanup`).
+      if (!listed && expiresAtMs(record) > clock()) return fail('goneUnproven')
     } catch {
       return fail('unreachable')
     }
     if (listed) {
       if (!revokeEntry) return fail('revokeUnavailable')
       try {
-        if (!(await revokeEntry(record)).gone) return fail('revokeNotConfirmed')
+        // With no device the port revokes the one key and lists by it (`revokeEntryPort`): never the device's entries.
+        if (!(await revokeEntry({ ...record, deviceId: '' })).gone) return fail('revokeNotConfirmed')
       } catch {
         return fail('unreachable')
       }

@@ -4,8 +4,9 @@
  *
  * A record counts only while its row on the AI agents screen offers Revoke or Remove, by that row's own rule
  * (`statusOf`, then `rowActions`): a device is left to that screen only when the owner can end the agent's access
- * there. A record still in `pairing` has no row. A "Revoked" row and a "Revoke not confirmed" row have no button. In
- * each of those the device stays on My devices, with its Remove: a revoked record never hides a device.
+ * there. A record still in `pairing` has no row. A "Revoke not confirmed" row has no button, and a "Revoked" row's
+ * Remove (12-05) only takes the record off the phone, its access already ended. In each of those the device stays on
+ * My devices, with its Remove: a revoked record never hides a device.
  *
  * Nothing is listed, so My devices hides nothing:
  * - when agent connect is switched off: there is then no AI agents screen to find them on;
@@ -31,7 +32,8 @@ const NONE: ListedAiAgents = { deviceIds: new Set(), dids: new Set() }
  */
 export function rowOffersItsEnd(record: AgentConnection, now: number): boolean {
   const status = statusOf(record, now)
-  if (status === undefined) return false
+  // A revoked row's Remove ends no access: its device stays on My devices.
+  if (status === undefined || status === 'revoked') return false
   const actions = rowActions({
     id: record.id,
     name: record.name,
