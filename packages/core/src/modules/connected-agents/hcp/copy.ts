@@ -658,7 +658,7 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
   // Neutral for every scanned memory-access connect, a site's or a terminal's: the warning, and the number step's title.
   ApproveStartedYourself: {
     en: 'Only continue if you started this yourself, just now.',
-    fr: "Continuez seulement si vous avez commencé ceci vous-même, à l'instant.",
+    fr: "Continuez seulement si c'est vous qui venez de lancer ceci.",
     ptBr: 'Só continue se você mesmo começou isto, agora há pouco.',
     source: 'PROPOSED',
   },

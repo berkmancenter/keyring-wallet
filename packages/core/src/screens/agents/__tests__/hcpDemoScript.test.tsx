@@ -326,16 +326,16 @@ describe('the HCP V0 demo script, on Keyring', () => {
     fireEvent.changeText(connect.getByTestId(id('ConnectNumberField')), NUMBER)
     fireEvent.press(connect.getByTestId(id('ConnectNumberContinue')))
 
-    // 4. Approve, made simpler: what the agent says it wants, and "Reads:", on the main screen, each in Keyring's words from its detail (none
-    // of the VTA's summaries). The grant's end is already past by this phone's real clock (the fixture's day), so no
-    // "Until:" line: the term row stays on the main screen in Keyring's words. Details holds the rest, with Keyring's
-    // own not-signing-in line.
+    // 4. Approve, made simpler: what the agent says it wants, "Reads:" and "Until:" on the main screen, each in Keyring's
+    // words from its detail (none of the VTA's summaries), and no effect row there. Until's "how long" is read at the
+    // tests' fixed Date.now (jestSetup.js, 2024-01-01), so the fixture's end is 25478 hours ahead of it. Details holds
+    // the rest, with Keyring's own not-signing-in line.
     await waitFor(() => expect(connect.getByTestId(id('HcpApprove'))).toBeTruthy())
-    expect(connect.getAllByTestId(id('HcpApproveRow'))).toHaveLength(1)
+    expect(connect.queryAllByTestId(id('HcpApproveRow'))).toHaveLength(0)
     const main = [
       en('ApproveSiteWants', { site: NAME, description: 'tailor its answers' }),
       en('ApproveReads', { what: 'General preferences' }),
-      en('ApproveTermEnds', { time: formatAgentTime(Date.parse(GRANT_EXPIRES_AT)) }),
+      en('ApproveUntilHours', { time: formatAgentTime(Date.parse(GRANT_EXPIRES_AT)), n: '25478' }),
     ]
     main.forEach((line) => expect(connect.getByText(line)).toBeTruthy())
     const folded = [
@@ -345,7 +345,7 @@ describe('the HCP V0 demo script, on Keyring', () => {
     ]
     folded.forEach((line) => expect(connect.queryByText(line)).toBeNull())
     fireEvent.press(connect.getByTestId(id('HcpApproveDetailsToggle')))
-    expect(connect.getAllByTestId(id('HcpApproveRow'))).toHaveLength(4)
+    expect(connect.getAllByTestId(id('HcpApproveRow'))).toHaveLength(3)
     const worded = [...main, ...folded]
     worded.forEach((line) => expect(connect.getByText(line)).toBeTruthy())
     // The fixture's client summary happens to read as Keyring's own operator line; every other summary is gone.

@@ -2225,7 +2225,12 @@ describe('the HCP routes (backlog 4 part 5)', () => {
             { clientVid: HCP_CLIENT, uuid: 'x', threadId: 'urn:uuid:0f8c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f' },
             Date.now() + 5 * 60 * 1000
           )
-          const other = named({ state: 'approve', view: HCP_VIEW })
+          mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'approve', view: HCP_VIEW }))
+          const other = show(
+            <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />
+          )
+          fireEvent.press(other.getByTestId(id('HcpConnectLabelContinue')))
+          expect(isHeldForScan(pendingRequest)).toBe(false)
           expect(other.getByTestId(id('ConnectNotice'))).toBeTruthy()
           other.unmount()
         } finally {
