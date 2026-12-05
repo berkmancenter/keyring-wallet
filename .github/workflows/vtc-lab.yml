@@ -1,0 +1,107 @@
+name: VTC for the lab
+
+# Builds vtc-service, upstream's community server (the `vtc` binary), as a macOS arm64 debug binary for our own
+# agent-connect lab on the Mac mini. The lab's rooms need a newer VTC than the one it has (0.11.58), upstream publishes
+# no binary for the VTC, and the mini has no Docker for the lab's own VTC image (e2e/lab-agent-connect/hcp/vtc.Dockerfile).
+# Lab use only: the binary never runs on the Farm or for a person's data.
+#
+# The default is the VTC from the same upstream commit as the lab's HCP VTA (vta-service v0.95.0 = vtc-service v0.43.0),
+# so the room host and the VTA that mints room presentations speak the same rooms/* versions, as the lab's own VTC image
+# does (lab.config.json, hcp.vtc). The features are that image's: setup, website and tsp, with no OS keyring (a lab
+# binary run over ssh must never wait on a Keychain dialog) and no admin-ui (it needs a Node build).
+#
+# A pull request that changes this file builds the pinned release, so the binary exists before the file is on main.
+#
+#   gh workflow run vtc-lab.yml -R berkmancenter/keyring-wallet -f vti-ref=<full commit sha>
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/vtc-lab.yml
+  workflow_dispatch:
+    inputs:
+      vti-ref:
+        description: "verifiable-trust-infrastructure commit, a full sha (default: vtc-service v0.43.0)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  # vtc-service v0.43.0, the same commit as vta-service v0.95.0.
+  VTI_REF: 2c5ecbc1757857942c1a1492cfb75634dff3b31f
+  # The release VTI_REF is: the commit must be this tag's (checked below).
+  VTC_VERSION: "0.43.0"
+  # Built with --no-default-features. Upstream's rust-toolchain.toml picks the compiler.
+  FEATURES: setup,website,tsp
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - name: Which commit
+        id: name
+        shell: bash
+        # The input travels as an env value, never interpolated into the script; only a full commit sha is accepted,
+        # so a mutable branch name can never be built as if it were fixed.
+        env:
+          REF: ${{ inputs.vti-ref }}
+        run: |
+          ref="${REF:-$VTI_REF}"
+          [[ $ref =~ ^[0-9a-f]{40}$ ]] || { echo "::error::vti-ref must be a full 40-character commit sha, not \"$ref\""; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "artifact=vtc-macos-arm64-${ref:0:12}" >> "$GITHUB_OUTPUT"
+
+      # The pin is a release, never a stray commit: vtc-service-v<VTC_VERSION> must point at VTI_REF.
+      - name: The pin is the release tag's commit
+        if: steps.name.outputs.ref == env.VTI_REF
+        shell: bash
+        run: |
+          tag="vtc-service-v$VTC_VERSION"
+          # An annotated tag lists its tag object and, as "^{}", the commit it points at: the commit is what is pinned.
+          refs=$(git ls-remote https://github.com/OpenVTC/verifiable-trust-infrastructure "refs/tags/$tag^{}" "refs/tags/$tag")
+          sha=$(echo "$refs" | awk '$2 ~ /\^\{\}$/ {print $1}' | head -1)
+          [ -n "$sha" ] || sha=$(echo "$refs" | awk '{print $1}' | head -1)
+          [ -n "$sha" ] || { echo "::error::no tag $tag upstream"; exit 1; }
+          [ "$sha" = "$VTI_REF" ] || { echo "::error::$tag is $sha, but VTI_REF is $VTI_REF: move both together"; exit 1; }
+          echo "$tag = $VTI_REF"
+
+      - name: Check out VTI at that commit
+        uses: actions/checkout@v4
+        with:
+          repository: OpenVTC/verifiable-trust-infrastructure
+          ref: ${{ steps.name.outputs.ref }}
+          path: vti
+          persist-credentials: false
+
+      - name: Build vtc-service
+        working-directory: vti
+        run: |
+          # A debug build, as the VTA lab build is (vta-hcp-lab.yml: the release profile ran past the job's timeout).
+          # OpenSSL linked statically from Homebrew's openssl@3, so the binary runs on a lab Mac without that Homebrew path.
+          export OPENSSL_DIR="$(brew --prefix openssl@3)" OPENSSL_STATIC=1
+          cargo build --locked -p vtc-service --no-default-features --features "$FEATURES"
+          mkdir -p ../out && cp target/debug/vtc ../out/vtc
+
+      - name: The binary runs
+        shell: bash
+        run: |
+          file out/vtc
+          # Only system libraries: anything under /opt/homebrew or /usr/local would not load on another Mac.
+          otool -L out/vtc
+          if otool -L out/vtc | tail -n +2 | grep -E '/opt/homebrew|/usr/local'; then echo "::error::the binary links a Homebrew library"; exit 1; fi
+          ./out/vtc --version | tee out/version.txt
+          ./out/vtc --help > out/help.txt
+          head -20 out/help.txt
+          echo "sha256 $(shasum -a 256 out/vtc | cut -c1-64)  ref ${{ steps.name.outputs.ref }}  features $FEATURES (no defaults)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            out/vtc
+            out/version.txt
+          retention-days: 30
