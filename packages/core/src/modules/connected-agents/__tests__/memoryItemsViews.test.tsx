@@ -9,7 +9,7 @@
  *   the words as changed; "Don't add" sends nothing; over the limit "Add" is off and the sheet says it is too long;
  *   and each answer has its own line.
  */
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render, within } from '@testing-library/react-native'
 import React from 'react'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -24,8 +24,29 @@ jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 const id = (key: string) => testIdWithKey(key)
 const show = (node: React.ReactElement) => render(<BasicAppContext>{node}</BasicAppContext>)
 
-const DIET: MemoryItemView = { key: 'user/diet', title: 'Diet', text: 'Vegetarian since 2019' }
+const DIET: MemoryItemView = {
+  key: 'user/diet',
+  title: 'Diet',
+  text: 'Vegetarian since 2019',
+  record: true,
+  profileText: 'Vegetarian since 2019',
+}
 const NOTE: MemoryItemView = { key: 'user/note-abcdefghij', text: 'I prefer mornings.' }
+const FEEDBACK: MemoryItemView = {
+  key: 'feedback/terse-replies',
+  title: 'Terse replies',
+  text: 'Keep replies short.',
+  record: true,
+  profileText: 'Keep replies short.',
+}
+const PROJECT: MemoryItemView = {
+  key: 'project/launch',
+  title: 'Launch',
+  text: 'Ships in spring.',
+  record: true,
+  profileText: 'Ships in spring.',
+}
+const PLAIN: MemoryItemView = { key: 'note-abcdefghij', text: 'Plain words someone saved.' }
 const CREDENTIAL: MemoryItemView = { key: 'credential/urn%3Auuid%3A1', text: '{"vc":"…"}' }
 const ARCHIVE: MemoryItemView = { key: 'archive/user/diet/v1', text: 'An old copy' }
 
@@ -79,6 +100,55 @@ describe('MemoryItemsView', () => {
     const view = show(<MemoryItemsView items={[CREDENTIAL, ARCHIVE, NOTE]} onAddToProfile={jest.fn()} />)
     expect(view.getAllByTestId(id('MemoryItemRow'))).toHaveLength(3)
     expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(1)
+  })
+
+  it('offered on a user/ item; never on a feedback/ or project/ item, even where offered', () => {
+    const onAddToProfile = jest.fn()
+    // A plain value under feedback/ too: the key alone rules it out.
+    const plainFeedback: MemoryItemView = { key: 'feedback/plain', text: 'Plain feedback words' }
+    const view = show(
+      <MemoryItemsView items={[FEEDBACK, DIET, PROJECT, plainFeedback]} onAddToProfile={onAddToProfile} />
+    )
+    expect(view.getAllByTestId(id('MemoryItemRow'))).toHaveLength(4)
+    // The two working notes are still listed, just not offered.
+    expect(view.getByText('Terse replies')).toBeTruthy()
+    expect(view.getByText('Launch')).toBeTruthy()
+    const buttons = view.getAllByTestId(id('MemoryItemAddToProfile'))
+    expect(buttons).toHaveLength(1)
+    fireEvent.press(buttons[0])
+    expect(onAddToProfile).toHaveBeenCalledWith(DIET)
+  })
+
+  it('CONTROL: a plain value (not a record) under another key is offered', () => {
+    const onAddToProfile = jest.fn()
+    const view = show(<MemoryItemsView items={[FEEDBACK, PLAIN]} onAddToProfile={onAddToProfile} />)
+    const buttons = view.getAllByTestId(id('MemoryItemAddToProfile'))
+    expect(buttons).toHaveLength(1)
+    fireEvent.press(buttons[0])
+    expect(onAddToProfile).toHaveBeenCalledWith(PLAIN)
+  })
+
+  it('an item added this session shows a check and "On your profile", and no "Add to my profile"', () => {
+    const view = show(
+      <MemoryItemsView items={[DIET, NOTE]} onAddToProfile={jest.fn()} addedKeys={new Set([DIET.key])} />
+    )
+    const added = view.getAllByTestId(id('MemoryItemOnProfile'))
+    expect(added).toHaveLength(1)
+    expect(
+      within(view.getAllByTestId(id('MemoryItemRow'))[0]).getByText('ConnectedAgents.AddToProfileAdded')
+    ).toBeTruthy()
+    expect(within(added[0]).UNSAFE_queryAllByProps({ name: 'check-circle' }).length).toBeGreaterThan(0)
+    // Only the item not added keeps the button.
+    const buttons = view.getAllByTestId(id('MemoryItemAddToProfile'))
+    expect(buttons).toHaveLength(1)
+    expect(within(view.getAllByTestId(id('MemoryItemRow'))[0]).queryByTestId(id('MemoryItemAddToProfile'))).toBeNull()
+  })
+
+  it('CONTROL: with nothing added, no item says "On your profile"', () => {
+    const view = show(<MemoryItemsView items={[DIET, NOTE]} onAddToProfile={jest.fn()} addedKeys={new Set()} />)
+    expect(view.queryByTestId(id('MemoryItemOnProfile'))).toBeNull()
+    expect(view.queryByText('ConnectedAgents.AddToProfileAdded')).toBeNull()
+    expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(2)
   })
 })
 

@@ -4,10 +4,13 @@
  *
  * - {@link listMemoryItems}: every page of `vta/memory/list/0.3` with values, deleted items (tombstones), `archive/` and
  *   `credential/` keys left out, newest first.
- * - {@link itemWords}: what a row shows of a value: a value in the plugin's record shape by its `name` and
- *   `description`, any other value by its text.
+ * - {@link itemWords}: what a row shows of a value: a value in the plugin's record shape by its `name` and the first
+ *   line of its {@link profileText}, any other value by its text.
+ * - {@link profileText}: what "Add to my profile" starts with: a record's `body` without the agent's own guidance (its
+ *   "Why:" and "How to apply:" lines), never its `description` (the agent's recall cue).
  * - {@link addToProfileOffered}: "Add to my profile" is offered on an item only in a memory bound to one of this phone's
- *   agents, never on an `archive/` or `credential/` key, and only where the VTA serves HCP.
+ *   agents, only on a fact about the person ({@link profileFact}: a `user/` key, or a value that is not a record), never
+ *   on an `archive/`, `credential/`, `feedback/`, `project/` or `reference/` key, and only where the VTA serves HCP.
  *
  * Nothing here logs a key, a value or a context id.
  *
@@ -34,8 +37,12 @@ export type MemoryItemView = {
   key: string
   /** The record's `name`, for a value in the plugin's record shape; absent for any other value. */
   title?: string
-  /** The record's `description` (else its `body`), or the value's text. */
+  /** The first line of the record's {@link profileText} (its name when that is empty), or the value's text. */
   text: string
+  /** Present only on a value in the plugin's record shape. */
+  record?: true
+  /** A record's {@link profileText}, what "Add to my profile" starts with; any other value starts with its `text`. */
+  profileText?: string
   /** The write that produced this version, as the VTA gives it (ISO 8601). */
   updatedAt?: string
 }
@@ -47,12 +54,58 @@ export const isOpenKey = (key: string): boolean => !HIDDEN_KEY_PREFIXES.some((pr
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 
+type PluginRecord = { name: string; description: string; body?: unknown }
+
 /**
- * What a row shows of a value. The plugin (`vta-agent-memory`, `src/record.rs`'s `MemoryRecord`) stores a JSON object
- * with a `name`, a one-line `description` and a `body`: shown by its name, then its description (its body when the
- * description is empty). Any other value, JSON or not, is shown as its text.
+ * The value as the plugin's record (`vta-agent-memory`, `src/record.rs`'s `MemoryRecord`: a JSON object with a
+ * `name`, a one-line `description` and a `body`), or undefined for any other value, JSON or not.
  */
-export function itemWords(value: string): { title?: string; text: string } {
+function pluginRecord(value: string): PluginRecord | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    return undefined
+  }
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    !Array.isArray(parsed) &&
+    typeof (parsed as { name?: unknown }).name === 'string' &&
+    typeof (parsed as { description?: unknown }).description === 'string'
+  )
+    return parsed as PluginRecord
+  return undefined
+}
+
+/**
+ * A line of the agent's own guidance in a record's body: one that starts, after any markdown marks (`**`, `*`, `-`,
+ * `#`), with "Why:" or "How to apply:", in any case. The plugin's skill (`skills/agent-memory/SKILL.md`) asks for both
+ * in a `feedback` or `project` body; they say how the agent should act, not a fact about the person.
+ */
+const GUIDANCE_LINE = /^[\s*#-]*(?:why|how to apply)\s*\**\s*:/i
+
+/**
+ * What "Add to my profile" starts with (§3.19, the bridge). For a value in the plugin's record shape: its `body` up to
+ * the first guidance line ({@link GUIDANCE_LINE}), every line from it on left out, trimmed; its `name` when that leaves
+ * nothing. Never its `description`: that is the agent's recall cue ("would I want this loaded right now?"), not the
+ * fact. Any other value: its text, trimmed.
+ */
+export function profileText(value: string): string {
+  const record = pluginRecord(value)
+  if (!record) return value.trim()
+  const lines = text(record.body).split(/\r?\n/)
+  const guidance = lines.findIndex((line) => GUIDANCE_LINE.test(line))
+  const fact = (guidance === -1 ? lines : lines.slice(0, guidance)).join('\n').trim()
+  return fact === '' ? text(record.name) : fact
+}
+
+/**
+ * A value as it was written, for showing what a reader read ("What it read", `hcp/whatItSaw/notes.ts`): a plugin
+ * record (`vta-agent-memory`'s `MemoryRecord`) by its name, then its description (its body when the description is
+ * empty), any other value by its text. Unlike {@link itemWords}, nothing is left out: it shows what was read.
+ */
+export function recordWords(value: string): { title?: string; text: string } {
   let parsed: unknown
   try {
     parsed = JSON.parse(value)
@@ -73,6 +126,23 @@ export function itemWords(value: string): { title?: string; text: string } {
     return name === '' ? { text: words } : { title: name, text: words }
   }
   return { text: value.trim() }
+}
+
+/**
+ * What a row shows of a value. A value in the plugin's record shape is shown by its name, then the first line of its
+ * {@link profileText} (the name alone when the body holds no fact), and carries `record` and `profileText`. Any other
+ * value, JSON or not, is shown as its text.
+ */
+export function itemWords(value: string): Pick<MemoryItemView, 'title' | 'text' | 'record' | 'profileText'> {
+  const record = pluginRecord(value)
+  if (!record) return { text: value.trim() }
+  const name = text(record.name)
+  const fact = profileText(value)
+  const words = fact === name ? '' : fact.split('\n')[0].trim()
+  if (words === '') return { text: name, record: true, profileText: fact }
+  return name === ''
+    ? { text: words, record: true, profileText: fact }
+    : { title: name, text: words, record: true, profileText: fact }
 }
 
 const at = (iso: string | undefined) => (iso === undefined ? NaN : Date.parse(iso))
@@ -145,10 +215,35 @@ export function boundToAnAgent(records: readonly AgentConnection[], memoryId: st
 }
 
 /**
- * "Add to my profile" on one item (§3.19): only in a memory bound to one of this phone's agents, never on an
- * `archive/` or `credential/` key, and only where the VTA serves HCP (`useHcpLane()` is `'hcp'`, the gate "Add a note"
- * is drawn under).
+ * Keys never offered for the profile: the plugin's `<type>/<slug>` keys (`src/record.rs`'s `MemoryKey`) for guidance
+ * on how to work (`feedback/`), ongoing work (`project/`) and pointers elsewhere (`reference/`). They are the agent's
+ * working notes, not facts about the person. Matched in any case, as the plugin reads a type.
  */
-export function addToProfileOffered(facts: { key: string; memoryBound: boolean; hcpServed: boolean }): boolean {
-  return facts.memoryBound && facts.hcpServed && isOpenKey(facts.key)
+export const NOT_PROFILE_KEY_PREFIXES: readonly string[] = ['feedback/', 'project/', 'reference/']
+
+/** The plugin's key for a fact about the person: who they are, their standing preferences. */
+export const PROFILE_KEY_PREFIX = 'user/'
+
+/**
+ * Whether an item is a fact about the person, the only kind "Add to my profile" is offered on: an open key
+ * ({@link isOpenKey}), not under {@link NOT_PROFILE_KEY_PREFIXES}, and either under {@link PROFILE_KEY_PREFIX} or a
+ * value that is not a plugin record (plain words someone saved). A record under any other key is not offered.
+ */
+export function profileFact(item: Pick<MemoryItemView, 'key' | 'record'>): boolean {
+  if (!isOpenKey(item.key)) return false
+  const lower = item.key.toLowerCase()
+  if (NOT_PROFILE_KEY_PREFIXES.some((prefix) => lower.startsWith(prefix))) return false
+  return item.key.startsWith(PROFILE_KEY_PREFIX) || item.record !== true
+}
+
+/**
+ * "Add to my profile" on one item (§3.19): only in a memory bound to one of this phone's agents, only on a fact about
+ * the person ({@link profileFact}), and only where the VTA serves HCP (`useHcpLane()` is `'hcp'`, the gate "Add a
+ * note" is drawn under).
+ */
+export function addToProfileOffered(
+  item: Pick<MemoryItemView, 'key' | 'record'>,
+  where: { memoryBound: boolean; hcpServed: boolean }
+): boolean {
+  return where.memoryBound && where.hcpServed && profileFact(item)
 }

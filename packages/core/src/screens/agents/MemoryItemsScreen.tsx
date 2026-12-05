@@ -3,11 +3,13 @@
  * `useMemoryItems(memoryId)`, opened from a row of "Your memories". A container only: it reads hooks and passes props.
  *
  * "Add to my profile" (§3.19, the bridge until the VTA serves one store) is drawn on an item only where
- * `addToProfileOffered` says so: the memory is bound to one of this phone's agents (`useMemoryBoundToAgent`), the key
- * is not under `archive/` or `credential/`, and the VTA serves HCP (`useHcpLane()` is `'hcp'`, the gate "Notes about
- * you" and "Add a note" are drawn under). Its sheet's "Add" calls only "Add a note"'s own save,
- * `useHcpActions().newMemory`, with the words as the person left them: an HCP note (`hcp/entries/create`,
- * `general_preferences`). Nothing is sent before "Add"; adding the same item twice makes two notes.
+ * `addToProfileOffered` says so: the memory is bound to one of this phone's agents (`useMemoryBoundToAgent`), the item
+ * is a fact about the person (`profileFact`: a `user/` key or a value that is not a record), and the VTA serves HCP
+ * (`useHcpLane()` is `'hcp'`, the gate "Notes about you" and "Add a note" are drawn under). Its sheet starts with the
+ * item's `profileText` (a record's fact, never the agent's description or guidance), and its "Add" calls only "Add a
+ * note"'s own save, `useHcpActions().newMemory`, with the words as the person left them: an HCP note
+ * (`hcp/entries/create`, `general_preferences`). Nothing is sent before "Add". An item added reads "On your profile"
+ * for the rest of the session (`addedToProfile.ts`), so it is not offered again.
  *
  * Registered beside "Your memories" in both stacks that show it (`MyAgentStack`, `VtaStack`), only with the agent
  * connect switch on. The HCP ports `useHcpActions` needs are mounted by `ConnectedAgentsRoot` only with HCP on, which
@@ -18,6 +20,7 @@ import React, { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Modal } from 'react-native'
 
+import { markAddedToProfile, useAddedToProfile } from '../../modules/connected-agents/addedToProfile'
 import { useMemoryBoundToAgent, useMemoryItems } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { useHcpActions } from '../../modules/connected-agents/hcp/hooks'
 import { useHcpLane } from '../../modules/connected-agents/hcp/useHcpLane'
@@ -30,15 +33,26 @@ import { hcpMemoryLanguageOf } from './HcpNewMemoryScreen'
 
 type MemoryItemsScreenProps = StackScreenProps<MyAgentStackParams, Screens.MemoryItems>
 
-/** The sheet with "Add a note"'s save: mounted only where the VTA serves HCP, so the HCP ports are there. */
-const AddToProfile: React.FC<{ item: MemoryItemView; onClose: () => void }> = ({ item, onClose }) => {
+/**
+ * The sheet with "Add a note"'s save: mounted only where the VTA serves HCP, so the HCP ports are there. A save that
+ * comes back `ok` is recorded for this session, so the item reads "On your profile".
+ */
+const AddToProfile: React.FC<{ memoryId: string; item: MemoryItemView; onClose: () => void }> = ({
+  memoryId,
+  item,
+  onClose,
+}) => {
   const { i18n } = useTranslation()
   const { newMemory } = useHcpActions()
   const onAdd = useCallback(
-    (text: string) => newMemory({ text, language: hcpMemoryLanguageOf(i18n?.language ?? 'en'), now: new Date() }),
-    [newMemory, i18n?.language]
+    async (text: string) => {
+      const result = await newMemory({ text, language: hcpMemoryLanguageOf(i18n?.language ?? 'en'), now: new Date() })
+      if (result.ok) markAddedToProfile(memoryId, item.key)
+      return result
+    },
+    [newMemory, i18n?.language, memoryId, item.key]
   )
-  return <AddToProfileSheet initialText={item.text} onAdd={onAdd} onClose={onClose} />
+  return <AddToProfileSheet initialText={item.profileText ?? item.text} onAdd={onAdd} onClose={onClose} />
 }
 
 const MemoryItemsScreen: React.FC<MemoryItemsScreenProps> = ({ route }) => {
@@ -46,6 +60,7 @@ const MemoryItemsScreen: React.FC<MemoryItemsScreenProps> = ({ route }) => {
   const { items, failed, refresh } = useMemoryItems(memoryId)
   const memoryBound = useMemoryBoundToAgent(memoryId)
   const hcpServed = useHcpLane() === 'hcp'
+  const addedKeys = useAddedToProfile(memoryId)
   const [adding, setAdding] = useState<MemoryItemView>()
   const offered = memoryBound && hcpServed
   const close = useCallback(() => setAdding(undefined), [])
@@ -56,10 +71,11 @@ const MemoryItemsScreen: React.FC<MemoryItemsScreenProps> = ({ route }) => {
         failed={failed}
         onTryAgain={() => void refresh()}
         onAddToProfile={offered ? setAdding : undefined}
+        addedKeys={addedKeys}
       />
-      {adding && addToProfileOffered({ key: adding.key, memoryBound, hcpServed }) ? (
+      {adding && addToProfileOffered(adding, { memoryBound, hcpServed }) ? (
         <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-          <AddToProfile item={adding} onClose={close} />
+          <AddToProfile memoryId={memoryId} item={adding} onClose={close} />
         </Modal>
       ) : null}
     </>

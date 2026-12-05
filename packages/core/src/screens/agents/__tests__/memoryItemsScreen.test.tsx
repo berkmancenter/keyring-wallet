@@ -9,7 +9,7 @@
  *   app's language; nothing is sent before it, and "Don't add" sends nothing.
  * - "Your memories": a row opens this screen for that memory, titled by its name (an unnamed one has none).
  */
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import React from 'react'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
@@ -17,8 +17,9 @@ import {
   ConnectedAgentsProvider,
   type ConnectedAgentsServices,
 } from '../../../modules/connected-agents/ConnectedAgentsProvider'
+import { resetAddedToProfile } from '../../../modules/connected-agents/addedToProfile'
 import type { HcpAddMemoryInput, HcpAddMemoryResult } from '../../../modules/connected-agents/hcp/newMemory'
-import type { MemoryItemsResult } from '../../../modules/connected-agents/memoryItems'
+import { itemWords, type MemoryItemsResult } from '../../../modules/connected-agents/memoryItems'
 import { agentRecord } from '../../../modules/connected-agents/testing/fixtures'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
@@ -41,7 +42,14 @@ const UNBOUND = 'keyring-memory-unb0und00'
 const ITEMS: MemoryItemsResult = {
   ok: true,
   items: [
-    { key: 'user/diet', title: 'Diet', text: 'Vegetarian since 2019', updatedAt: '2026-12-02T10:00:00Z' },
+    {
+      key: 'user/diet',
+      title: 'Diet',
+      text: 'Vegetarian since 2019',
+      record: true,
+      profileText: 'Vegetarian since 2019',
+      updatedAt: '2026-12-02T10:00:00Z',
+    },
     { key: 'user/note-abcdefghij', text: 'I prefer mornings.', updatedAt: '2026-12-01T10:00:00Z' },
   ],
 }
@@ -73,7 +81,23 @@ const screen = (memoryId: string, given = services()) =>
 beforeEach(() => {
   mockLane.current = 'hcp'
   mockNewMemory.mockReset()
+  resetAddedToProfile()
 })
+
+/** The coordinator's case: a real record as the plugin writes one, with the agent's cue and guidance in it. */
+const FOOD_VALUE = JSON.stringify({
+  v: 2,
+  name: 'Food preferences',
+  type: 'user',
+  description: 'Load when choosing or suggesting food',
+  body: 'Vegetarian, no peanuts.\n\n**Why:** they told me at lunch.\n**How to apply:** suggest veggie places.',
+  links: [],
+  updatedAt: '2026-12-05T00:00:00Z',
+})
+const FOOD: MemoryItemsResult = {
+  ok: true,
+  items: [{ key: 'user/food-preferences', ...itemWords(FOOD_VALUE), updatedAt: '2026-12-05T00:00:00Z' }],
+}
 
 describe('MemoryItemsScreen', () => {
   it("lists the memory's items, read for that memory", async () => {
@@ -155,6 +179,93 @@ describe('MemoryItemsScreen', () => {
     expect(view.getByText('ConnectedAgents.AddToProfileDone')).toBeTruthy()
   })
 
+  it('a real plugin record: the row and the sheet show only the fact, nothing of the description or the Why/How lines', async () => {
+    const view = screen(BOUND, services({ listMemoryItems: jest.fn(async () => FOOD) }))
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(1))
+    expect(view.getByText('Food preferences')).toBeTruthy()
+    expect(view.getByText('Vegetarian, no peanuts.')).toBeTruthy()
+    expect(view.queryByText(/Load when/)).toBeNull()
+    fireEvent.press(view.getByTestId(id('MemoryItemAddToProfile')))
+    expect(view.getByTestId(id('AddToProfileText')).props.value).toBe('Vegetarian, no peanuts.')
+    expect(mockNewMemory).not.toHaveBeenCalled()
+  })
+
+  it('the sheet starts with the whole fact, every line of it; the row shows its first line', async () => {
+    const value = JSON.stringify({
+      v: 2,
+      name: 'Food preferences',
+      type: 'user',
+      description: 'Load when choosing or suggesting food',
+      body: 'Vegetarian, no peanuts.\nNo shellfish either.\nWhy: they said so.',
+      links: [],
+      updatedAt: '2026-12-05T00:00:00Z',
+    })
+    const listMemoryItems = jest.fn(
+      async (): Promise<MemoryItemsResult> => ({
+        ok: true,
+        items: [{ key: 'user/food-preferences', ...itemWords(value) }],
+      })
+    )
+    const view = screen(BOUND, services({ listMemoryItems }))
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(1))
+    expect(view.getByText('Vegetarian, no peanuts.')).toBeTruthy()
+    expect(view.queryByText(/No shellfish/)).toBeNull()
+    fireEvent.press(view.getByTestId(id('MemoryItemAddToProfile')))
+    expect(view.getByTestId(id('AddToProfileText')).props.value).toBe('Vegetarian, no peanuts.\nNo shellfish either.')
+  })
+
+  it('feedback/ and project/ items are listed but not offered; CONTROL: a plain value beside them is', async () => {
+    const record = (name: string, type: string) =>
+      JSON.stringify({ v: 2, name, type, description: 'cue', body: `${name} body`, links: [], updatedAt: 'x' })
+    const listMemoryItems = jest.fn(
+      async (): Promise<MemoryItemsResult> => ({
+        ok: true,
+        items: [
+          { key: 'feedback/terse', ...itemWords(record('Terse', 'feedback')) },
+          { key: 'project/launch', ...itemWords(record('Launch', 'project')) },
+          { key: 'note-abcdefghij', ...itemWords('Plain words') },
+        ],
+      })
+    )
+    const view = screen(BOUND, services({ listMemoryItems }))
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(1))
+    expect(view.getAllByTestId(id('MemoryItemRow'))).toHaveLength(3)
+    fireEvent.press(view.getByTestId(id('MemoryItemAddToProfile')))
+    expect(view.getByTestId(id('AddToProfileText')).props.value).toBe('Plain words')
+  })
+
+  it('after a successful Add the item reads "On your profile" with no button, even after the sheet closes', async () => {
+    mockNewMemory.mockResolvedValue({ ok: true, entry: {} })
+    const view = screen(BOUND)
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(2))
+    fireEvent.press(view.getAllByTestId(id('MemoryItemAddToProfile'))[0])
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AddToProfileAdd')))
+    })
+    fireEvent.press(view.getByTestId(id('AddToProfileDone')))
+    expect(view.queryByTestId(id('AddToProfileSheet'))).toBeNull()
+    const rows = view.getAllByTestId(id('MemoryItemRow'))
+    expect(within(rows[0]).getByTestId(id('MemoryItemOnProfile'))).toBeTruthy()
+    expect(within(rows[0]).getByText('ConnectedAgents.AddToProfileAdded')).toBeTruthy()
+    expect(within(rows[0]).queryByTestId(id('MemoryItemAddToProfile'))).toBeNull()
+    // The other item is untouched.
+    expect(within(rows[1]).getByTestId(id('MemoryItemAddToProfile'))).toBeTruthy()
+  })
+
+  it('CONTROL: a failed Add keeps the button and never says "On your profile"', async () => {
+    mockNewMemory.mockResolvedValue({ ok: false, unreachable: true, message: { key: 'MemoryNotSaved' } })
+    const view = screen(BOUND)
+    await waitFor(() => expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(2))
+    fireEvent.press(view.getAllByTestId(id('MemoryItemAddToProfile'))[0])
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('AddToProfileAdd')))
+    })
+    expect(view.getByText('ConnectedAgents.AddToProfileFailed')).toBeTruthy()
+    fireEvent.press(view.getByTestId(id('AddToProfileDontAdd')))
+    expect(view.queryByTestId(id('MemoryItemOnProfile'))).toBeNull()
+    expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(2)
+  })
+
   it(`"Don't add" closes the sheet and sends nothing`, async () => {
     const view = screen(BOUND)
     await waitFor(() => expect(view.getAllByTestId(id('MemoryItemAddToProfile'))).toHaveLength(2))
@@ -201,6 +312,30 @@ describe('"Your memories" opens a memory', () => {
     // CONTROL: "Delete" on a row does not open it.
     navigate.mockClear()
     fireEvent.press(view.getAllByTestId(id('MemoriesListDelete'))[0])
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('a tap on the row, its name or its count, opens it; Delete opens the confirm sheet and not the memory', async () => {
+    const navigate = jest.fn()
+    const view = render(
+      <BasicAppContext>
+        <ConnectedAgentsProvider services={listed([{ id: BOUND, name: 'Education' }])}>
+          <AgentMemoriesScreen
+            {...({ route: { params: undefined }, navigation: { navigate } } as unknown as React.ComponentProps<
+              typeof AgentMemoriesScreen
+            >)}
+          />
+        </ConnectedAgentsProvider>
+      </BasicAppContext>
+    )
+    await waitFor(() => expect(view.getAllByTestId(id('MemoriesListOpen'))).toHaveLength(1))
+    fireEvent.press(view.getByText('Education'))
+    expect(navigate).toHaveBeenLastCalledWith(Screens.MemoryItems, { memoryId: BOUND, name: 'Education' })
+    navigate.mockClear()
+    await act(async () => {
+      fireEvent.press(view.getByTestId(id('MemoriesListDelete')))
+    })
+    await waitFor(() => expect(view.getByTestId(id('DeleteMemorySheet'))).toBeTruthy())
     expect(navigate).not.toHaveBeenCalled()
   })
 })

@@ -24,7 +24,7 @@
  *
  * @module connected-agents/hcp/whatItSaw/notes
  */
-import { itemWords } from '../../memoryItems'
+import { recordWords as itemWords } from '../../memoryItems'
 import type { HcpManagementFailure, HcpManagementPort, HcpMemoryEntry } from '../memories/managementPort'
 import { whatItSawNoteKey, type WhatItSawNote } from './view'
 
