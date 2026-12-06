@@ -12,12 +12,18 @@
 C_ADMIN_CRED=${C_ADMIN_CRED_FILE:-${C_ADMIN_CRED:-}}
 need STUDENT_SLUG STUDENT_DID STUDENT_URL STUDENT_PNM_HOME TEACHER_SLUG TEACHER_DID TEACHER_URL TEACHER_PNM_HOME \
   C_DID C_NAME C_REST C_ADMIN_CRED PNM_BIN TUTOR_BIN TUTOR_HOME CLASSROOM_SITE_MEDIATOR_DID
-# The community admin's step-up approver: a FILE holding its 32-byte hex seed (vtc-admin.mjs approver-redeem writes one),
-# passed to vtc-admin.mjs as VTC_STEPUP_APPROVER_SEED. Room create, members/add and members/remove take the bound step-up.
-if [ -n "${CLASSROOM_STEPUP_APPROVER_SEED:-}" ]; then
-  [ -f "$CLASSROOM_STEPUP_APPROVER_SEED" ] && [ -r "$CLASSROOM_STEPUP_APPROVER_SEED" ] \
-    || die "CLASSROOM_STEPUP_APPROVER_SEED names no readable file: it is the path of the approver's seed file, not the seed"
+# The community admin's step-up approver: the PATH of a file holding its 32-byte hex seed (vtc-admin.mjs approver-redeem
+# writes one). One name for it, the one vtc-admin.mjs reads: VTC_STEPUP_APPROVER_SEED. CLASSROOM_STEPUP_APPROVER_SEED is
+# taken as the same, and two different files under the two names stop the leg. The room calls take the bound step-up.
+if [ -n "${CLASSROOM_STEPUP_APPROVER_SEED:-}" ] && [ -n "${VTC_STEPUP_APPROVER_SEED:-}" ] && [ "$CLASSROOM_STEPUP_APPROVER_SEED" != "$VTC_STEPUP_APPROVER_SEED" ]; then
+  die "VTC_STEPUP_APPROVER_SEED and CLASSROOM_STEPUP_APPROVER_SEED name two files: set only VTC_STEPUP_APPROVER_SEED"
 fi
+VTC_STEPUP_APPROVER_SEED=${VTC_STEPUP_APPROVER_SEED:-${CLASSROOM_STEPUP_APPROVER_SEED:-}}
+if [ -n "$VTC_STEPUP_APPROVER_SEED" ]; then
+  [ -f "$VTC_STEPUP_APPROVER_SEED" ] && [ -r "$VTC_STEPUP_APPROVER_SEED" ] \
+    || die "VTC_STEPUP_APPROVER_SEED names no readable file: it is the path of the approver's seed file, not the seed"
+fi
+export VTC_STEPUP_APPROVER_SEED
 APK=${APK_ON:-}; [ -f "$APK" ] || APK=$APK_OFF
 leg_begin classroom "$(shasum -a 256 "$APK" | cut -c1-12)" "$APK"
 T0=$(stamp)
@@ -33,8 +39,8 @@ mkdir -p "$CLASS_HOME" "$TUTOR_RUN_HOME"
 # pnm on each runner, with that runner's own home (its admin identity lives there).
 spnm() { PNM_HOME=$STUDENT_PNM_HOME VTI_SECURE_STORE=file pnm "$STUDENT_SLUG" "$@"; }
 tpnm() { PNM_HOME=$TEACHER_PNM_HOME VTI_SECURE_STORE=file pnm "$TEACHER_SLUG" "$@"; }
-# The community's admin, with the step-up approver when the env names one (room create, members/add).
-cadmin() { VTC_STEPUP_APPROVER_SEED=${CLASSROOM_STEPUP_APPROVER_SEED:-} c_admin "$@"; }
+# The community's admin; vtc-admin.mjs reads the exported VTC_STEPUP_APPROVER_SEED for the room calls' step-up.
+cadmin() { c_admin "$@"; }
 
 # The student phone's admin DID, from the state file; empty when there is none.
 phone_did() { [ -f "$PHONE_STATE" ] && python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j.get("phoneDid","") if j.get("vtaDid")==sys.argv[2] else "")' "$PHONE_STATE" "$STUDENT_DID" 2>/dev/null; }
@@ -69,7 +75,9 @@ fin() {
   while read -r room did; do
     echo "  curator …${did: -16} off room …${room: -12}: $(cadmin room-member-remove "$room" "$did" "classroom gate cleanup" | grep -oE -- '-> [0-9]+' | tail -1)"
   done < <(grep -hE '^CURATOR_GRANT ' "$LEG_DIR/classroom.out" 2>/dev/null | awk '{print $2, $3}' | sort -u)
+  # An active room is refused removal (wrongState): archived first (noAccess: its credentials withdrawn), then removed.
   for room in $(grep -hE '^CLASSROOM_ROOM ' "$LEG_DIR/classroom.out" 2>/dev/null | awk '{print $2}' | sort -u); do
+    echo "  room …${room: -12} archived: $(cadmin room-archive "$room" noAccess "classroom gate cleanup" | grep -oE -- '-> [0-9]+' | tail -1)"
     echo "  room …${room: -12} removed: $(cadmin room-remove "$room" 0 "classroom gate cleanup" | grep -oE -- '-> [0-9]+' | tail -1)"
   done
   # Both personas off C.
@@ -162,7 +170,7 @@ start_site 8789 "$SCHOOL_B_NAME" "$SCHOOL_B_EXPIRES_IN" SCHOOL_FIELDS=$SCHOOL_B_
 CLASSROOM_LEG_ROWS="link-student=$LS,link-teacher=$LT" STUDENT_SERIAL=emulator-5576 TEACHER_SERIAL=emulator-5578 \
   STUDENT_SYSTEM_PORT=8276 TEACHER_SYSTEM_PORT=8278 APPIUM_PORT=4766 PAIR_APPIUM_PORT=4768 PAIR_SYSTEM_PORT=8286 FINGER=1 \
   E2E_APP_ID=$BID E2E_RELEASE=1 E2E_KEEP_APP=1 E2E_RUN_DIR=$LEG_DIR STUDENT_DID=$STUDENT_DID STUDENT_AVD=$STUDENT_AVD \
-  C_DID=$C_DID C_NAME=$C_NAME C_ADMIN="$C_REST $C_DID $C_ADMIN_CRED" VTC_STEPUP_APPROVER_SEED=${CLASSROOM_STEPUP_APPROVER_SEED:-} \
+  C_DID=$C_DID C_NAME=$C_NAME C_ADMIN="$C_REST $C_DID $C_ADMIN_CRED" VTC_STEPUP_APPROVER_SEED=$VTC_STEPUP_APPROVER_SEED \
   TUTOR_BIN=$TUTOR_BIN TUTOR_HOME=$TUTOR_RUN_HOME GRANTER_DID=$PHONE_DID PHONE_ADMIN_DID=$PHONE_DID \
   SCHOOL_A_URL=http://127.0.0.1:8788/ SCHOOL_A_NAME="$SCHOOL_A_NAME" SCHOOL_A_EXPIRES_IN=$SCHOOL_A_EXPIRES_IN \
   SCHOOL_A_FIELDS=$SCHOOL_A_FIELDS SCHOOL_A_PURPOSE="$SCHOOL_A_PURPOSE" \

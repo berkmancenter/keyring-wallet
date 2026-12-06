@@ -99,7 +99,7 @@ The cleanup runs in `fin()` and in the driver's `cleanup()`:
 
 - Riverside is revoked, and Tutor is revoked on the phone.
 - `serve` and the daemon are stopped.
-- The curator grants are taken back (`room-member-remove`) and the room is removed (`room-remove … 0`).
+- The curator grants are taken back (`room-member-remove`). The room is archived (`room-archive … noAccess`), because an active room is refused removal (`wrongState`), then removed (`room-remove … 0`).
 - Both personas are removed from C (`JOIN_MEMBER` lines).
 - On the teacher runner, the phone keys made since T0 are removed (`keys_since`). On the student runner, every entry made since T0 is removed except the student phone's own key.
 - The sites are stopped, the teacher's app is uninstalled, and both emulators are stopped.
@@ -148,7 +148,7 @@ All of these come from the gate's env file (`$GATE_ENV`). None is in the reposit
 | `TEACHER_SLUG`, `TEACHER_DID`, `TEACHER_URL`, `TEACHER_PNM_HOME` | the teacher's runner |
 | `PNM_BIN` | pnm, the same for both |
 | `C_DID`, `C_NAME`, `C_REST`, `C_ADMIN_CRED_FILE` (or `C_ADMIN_CRED`) | the lab community, its VTC's `/v1` base, its admin's credential (`{did, privateKeyMultibase}`) |
-| `CLASSROOM_STEPUP_APPROVER_SEED` | the PATH of a file holding the 32-byte hex seed of a did:key enrolled as the C admin's step-up approver (made once with `vtc-admin.mjs approver-redeem`, see One-time setup). Room create, members/add and members/remove ask for a step-up bound to the request; without it, the refusal and the admin console's link are printed, and the room rows fail |
+| `VTC_STEPUP_APPROVER_SEED` | the name vtc-admin.mjs reads (`CLASSROOM_STEPUP_APPROVER_SEED` is taken as the same; two different files under the two names stop the leg): the PATH of a file holding the 32-byte hex seed of a did:key enrolled as the C admin's step-up approver (made once with `vtc-admin.mjs approver-redeem`, see One-time setup). Room create, members/add and members/remove ask for a step-up bound to the request; without it, the refusal and the admin console's link are printed, and the room rows fail |
 | `TUTOR_BIN` | the plugin's binary, fork.14, built with HCP (it also runs the school sites unless `HCP_SITE_PLUGIN` names another) |
 | `TUTOR_HOME` | a folder for the Tutor's homes, one per run (`run-<stamp>`) |
 | `CLASSROOM_SITE_MEDIATOR_DID` | the mediator for the sites' one-scan codes |
@@ -181,7 +181,7 @@ Ports:
 6. **The community C and its admin's step-up approver.** The admin credential file is `C_ADMIN_CRED_FILE`. The room calls take a step-up bound to each request. An admin with no step-up factor is refused (`403 permissionDenied`, "step-up required … who holds no step-up factor at this community"), so the admin needs an enrolled approver, made once:
    1. When the admin is granted at the community, the admin console shows its requester an approver invite, once: a URL `…/admin/enrol-approver#token=…` and a claim code.
    2. Run `node tsp-reference/ref-20-local-vetting/vtc-admin.mjs "$C_REST" "$C_DID" "$C_ADMIN_CRED_FILE" approver-redeem '<the URL>' '<the claim code>' <seed file>`. It mints a fresh approver did:key, writes its seed to `<seed file>` (mode 600, never over an existing file), and redeems the invite as the admin.
-   3. Set `CLASSROOM_STEPUP_APPROVER_SEED=<seed file>`.
+   3. Set `VTC_STEPUP_APPROVER_SEED=<seed file>`.
 
 ## Why the student phone keeps its link
 
