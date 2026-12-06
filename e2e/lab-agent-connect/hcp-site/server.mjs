@@ -11,6 +11,9 @@
  * side by side (e2e/gate/legs/classroom.sh's two test schools) are told apart by it. Without it, SITE_NAME.
  * HCP_SITE_EXPIRES_IN (seconds, 60 to 86400) is how long the site asks to read (`hcp connect --expires-in`); without
  * it, the VTA's default. Each of the two schools asks for its own time.
+ * SCHOOL_* (school.mjs) make the site a made-up school's enrollment form, the demo video's: "Fill with Keyring", the
+ * form filled from the profile with each field's source, and Submit (POST /submit). SCHOOL_NAME and SCHOOL_EXPIRES are
+ * HCP_SITE_NAME and HCP_SITE_EXPIRES_IN by their school names; the HCP_SITE_ ones win where both are set.
  *
  * The site knows no VTA of its own. With HCP_SITE_MEDIATOR_DID set (and a CLI of fork.11 or later), Connect is one
  * scan: the page shows one code, and the person's phone gives the site the address of the VTA it is linked to (`hcp connect --await-vta`).
@@ -27,6 +30,7 @@ import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderPage, SITE_NAME } from "./page.mjs";
+import { formOf, SCHOOL_QUESTIONS, siteSettings, submitForm } from "./school.mjs";
 import { createSession, DEFAULT_QUESTIONS } from "./session.mjs";
 
 /**
@@ -54,10 +58,15 @@ function readBody(req) {
  * address, the paste fallback; with none, one scan, offered only when `oneScan` is true. `name` is the site's name, on
  * its page and in /state.json (`site`).
  */
-export function createSite({ makeSession, oneScan = false, name = SITE_NAME }) {
+export function createSite({ makeSession, oneScan = false, name = SITE_NAME, school = null }) {
   let session = null;
   let error = null;
-  const snapshot = () => (session ? session.snapshot() : { phase: "idle", answers: [], refused: [], error, oneScan });
+  // The school form's Submit, for this visit only: a new visit or Start over clears it.
+  let submitted = null;
+  const snapshot = () => {
+    const s = session ? session.snapshot() : { phase: "idle", answers: [], refused: [], error, oneScan };
+    return school ? { ...s, fields: formOf(s, school), submitted } : s;
+  };
   const redirect = (res) => {
     res.writeHead(303, { Location: "/" });
     res.end();
@@ -66,15 +75,26 @@ export function createSite({ makeSession, oneScan = false, name = SITE_NAME }) {
     const url = new URL(req.url, "http://127.0.0.1");
     if (req.method === "GET" && url.pathname === "/") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      return res.end(renderPage(snapshot(), name));
+      return res.end(renderPage(snapshot(), name, school));
     }
     if (req.method === "GET" && url.pathname === "/state.json") {
       const s = snapshot();
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       return res.end(JSON.stringify({ ...s, site: name, qr: s.qr ? `${s.qr.length} rows` : null }));
     }
+    if (req.method === "POST" && url.pathname === "/submit" && school) {
+      let form = new URLSearchParams();
+      try {
+        form = new URLSearchParams(await readBody(req));
+      } catch {
+        form = new URLSearchParams();
+      }
+      submitted = submitForm(session ? session.snapshot() : { phase: "idle" }, school, Object.fromEntries(form));
+      return redirect(res);
+    }
     if (req.method === "POST" && url.pathname === "/start") {
       if (session && !["failed", "ended"].includes(session.snapshot().phase)) return redirect(res);
+      submitted = null;
       let form = new URLSearchParams();
       try {
         form = new URLSearchParams(await readBody(req));
@@ -118,6 +138,7 @@ export function createSite({ makeSession, oneScan = false, name = SITE_NAME }) {
       session?.stop();
       session = null;
       error = null;
+      submitted = null;
       return redirect(res);
     }
     res.writeHead(404, { "Content-Type": "text/plain" });
@@ -132,16 +153,26 @@ function main() {
   const homeBase = need("HCP_SITE_HOME");
   const port = Number(process.env.HCP_SITE_PORT || 8787);
   const mediatorDid = process.env.HCP_SITE_MEDIATOR_DID || undefined;
-  const name = process.env.HCP_SITE_NAME?.trim() || SITE_NAME;
-  const expiresIn = process.env.HCP_SITE_EXPIRES_IN ? Number(process.env.HCP_SITE_EXPIRES_IN) : undefined;
+  let settings;
+  try {
+    settings = siteSettings(process.env, SITE_NAME);
+  } catch (err) {
+    console.error(`hcp-site: ${err.message}`);
+    process.exit(2);
+  }
+  const { name, expiresIn, purposeText, fromSite, school } = settings;
   const handler = createSite({
     oneScan: Boolean(mediatorDid),
     name,
+    school,
     makeSession: (vtaDid) =>
       createSession({
         plugin,
         home: mkdtempSync(path.join(homeBase, "visit-")),
         expiresIn,
+        purposeText,
+        fromSite,
+        ...(school ? { questions: SCHOOL_QUESTIONS } : {}),
         ...(vtaDid ? { vtaDid } : { mediatorDid, label: name }),
       }),
   });

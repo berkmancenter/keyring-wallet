@@ -65,7 +65,8 @@ export function failureFrom(stderrText, exitCode, mode = "paste") {
  * the person typed (the paste fallback), or `mediatorDid` and `label` for one scan: the mediator the CLI's one-time
  * address uses, and the site name the phone shows. `expiresIn`, when given, is how long the site asks to read, in
  * seconds (the CLI's `--expires-in`, 60 to 86400; the VTA's default without it): the phone's Approve says it ("For: 2
- * hours"). `spawn`, `readFile` and `pollMs` are for tests.
+ * hours"). `purposeText` is the words the phone shows for its purpose (`--purpose-description`), and `fromSite` adds
+ * the site marker (`--from-site`); a school sets both (school.mjs). `spawn`, `readFile` and `pollMs` are for tests.
  */
 export function createSession({
   plugin,
@@ -74,6 +75,8 @@ export function createSession({
   label,
   home,
   expiresIn,
+  purposeText,
+  fromSite = false,
   questions = DEFAULT_QUESTIONS,
   spawn = nodeSpawn,
   readFile = readFileSync,
@@ -189,7 +192,10 @@ export function createSession({
         vtaDid
           ? ["hcp", "connect", "--vta-did", vtaDid]
           : ["hcp", "connect", "--await-vta", "--label", label, "--mediator-did", mediatorDid]
-      ).concat(expiresIn === undefined ? [] : ["--expires-in", String(expiresIn)]);
+      )
+        .concat(expiresIn === undefined ? [] : ["--expires-in", String(expiresIn)])
+        .concat(purposeText ? ["--purpose-description", purposeText] : [])
+        .concat(fromSite ? ["--from-site"] : []);
       child = spawn(plugin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
       // Decoded as UTF-8 across reads: a QR block (█ ▀ ▄) is 3 bytes, and a read that ends inside one, added to a
       // string on its own, turns both halves into U+FFFD, so the drawing never parses and the page waits forever.
