@@ -279,7 +279,9 @@ export async function chatTurn(io, prompt) {
           }
         }
       }
-      return { kind: "chat", action, toolText, answer: `${RECALL_ANSWER} ${found.length ? found[0] : "nothing about homework found."}` };
+      // Prefer a record that IS the homework ("Homework: …") over one that only asks about it (a mention).
+      const best = found.find((t) => /^\s*homework:/i.test(t)) ?? found.find((t) => !/^\s*@/.test(t)) ?? found[0];
+      return { kind: "chat", action, toolText, answer: `${RECALL_ANSWER} ${best ?? "nothing about homework found."}` };
     }
     if (action === "outside") {
       need(names, ["memory_get"], MEMORY_SERVER);

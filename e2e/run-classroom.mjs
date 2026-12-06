@@ -1461,7 +1461,10 @@ async function main() {
       await openTutorChat(phones.student);
       await chatSend(phones.student, ROOM_QUESTION);
       const reply = await chatMessage(phones.student, RECALL_ANSWER, 180000);
-      const recall = fakeLog().slice(mark).split("\n").find((l) => l.includes("memory_recall result:")) ?? "";
+      // Recall lists room records without text; the stand-in opens each with memory_get {key, room}. The homework counts
+      // as recalled when it is in the recall answer or in an item the turn opened.
+      const turn = fakeLog().slice(mark).split("\n");
+      const recall = turn.filter((l) => l.includes("memory_recall result:") || l.includes("memory_get room item")).join(" ");
       await stopDaemon();
       return { ok: recall.includes(HOMEWORK) && Boolean(reply?.includes(HOMEWORK)), detail: `recall ${recall ? (recall.includes(HOMEWORK) ? "returned the homework" : `did not return it: ${recall.slice(recall.indexOf("result:"), recall.indexOf("result:") + 200)}`) : "not called"} · chat "${(reply ?? "none").slice(0, 90)}"` };
     });
@@ -1491,7 +1494,8 @@ async function main() {
       await chatSend(phones.student, ROOM_QUESTION);
       const reply = await chatMessage(phones.student, asCodex(RECALL_ANSWER), 180000);
       const turn = fakeLog("codex").slice(mark);
-      const recall = turn.split("\n").find((l) => l.includes("memory_recall result:")) ?? "";
+      // As under claude: the homework is recalled when it is in the recall answer or in a room item the turn opened.
+      const recall = turn.split("\n").filter((l) => l.includes("memory_recall result:") || l.includes("memory_get room item")).join(" ");
       codex = { reply, turn };
       return {
         ok: Boolean(reply?.includes(HOMEWORK)) && recall.includes(HOMEWORK) && turnLogOf(turn).providers.length > 0,
