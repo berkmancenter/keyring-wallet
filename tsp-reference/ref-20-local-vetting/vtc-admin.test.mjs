@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,6 +95,8 @@ const ALLOWED = {
   "vtc/rooms/community/members/add/0.2": ["actions", "ext", "member", "reason", "roomId", "validUntil"],
   "vtc/rooms/community/members/remove/0.2": ["ext", "member", "reason", "roomId"],
   "vtc/rooms/community/remove/0.1": ["ext", "graceDays", "reason", "roomId"],
+  "auth/step-up/approver/redeem/start/0.1": ["claimCode", "ext", "token"],
+  "auth/step-up/approver/redeem/finish/0.1": ["approverDid", "enrollmentId", "ext", "label", "statement"],
 };
 
 /**
@@ -584,5 +586,68 @@ test("a bound step-up: answered with the approver's signed statement (approve-re
     assert.equal(vtc2.seen.filter((x) => x.body?.type?.includes("approve-response")).length, 0);
   } finally {
     await vtc2.close();
+  }
+});
+
+test("approver-redeem: a fresh approver redeemed as the admin (start, then finish with its attest/0.1), its seed kept owner-only", async () => {
+  const TOKEN = "inv_AbCdEfGhIjKlMnOpQrStUv";
+  const out = path.join(dir, "approver-1.seed");
+  let finished = null;
+  const vtc = await fakeVtc({
+    tasks: {
+      "auth/step-up/approver/redeem/start/0.1": [200, { enrollmentId: "enr-1", challenge: "chal-1", audience: VTC_DID, expiresAt: "2026-12-06T12:00:00Z" }],
+      "auth/step-up/approver/redeem/finish/0.1": (doc) => {
+        finished = doc;
+        return [200, { approver: { approverDid: doc.payload.approverDid, subject: ADMIN.did, enrolledVia: "invite" } }];
+      },
+    },
+  });
+  try {
+    const r = await run(vtc.base, "approver-redeem", `https://vtc.example/admin/enrol-approver#token=${TOKEN}`, " 482-913 ", out);
+    assert.equal(statusOf(r.stdout), "200", r.stdout + r.stderr);
+    const docs = signedDocs(vtc.seen);
+    assert.deepEqual(docs[0], { short: "auth/step-up/approver/redeem/start/0.1", payload: { token: TOKEN, claimCode: "482-913" } });
+    assert.equal(docs[1].short, "auth/step-up/approver/redeem/finish/0.1");
+    // The seed: 32 bytes of hex, owner-only, and the approver the finish names is the one it derives.
+    const seed = readFileSync(out, "utf8").trim();
+    assert.match(seed, /^[0-9a-f]{64}$/);
+    assert.equal(statSync(out).mode & 0o777, 0o600);
+    const approver = generateDidKeyHolder(seed);
+    assert.equal(finished.payload.approverDid, approver.did);
+    assert.equal(finished.payload.enrollmentId, "enr-1");
+    // Its proof of possession: attest/0.1 by the approver, purpose enrol, bound to the enrolment.
+    const statement = finished.payload.statement;
+    assert.equal(statement.type, `${SPEC}auth/step-up/approver/attest/0.1`);
+    assert.equal(statement.issuer, approver.did);
+    assert.ok(verifyProof(statement), "the approver's statement verifies");
+    assert.deepEqual(statement.payload, { purpose: "enrol", subject: ADMIN.did, audience: VTC_DID, challenge: "chal-1", boundTo: "enr-1" });
+    assert.match(r.stdout, /bound to did:key:/);
+  } finally {
+    await vtc.close();
+  }
+});
+
+test("CONTROLS: approver-redeem refused at the start leaves no seed and sends no finish; a seed file is never written over; a bad token sends nothing", async () => {
+  const vtc = await fakeVtc({
+    tasks: { "auth/step-up/approver/redeem/start/0.1": [403, { code: "inviteInvalid", message: "the invite or its claim code is not valid" }] },
+  });
+  const out = path.join(dir, "approver-2.seed");
+  try {
+    const r = await run(vtc.base, "approver-redeem", "inv_AbCdEfGhIjKlMnOpQrStUv", "000-000", out);
+    assert.equal(statusOf(r.stdout), "403");
+    assert.match(r.stdout, /nothing was bound, so the approver's seed was removed again/);
+    assert.equal(existsSync(out), false);
+    assert.equal(signedDocs(vtc.seen).filter((d) => d.short.includes("finish")).length, 0);
+    writeFileSync(out, "kept\n");
+    const again = await run(vtc.base, "approver-redeem", "inv_AbCdEfGhIjKlMnOpQrStUv", "000-000", out);
+    assert.equal(again.code, 1);
+    assert.match(again.stderr, /exists; an approver's seed is never written over/);
+    assert.equal(readFileSync(out, "utf8"), "kept\n");
+    const bad = await run(vtc.base, "approver-redeem", "https://vtc.example/admin/enrol-approver#token=short", "000-000", path.join(dir, "approver-3.seed"));
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr, /no invite token/);
+    assert.equal(vtc.seen.filter((x) => x.body?.type?.includes("redeem")).length, 1, "only the first run's start was sent");
+  } finally {
+    await vtc.close();
   }
 });

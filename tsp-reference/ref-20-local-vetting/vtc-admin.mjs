@@ -74,8 +74,22 @@
  *                                           and curate (curate: a curator of that room); days default 30
  *     room-member-remove <roomId> <memberDid> [reason]  vtc/rooms/community/members/remove/0.2
  *     room-remove <roomId> [graceDays] [reason]         vtc/rooms/community/remove/0.1 (graceDays absent: the default)
+ *   signed, the admin's own step-up approver:
+ *     approver-redeem <inviteUrlOrToken> <claimCode> <approverSeedOutFile>
+ *                                           auth/step-up/approver/redeem/start/0.1 then redeem/finish/0.1: a fresh
+ *                                           approver did:key, its 32-byte hex seed written to the file (mode 600,
+ *                                           never over an existing one), bound to this admin by the invite
  *   REST (bearer; not on VTI 0.47):
  *     whoami, branding-show, branding-set <displayName> [logoUrl]
+ *
+ * An approver for the bound step-up: an administrator granted at the community is shown, once, an approver invite (a
+ * URL `/admin/enrol-approver#token=…` and a claim code: admin-ui plugins/actions.tsx ApproverInviteView). Redeeming it
+ * (admin-ui pages/EnrolApprover.tsx, lib/step-up-approvers.ts `redeemApproverStart`, `redeemApproverFinish`) is the
+ * invited subject's own signature on redeem/start `{ token, claimCode }`, then on redeem/finish `{ enrollmentId,
+ * approverDid, label?, statement }`, where the statement is the approver's attest/0.1 (`purpose: enrol`, `subject`,
+ * `audience` from the start's answer, `challenge`, `boundTo` = the enrollmentId): proof that it holds the key.
+ * e2e/lab-agent-connect/hcp/stack.mjs redeems the lab stack's invite the same way. `approver-redeem` does it as this
+ * admin, with a fresh approver, and keeps its seed for VTC_STEPUP_APPROVER_SEED.
  *
  * A curator: VTI has no community role by that name (vtc-service src/acl/role.rs `VtcRole`: admin, moderator, issuer,
  * member, custom; vtc/members/role/set/0.1 moves between those). A room's curator is a member admitted to that room with
@@ -90,7 +104,8 @@
  * in an `auth/step-up/approve-response/0.7` the admin signs for assertionMethod (as e2e/lab-agent-connect/hcp/stack.mjs
  * does on the lab stack). Without it the refusal is printed as it came, with the admin console's step-up link.
  */
-import { readFileSync, realpathSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { generateDidKeyHolder, signDocument } from "./di-proof.mjs";
 import { withRetryAfter } from "./retry-after.mjs";
@@ -140,6 +155,9 @@ export const TASK = {
   // The bound step-up's answer and the approver's statement in it.
   stepUpAnswer: `${SPEC}auth/step-up/approve-response/0.7`,
   stepUpAttest: `${SPEC}auth/step-up/approver/attest/0.1`,
+  // An administrator's approver invite, redeemed (admin-ui lib/step-up-approvers.ts).
+  approverRedeemStart: `${SPEC}auth/step-up/approver/redeem/start/0.1`,
+  approverRedeemFinish: `${SPEC}auth/step-up/approver/redeem/finish/0.1`,
 };
 
 /** The actions a room member may be given (admin-ui MEMBER_ACTIONS); never `admin`, the community's own. */
@@ -195,6 +213,58 @@ export function stepUpAnswer(request, admin, approver, vtcDid, now = new Date())
     payload: { subject: request.subject, challenge: request.challenge, decision: "approved", evidence: { kind: "approverSigned", statement } },
   };
   return signDocument(doc, admin, { proofPurpose: "assertionMethod", created: wireSeconds(new Date(now.getTime() - CREATED_BACKDATE_MS)) });
+}
+
+/**
+ * The invite token from the invite's URL (`…/admin/enrol-approver#token=…`) or as given bare, checked as the admin
+ * console checks it (admin-ui lib/step-up-passkeys.ts `tokenFromHash`: 16 to 512 of [A-Za-z0-9_-]); null otherwise.
+ */
+export function inviteToken(urlOrToken) {
+  const text = String(urlOrToken ?? "").trim();
+  const hash = text.includes("#") ? text.slice(text.indexOf("#") + 1) : /^[A-Za-z0-9_-]+$/.test(text) ? `token=${text}` : "";
+  const token = new URLSearchParams(hash).get("token");
+  return token && token.length >= 16 && token.length <= 512 && /^[A-Za-z0-9_-]+$/.test(token) ? token : null;
+}
+
+/**
+ * Redeem an approver invite as this admin (`holder`), with a fresh approver did:key whose seed goes to `outFile`
+ * (owner-only, written before the finish so a bound approver's key is never lost; removed again when the VTC refuses
+ * the start or the finish, as nothing was bound). Answers the last task's `{ status, body }`.
+ */
+export async function approverRedeem(base, vtcDid, holder, urlOrToken, claimCode, outFile, { log = console.log, seedHex = randomBytes(32).toString("hex") } = {}) {
+  const token = inviteToken(urlOrToken);
+  if (!token) throw new Error("approver-redeem: no invite token (give the invite's URL, …/admin/enrol-approver#token=…, or the token)");
+  if (!String(claimCode ?? "").trim()) throw new Error("approver-redeem: no claim code");
+  if (!outFile) throw new Error("approver-redeem: name the file the approver's seed is written to");
+  if (existsSync(outFile)) throw new Error(`approver-redeem: ${outFile} exists; an approver's seed is never written over`);
+  const approver = generateDidKeyHolder(seedHex);
+  writeFileSync(outFile, `${seedHex}\n`, { mode: 0o600, flag: "wx" });
+  chmodSync(outFile, 0o600);
+  const forget = (why) => {
+    rmSync(outFile, { force: true });
+    log(`[ref-20] ${why}: nothing was bound, so the approver's seed was removed again`);
+  };
+  const start = await sendTask(base, vtcDid, holder, TASK.approverRedeemStart, { token, claimCode: String(claimCode).trim() });
+  const started = start.body ?? {};
+  if (start.status !== 200 || !started.enrollmentId || !started.challenge) {
+    forget(`redeem/start answered ${start.status}`);
+    return start;
+  }
+  const statement = signTask(
+    TASK.stepUpAttest,
+    { purpose: "enrol", subject: holder.did, audience: started.audience ?? vtcDid, challenge: started.challenge, boundTo: started.enrollmentId },
+    approver,
+    vtcDid
+  );
+  const finish = await sendTask(base, vtcDid, holder, TASK.approverRedeemFinish, {
+    enrollmentId: started.enrollmentId,
+    approverDid: approver.did,
+    label: "vtc-admin.mjs approver",
+    statement,
+  });
+  if (finish.status !== 200) forget(`redeem/finish answered ${finish.status}`);
+  else log(`[ref-20] approver ${approver.did} bound to ${holder.did}; its seed is in ${outFile} (VTC_STEPUP_APPROVER_SEED)`);
+  return finish;
 }
 
 /** The approver named by VTC_STEPUP_APPROVER_SEED (a file holding a 64-hex seed), or null when it is not set. */
@@ -560,6 +630,10 @@ const COMMANDS = {
   },
   // Rooms the community owns, each behind the bound step-up (sendStepped). The member must be an active member of the
   // community (members/add/0.2's schema); the offer is collected by the member's own VTA.
+  "approver-redeem": {
+    signed: true,
+    run: ({ redeem }, [urlOrToken, claimCode, outFile]) => redeem(urlOrToken, claimCode, outFile),
+  },
   "room-create": {
     signed: true,
     run: ({ stepped }, [label, visibility = "open", ...reason]) => {
@@ -717,6 +791,7 @@ const SIGNED_TASK = {
   "vetter-resend": TASK.vettersResendAdmin,
   endorsements: TASK.endorsementList,
   "revoke-endorsement": TASK.endorsementRevoke,
+  "approver-redeem": TASK.approverRedeemFinish,
   "room-create": TASK.roomCreate,
   "room-member-add": TASK.roomMemberAdd,
   "room-member-remove": TASK.roomMemberRemove,
@@ -760,6 +835,7 @@ async function main() {
       send: (typeUri, payload) => sendTask(base, vtcDid, holder, typeUri, payload),
       sendAll: (typeUri, payload, cursor) => sendTaskAll(base, vtcDid, holder, typeUri, payload, cursor),
       stepped: (typeUri, payload) => sendStepped(base, vtcDid, holder, typeUri, payload),
+      redeem: (urlOrToken, claimCode, outFile) => approverRedeem(base, vtcDid, holder, urlOrToken, claimCode, outFile),
     };
     return void show(taskLabel(SIGNED_TASK[command]), await cmd.run(ctx, args));
   }
