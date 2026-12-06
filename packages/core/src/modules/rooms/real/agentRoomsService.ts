@@ -185,8 +185,10 @@ export interface RoomsBackend {
     /**
      * `waitForConsent: false`: a task held for consent is refused at once, instead of waiting for the grant.
      * `inView`: a read the open room's screen asks, which may go ahead of the agent's queue (VtaClient `Priority`).
+     * `personStarted`: a step of an action the person started and is watching (accepting an offer, joining from its
+     * Welcome), which may go ahead of the agent's queue (VtaClient `Priority.person`).
      */
-    options?: { timeoutMs?: number; waitForConsent?: boolean; inView?: boolean }
+    options?: { timeoutMs?: number; waitForConsent?: boolean; inView?: boolean; personStarted?: boolean }
   ): Promise<unknown>
   communities(): Promise<RoomsCommunity[]>
   /** Send a Trust Task to a community as this phone's persona for it; resolves with the response payload. */
@@ -412,6 +414,13 @@ export const LATE_LIST_KEPT_MS = 60_000
  */
 const ADMISSION_PENDING_WAITS_MS = [1000, 2000, 4000]
 
+/**
+ * Operations the person started and is watching: their agent steps may go ahead of what a background refresh queued on
+ * the agent (vtaReadLane VTA_PERSON_ACTION_FIRST). Accepting an offer, which joins the room, only for now: its first
+ * credential store waited behind a queued device list on a tester's phone (8SGA-SEZ8, 12-05).
+ */
+const PERSON_STARTED: ReadonlySet<RoomsOperation> = new Set<RoomsOperation>(['acceptOffer'])
+
 const isSealed = (tier: OfferRecord['tier']) => tier !== 'open'
 
 /** An offer's name for screens: opaque, and a valid route parameter. */
@@ -610,6 +619,8 @@ export class AgentRoomsService implements RoomsService {
   private keysList03Refused = false
   /** Each offer as last read, and when: an accept goes ahead on one read moments ago (acceptFromPreviewSwitch). */
   private offers = new Map<string, { community: RoomsCommunity; offer: OfferRecord; readAt: number }>()
+  /** Each community's offers listing still out, by community and persona (offersReadOnce). */
+  private readonly offersReading = new Map<string, Promise<{ items: OfferRecord[]; renewals: RenewalRecord[] }>>()
   private previews = new Map<string, { offerId: string; at: number }>()
   private writes = new Map<string, { roomId: string; draft: WriteDraft; at: number; replacedVersion?: number }>()
   // Records opened through the agent, by room, key and version: what a file listing and a second read of a post
@@ -1111,7 +1122,7 @@ export class AgentRoomsService implements RoomsService {
   private agentTask(
     type: string,
     payload: Record<string, unknown>,
-    options?: { timeoutMs?: number; waitForConsent?: boolean }
+    options?: { timeoutMs?: number; waitForConsent?: boolean; personStarted?: boolean }
   ): Promise<unknown> {
     const sent = this.namingMember(type, payload)
     // A read of the room open on screen says so, and may go ahead of the agent's queue (VtaClient Priority.inView).
@@ -2118,14 +2129,13 @@ export class AgentRoomsService implements RoomsService {
     for (const community of communities) {
       let listing: { items: OfferRecord[]; renewals: RenewalRecord[] }
       try {
-        listing = await this.offersOf(community)
+        listing = await this.offersReadOnce(community)
       } catch (e) {
         // A kept session is not the community failing, even the one asked for: its offers come with the read again.
         if (!this.sessionKept(community, e) && communityDid) throw e
         this.backend.warn(`rooms: ${logRef(community.did)} did not list its offers: ${failureCategory(e)}`)
         continue
       }
-      await this.takeRenewals(community, listing.renewals)
       for (const [id, entry] of this.offers) if (entry.community.did === community.did) this.offers.delete(id)
       for (const offer of listing.items) {
         // A community offers its own rooms, and the accept goes to it.
@@ -2147,6 +2157,27 @@ export class AgentRoomsService implements RoomsService {
       }
     }
     return out
+  }
+
+  /**
+   * A community's offers, with the renewals they carry stored, read once however many ask while it is out: the offers
+   * poll and a rooms list opening at the same moment asked the same listing twice in one millisecond on a cold start
+   * (12-05 report), and two listings at once could store one renewal twice, since a renewal counts as stored only once
+   * its store has answered. An ask after it has answered, or failed, reads again.
+   */
+  private offersReadOnce(community: RoomsCommunity): Promise<{ items: OfferRecord[]; renewals: RenewalRecord[] }> {
+    const key = `${community.did}|${community.personaDid}`
+    const out = this.offersReading.get(key)
+    if (out) return out
+    const read = (async () => {
+      const listing = await this.offersOf(community)
+      await this.takeRenewals(community, listing.renewals)
+      return listing
+    })().finally(() => {
+      if (this.offersReading.get(key) === read) this.offersReading.delete(key)
+    })
+    this.offersReading.set(key, read)
+    return read
   }
 
   /** Every page of a community's offers to this member, and the renewals the first page carries. */
@@ -2375,12 +2406,17 @@ export class AgentRoomsService implements RoomsService {
       )
 
     try {
-      await this.agentTask(ROOMS_TASK.keysWelcome, {
-        roomId,
-        welcome: accepted.welcome,
-        invitation: offer.credentials.invitation,
-        ...(accepted.ratchetTree ? { ratchetTree: accepted.ratchetTree } : {}),
-      })
+      // Joining from the Welcome is the accept's last step the person waits on, so it goes ahead as the others do.
+      await this.agentTask(
+        ROOMS_TASK.keysWelcome,
+        {
+          roomId,
+          welcome: accepted.welcome,
+          invitation: offer.credentials.invitation,
+          ...(accepted.ratchetTree ? { ratchetTree: accepted.ratchetTree } : {}),
+        },
+        { personStarted: true }
+      )
       this.backend.warn(`rooms: ${logRef(roomId)} Welcome: joined`)
     } catch (e) {
       // Another surface handed the same Welcome over first or, by the agent's source, it still holds the group from
@@ -2429,7 +2465,10 @@ export class AgentRoomsService implements RoomsService {
     return room
   }
 
-  /** An agent task on an operation's path, its refusal reported as the operation's. */
+  /**
+   * An agent task on an operation's path, its refusal reported as the operation's. A step of an operation the person
+   * started and is watching ({@link PERSON_STARTED}) is asked as such, so it may go ahead of the agent's queue.
+   */
   private async agentStep(
     operation: RoomsOperation,
     what: string,
@@ -2437,7 +2476,9 @@ export class AgentRoomsService implements RoomsService {
     payload: Record<string, unknown>
   ): Promise<unknown> {
     try {
-      return await this.agentTask(type, payload)
+      return await (PERSON_STARTED.has(operation)
+        ? this.agentTask(type, payload, { personStarted: true })
+        : this.agentTask(type, payload))
     } catch (e) {
       const code = refusalCode(e)
       if (code) throw new RoomsRefused(operation, code, false, `the agent would not ${what}: ${message(e)}`, e)

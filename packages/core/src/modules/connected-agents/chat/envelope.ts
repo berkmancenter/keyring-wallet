@@ -45,8 +45,12 @@ const OWN_MAJOR = 1
 export const ENVELOPE_TYPE = {
   chat: 'keyring/chat/1.0',
   settings: 'keyring/agent/settings/1.0',
-  /** 1.1 adds the optional `roomName` (WO-67, A1); a 1.0 offer, without it, reads the same by the minor rule. */
-  roomOffer: 'keyring/agent/room-offer/1.1',
+  /**
+   * 1.1 adds the optional `roomName` (WO-67, A1); 1.2 the optional `recordMembers`, the room profile's listing as this
+   * phone reads it (the agent cannot read it with `room-present` alone). An older offer, without them, reads the same by
+   * the minor rule.
+   */
+  roomOffer: 'keyring/agent/room-offer/1.2',
   revoked: 'keyring/agent/revoked/1.0',
   vdcGrant: 'keyring/agent/vdc-grant/1.0',
   vdcAcceptance: 'keyring/agent/vdc-acceptance/1.0',
@@ -165,7 +169,7 @@ export function newEnvelopeId(): string {
 }
 
 /**
- * An envelope at its type's version (the payload's `version` is the type's: `1.1` for `room-offer/1.1`, `1.0` for the
+ * An envelope at its type's version (the payload's `version` is the type's: `1.2` for `room-offer/1.2`, `1.0` for the
  * others), ready to sign. A resend passes the first send's `id`, so the receiver sees one document however often it
  * arrives.
  */

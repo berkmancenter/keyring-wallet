@@ -162,12 +162,21 @@ export function createAgentRoomsBackend(agent: Agent, options: { mediatorDid?: s
           options?.timeoutMs,
           undefined,
           undefined,
-          options?.waitForConsent === undefined && !options?.inView
+          options?.waitForConsent === undefined && !options?.inView && !options?.personStarted
             ? undefined
             : {
                 ...(options?.waitForConsent === undefined ? {} : { waitForConsent: options.waitForConsent }),
-                // The open room's read: it may go ahead of the queue (vtaReadLane VTA_ROOM_IN_VIEW_FIRST).
-                ...(options?.inView ? { priority: { first: false, inView: true } } : {}),
+                // The open room's read (vtaReadLane VTA_ROOM_IN_VIEW_FIRST), or a step of an action the person started
+                // (VTA_PERSON_ACTION_FIRST): either may go ahead of the queue.
+                ...(options?.inView || options?.personStarted
+                  ? {
+                      priority: {
+                        first: false,
+                        ...(options.inView ? { inView: true } : {}),
+                        ...(options.personStarted ? { person: true } : {}),
+                      },
+                    }
+                  : {}),
               }
         )
       } catch (error) {

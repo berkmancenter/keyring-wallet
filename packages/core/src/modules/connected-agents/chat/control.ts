@@ -8,7 +8,7 @@
  * | Type | Direction | What Keyring does |
  * |---|---|---|
  * | `keyring/agent/settings/1.0` | to the agent | {@link AgentControl.sendSettings}, on a change of `answersOthers` or the memories; intent first; newest wins |
- * | `keyring/agent/room-offer/1.1` | to the agent | {@link AgentControl.sendRoomOffer}, from a room add (P1, fb-P1c); 1.1 adds the optional `roomName` (WO-67) |
+ * | `keyring/agent/room-offer/1.2` | to the agent | {@link AgentControl.sendRoomOffer}, from a room add (P1, fb-P1c); 1.1 adds the optional `roomName` (WO-67), 1.2 the optional `recordMembers` |
  * | `keyring/agent/revoked/1.0` | to the agent | {@link AgentControl.tellAgent}, `revokeAgentConnection`'s `tellAgent`; intent first |
  * | `keyring/agent/vdc-grant/1.0` | to the agent | {@link AgentControl.sendVdcGrant}, the stored `vdcGrant`; intent first |
  * | `keyring/agent/vdc-acceptance/1.0` | from the agent | checked with `verifyVdcPair`; on `ok` stored as `vdcAcceptance` |
@@ -277,6 +277,12 @@ export type RoomOffer = {
    * Keyring does not know it; never an empty string (see {@link buildRoomOffer}).
    */
   roomName?: string
+  /**
+   * 1.2: the room profile's `recordMembers` as this phone read it (the owner's VTA holds `roomOpen`; the agent, with
+   * `room-present` only, is refused the profile read). The plugin's name record and its writer's member rule use it
+   * instead of reading the profile. Absent when this phone could not read the profile: the agent then reads it itself.
+   */
+  recordMembers?: string[]
 }
 
 /** Why an acceptance was refused: `verifyVdcPair`'s reason, or the record's state. */
@@ -376,7 +382,7 @@ const canonicalOf = (value: unknown): string =>
  */
 export function buildRoomOffer(
   record: Pick<AgentConnection, 'handle' | 'memoryContexts'>,
-  room: { roomId: string; hostDid: string; tier: string; name?: string }
+  room: { roomId: string; hostDid: string; tier: string; name?: string; recordMembers?: readonly string[] }
 ): RoomOffer {
   return withKnownRoomName({
     roomId: room.roomId,
@@ -384,6 +390,7 @@ export function buildRoomOffer(
     tier: room.tier,
     ...(record.handle ? { handleToMention: record.handle } : {}),
     contexts: [...record.memoryContexts],
+    ...(room.recordMembers ? { recordMembers: [...room.recordMembers] } : {}),
     roomName: room.name,
   })
 }
@@ -742,7 +749,7 @@ export class AgentControl {
   }
 
   /**
-   * `keyring/agent/room-offer/1.1` (P1 rooms; fb-P1b; 1.1 adds `roomName`, WO-67), one per room. A `roomName` is
+   * `keyring/agent/room-offer/1.2` (P1 rooms; fb-P1b; 1.1 adds `roomName`, WO-67; 1.2 adds `recordMembers`), one per room. A `roomName` is
    * sent unchanged when it is a name by the mention report's `names` rule ({@link isDrawableName}), and not at all
    * otherwise (absent, empty, only white space, or not drawable): the payload then has no `roomName` key. An offer
    * for room A is never replaced by one for room B: each is its own intent (agent, type and room), written before the

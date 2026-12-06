@@ -188,6 +188,9 @@ function setup(o: Setup = {}) {
   }
 }
 
+/** How an accept's agent steps are asked: as the person's own action, which may go ahead of the agent's queue. */
+const PERSON = { personStarted: true }
+
 const sent = (mock: jest.Mock, type: string) => mock.mock.calls.filter((c) => c.includes(type))
 /** The documents the phone delivered as the agent completed them, of one type. */
 const delivered = (mock: jest.Mock, type: string): Record<string, unknown>[] =>
@@ -423,12 +426,16 @@ describe('AgentRoomsService offers', () => {
     expect(preview.actingAs.did).toBe(COMMUNITY.personaDid)
 
     expect(await service.acceptOffer(preview.token)).toEqual({ roomId: OPEN_ROOM })
-    expect(agentTask).toHaveBeenCalledWith(ROOMS_TASK.vaultReceive, {
-      credential: JSON.parse(credentials(OPEN_ROOM).membership),
-    })
-    expect(agentTask).toHaveBeenCalledWith(ROOMS_TASK.vaultReceive, {
-      credential: JSON.parse(credentials(OPEN_ROOM).authority),
-    })
+    expect(agentTask).toHaveBeenCalledWith(
+      ROOMS_TASK.vaultReceive,
+      { credential: JSON.parse(credentials(OPEN_ROOM).membership) },
+      PERSON
+    )
+    expect(agentTask).toHaveBeenCalledWith(
+      ROOMS_TASK.vaultReceive,
+      { credential: JSON.parse(credentials(OPEN_ROOM).authority) },
+      PERSON
+    )
     expect(communityTask).toHaveBeenCalledWith(COMMUNITY.did, ROOMS_TASK.offersAccept, { roomId: OPEN_ROOM })
     expect(calls).not.toContain(ROOMS_TASK.keysKeyPackage)
     expect(calls).not.toContain(ROOMS_TASK.keysWelcome)
@@ -441,29 +448,36 @@ describe('AgentRoomsService offers', () => {
     const preview = await service.previewOffer(offerIdOf(COMMUNITY.did, SEALED_ROOM))
     await service.acceptOffer(preview.token)
 
-    expect(agentTask).toHaveBeenCalledWith(ROOMS_TASK.keysKeyPackage, {
-      roomId: SEALED_ROOM,
-      invitation: credentials(SEALED_ROOM).invitation,
-    })
+    expect(agentTask).toHaveBeenCalledWith(
+      ROOMS_TASK.keysKeyPackage,
+      { roomId: SEALED_ROOM, invitation: credentials(SEALED_ROOM).invitation },
+      PERSON
+    )
     // Only the agent can vouch for its own KeyPackage, so it completes the accept; the phone sends it unchanged.
-    expect(agentTask).toHaveBeenCalledWith(ROOMS_TASK.keysAct06, {
-      document: expect.objectContaining({
-        type: ROOMS_TASK.offersAccept,
-        issuer: COMMUNITY.personaDid,
-        recipient: COMMUNITY.did,
-        payload: { roomId: SEALED_ROOM, keyPackage: 'kp-abc' },
-      }),
-    })
+    expect(agentTask).toHaveBeenCalledWith(
+      ROOMS_TASK.keysAct06,
+      {
+        document: expect.objectContaining({
+          type: ROOMS_TASK.offersAccept,
+          issuer: COMMUNITY.personaDid,
+          recipient: COMMUNITY.did,
+          payload: { roomId: SEALED_ROOM, keyPackage: 'kp-abc' },
+        }),
+      },
+      PERSON
+    )
     const [accept] = delivered(sendCompleted, ROOMS_TASK.offersAccept)
     expect(accept).toMatchObject({ proof: { type: 'DataIntegrityProof' } })
     expect(sendCompleted).toHaveBeenCalledWith(COMMUNITY.did, COMMUNITY.did, accept)
     expect(sent(communityTask, ROOMS_TASK.offersAccept)).toHaveLength(0)
-    expect(agentTask).toHaveBeenCalledWith(ROOMS_TASK.keysWelcome, {
-      roomId: SEALED_ROOM,
-      welcome: 'welcome-bytes',
-      invitation: credentials(SEALED_ROOM).invitation,
-    })
+    expect(agentTask).toHaveBeenCalledWith(
+      ROOMS_TASK.keysWelcome,
+      { roomId: SEALED_ROOM, welcome: 'welcome-bytes', invitation: credentials(SEALED_ROOM).invitation },
+      PERSON
+    )
+    // Control: the backfill after joining is not waited on, so it keeps its place in the queue.
     expect(agentTask).toHaveBeenCalledWith(ROOMS_TASK.keysBackfill, { roomId: SEALED_ROOM, host: COMMUNITY.did })
+    expect(agentTask.mock.calls.find((c) => c[0] === ROOMS_TASK.keysBackfill)).toHaveLength(2)
     const after = calls.slice(calls.lastIndexOf(ROOMS_TASK.offersList04) + 1)
     expect(after).toEqual([
       ROOMS_TASK.vaultReceive,
@@ -694,6 +708,51 @@ describe('AgentRoomsService offers', () => {
 // answered from, or leave behind, a read that left before the room was held.
 // 11-16: after an accept the room screen opened on an emptied room cache, so getRoom listed every community first
 // (3-13 s on testers' phones), and the accept waited for the key backfill before it answered.
+describe('two asks for the offers at once share one listing (12-05)', () => {
+  it('sends one listing for two asks while it is out, and answers both alike', async () => {
+    const { service, communityTask } = setup({ offers: [offer(OPEN_ROOM, 'open', 'open')] })
+    const [a, b] = await Promise.all([service.listOffers(), service.listOffers(COMMUNITY.did)])
+    expect(sent(communityTask, ROOMS_TASK.offersList04)).toHaveLength(1)
+    expect(a.map((x) => x.roomId)).toEqual([OPEN_ROOM])
+    expect(b.map((x) => x.roomId)).toEqual([OPEN_ROOM])
+  })
+
+  it('control: one ask after the other has answered reads again', async () => {
+    const { service, communityTask } = setup({ offers: [offer(OPEN_ROOM, 'open', 'open')] })
+    await service.listOffers()
+    await service.listOffers()
+    expect(sent(communityTask, ROOMS_TASK.offersList04)).toHaveLength(2)
+  })
+
+  it('stores a renewal once when two asks come at once (each listing stored it before)', async () => {
+    const renewal = {
+      roomId: JOINED_ROOM,
+      host: COMMUNITY.did,
+      label: 'Joined',
+      visibility: 'attributed',
+      actions: ['read'],
+      validUntil: '2027-01-01T00:00:00Z',
+      renews: '2026-11-01T00:00:00Z',
+      issuedAt: '2026-10-26T00:00:00Z',
+      credentials: { membership: '{"id":"urn:vmc:new"}', authority: '{"id":"urn:vac:new"}' },
+    }
+    const { service, agentTask } = setup({ renewals: [renewal], held: [JOINED_ROOM] })
+    await Promise.all([service.listOffers(), service.listOffers()])
+    expect(sent(agentTask, ROOMS_TASK.vaultReceive)).toHaveLength(2)
+  })
+
+  it('a failure is shared, and the next ask reads again', async () => {
+    const { service, communityTask } = setup({ offers: [offer(OPEN_ROOM, 'open', 'open')] })
+    communityTask.mockRejectedValueOnce(new Error('KeyManagementKeyNotFoundError'))
+    const both = await Promise.allSettled([service.listOffers(), service.listOffers(COMMUNITY.did)])
+    expect(sent(communityTask, ROOMS_TASK.offersList04)).toHaveLength(1)
+    // The listing of every community leaves the failed one out; the one asked for by name passes it on, as before.
+    expect(both.map((r) => r.status)).toEqual(['fulfilled', 'rejected'])
+    expect((await service.listOffers()).map((x) => x.roomId)).toEqual([OPEN_ROOM])
+    expect(sent(communityTask, ROOMS_TASK.offersList04)).toHaveLength(2)
+  })
+})
+
 describe('what an accept leaves for the room screen', () => {
   const membership = (roomId: string) => ({
     roomId,

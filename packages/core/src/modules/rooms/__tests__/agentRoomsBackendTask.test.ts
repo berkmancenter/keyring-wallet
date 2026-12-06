@@ -93,6 +93,22 @@ describe('agentTask', () => {
     })
   })
 
+  test("a step of the person's own action reaches the client as theirs, beside in view and its other options", async () => {
+    await createAgentRoomsBackend(agent).agentTask('t', { a: 1 }, { personStarted: true })
+    expect(mockTask).toHaveBeenLastCalledWith('t', { a: 1 }, undefined, undefined, undefined, {
+      priority: { first: false, person: true },
+    })
+    await createAgentRoomsBackend(agent).agentTask(
+      't',
+      { a: 1 },
+      { timeoutMs: 60000, waitForConsent: false, inView: true, personStarted: true }
+    )
+    expect(mockTask).toHaveBeenLastCalledWith('t', { a: 1 }, 60000, undefined, undefined, {
+      waitForConsent: false,
+      priority: { first: false, inView: true, person: true },
+    })
+  })
+
   test("a task with no options keeps the client's own defaults (control)", async () => {
     await createAgentRoomsBackend(agent).agentTask('t', { a: 1 })
     expect(mockTask).toHaveBeenCalledWith('t', { a: 1 }, undefined, undefined, undefined, undefined)

@@ -19,6 +19,7 @@ import { testIdWithKey } from '../../../utils/testable'
 import RoomsListBody from '../components/RoomsListBody'
 import { SampleDataBanner } from '../components/SampleDataBanner'
 import { useMyRooms } from '../useMyRooms'
+import { useOffersInView } from '../useRoomOffersCount'
 import { useRereadOnReturn } from '../useRereadOnReturn'
 import { useRoomsService } from '../useRoomsService'
 
@@ -28,6 +29,8 @@ const RoomsHome: React.FC = () => {
   const navigation = useNavigation()
   const service = useRoomsService()
   const myRooms = useMyRooms(service)
+  // While the rooms list is on screen, the offers poll asks at the in-view cadence (offersInViewSwitch, 12-05).
+  useOffersInView()
   const go = navigation as unknown as { navigate: (name: string, params: object) => void }
   const openRoom = (room: { roomId: string }) => go.navigate(Screens.Room, { roomId: room.roomId })
   const openOffer = (offer: { offerId: string }) => go.navigate(Screens.RoomOffer, { offerRef: offer.offerId })

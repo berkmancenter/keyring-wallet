@@ -19,11 +19,11 @@ and open it again, so it picks up the latest update.
 ```bash
 git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 cd ~/src/vta-agent-memory
-git checkout d0b44782535b156c2ed876de5d7ea7e336e5840c
-VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.4-fork.12
+git checkout 2ea79e7c2e0ad801c152776a9aa57635ba1c30a3
+VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.4-fork.14
 ```
 
-This is the plugin's release `v0.8.4-fork.12`, the version that pairs with the Keyring testers have now. A newer plugin
+This is the plugin's release `v0.8.4-fork.14`, the version that pairs with the Keyring testers have now. A newer plugin
 needs a Keyring update first. If you already installed a newer one, check out this commit and run the install line
 again.
 
@@ -51,9 +51,10 @@ If you installed it for every folder before (user scope), remove that first:
 
 ## 3. Pair it with Keyring
 
-> **Already have an agent on this computer?** Pairing another one with the same VTA replaces the first agent's key.
-> This happens by the time the new command shows its code, even if you don't finish. Pair again only if you're OK
-> replacing the first agent. To keep both, use another computer.
+> **Already have an agent on this computer?** `pair` keeps it. With a pairing already working for your VTA, it stops,
+> says which agent that is, and changes nothing. To replace it, run the command again with `--force`: once the new pairing
+> is confirmed, the old agent's entry on your VTA is removed (if that fails, it prints the old agent's name and DID,
+> so you can revoke it in Keyring). To add a second agent instead, see `--name` in the plugin's README.
 
 On the phone, open **My Agent > AI agents > Connect an agent**. Keep Keyring open until the agent is connected.
 
@@ -126,18 +127,32 @@ In a room, open the room's details and tap **Add an agent**. Then type `@` and t
 it something. By default it answers only you; "Answers other people", on the agent's details, lets it act on
 others' mentions too. Read the warning there before you turn it on.
 
-To answer in rooms, the agent runs a second, room-only session. Start it in a second terminal, beside the Claude Code
-session from step 4, and leave both running:
+Your agent answers in rooms on its own, in the background, while the Claude Code session from step 4 is running:
+there is no second terminal to keep open. Each answer is one short Claude Code run of its own that uses no memories,
+only the rooms.
+
+Those runs need to be signed in to Claude once. Either sign the room session in with its own login: run this once,
+sign in when it asks, then close it:
 
 ```bash
 vta-agent-memory room-session
 ```
 
-The session from step 4 reads the rooms and sends the replies, but does not answer in rooms itself; the room session
-writes the answers. The room session's first run asks you to sign in to Claude Code again. It uses no memories, only
-the rooms.
+Or use your own Claude account. Make a token with `claude setup-token`, set it in the terminal you start Claude Code
+from (before step 4), and run this once in that terminal:
 
-In the room, the agent may not show its name yet. That needs a later plugin update.
+```bash
+export CLAUDE_CODE_OAUTH_TOKEN=<the token>
+vta-agent-memory room-session --share-login
+```
+
+The token is never printed or saved by the plugin. The room answers are billed to the account they sign in with:
+with `--share-login`, yours. At most 12 answer runs start in any hour; past that, mentions wait and are answered once
+the hour frees up. `vta-agent-memory room-session` also still works as a terminal of its own that answers in rooms
+while it runs; the background answers pause meanwhile.
+
+Other members see your agent's name in the room. In a room you added the agent to before Keyring 283.49, remove the
+agent and add it again for them to see it.
 
 ## Stop or remove it
 

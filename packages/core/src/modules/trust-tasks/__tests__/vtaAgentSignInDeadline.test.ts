@@ -2,13 +2,14 @@
  * A sign-in that never answers is abandoned at its deadline: every caller waiting on it fails, its client is closed
  * and dropped, and the next call signs in afresh instead of joining the dead one.
  */
-import { AGENT_SIGN_IN_DEADLINE_MS, VtaAgentController } from '../module/vtaAgent'
+import { AGENT_SIGN_IN_DEADLINE_MS, SESSION_WAIT_LOG_MS, VtaAgentController } from '../module/vtaAgent'
 
 const AGENT = 'did:webvh:Qm:alice'
 
 function fakeClient(connect: () => Promise<void>) {
   const client = {
     isConnected: false,
+    logName: 'client 7',
     managerDid: 'did:peer:2.permanent',
     connect: jest.fn(async () => {
       await connect()
@@ -250,5 +251,47 @@ describe('an abandoned client', () => {
     expect(await failed).toMatchObject({ reason: 'unreachable' })
     expect(vta.getState().status).toBe('connected')
     expect(stuck.disconnect).toHaveBeenCalled()
+  })
+})
+
+describe('a call that waits for the session says so (8SGA-SEZ8)', () => {
+  const logger = { info: jest.fn(), warn: jest.fn(), debug: jest.fn() }
+  const logging = { config: { logger } } as never
+  const waits = () => logger.info.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('for the session'))
+  const signedInLogging = (vta: VtaAgentController) => (vta as unknown as Internals).signedIn(logging, AGENT)
+
+  beforeEach(() => logger.info.mockClear())
+
+  it('a call that waited on a sign-in says how long, and for which client by its number only', async () => {
+    const late = held()
+    clients.push(fakeClient(late.connect))
+    const { vta } = controller()
+    const call = signedInLogging(vta)
+    await jest.advanceTimersByTimeAsync(250)
+    late.open()
+    await call
+    expect(waits()).toEqual([expect.stringMatching(/a call waited \d+ ms for the session \(client 7\)$/)])
+    const [line] = waits()
+    expect(Number(/waited (\d+) ms/.exec(line)?.[1])).toBeGreaterThanOrEqual(250)
+    expect(line).not.toMatch(/did:/)
+  })
+
+  it('control: a call on a session already open, or one that opens at once, says nothing', async () => {
+    clients.push(fakeClient(async () => undefined))
+    const { vta } = controller()
+    await signedInLogging(vta)
+    await signedInLogging(vta)
+    expect(waits()).toEqual([])
+  })
+
+  it(`control: a wait under ${SESSION_WAIT_LOG_MS} ms says nothing`, async () => {
+    const late = held()
+    clients.push(fakeClient(late.connect))
+    const { vta } = controller()
+    const call = signedInLogging(vta)
+    await jest.advanceTimersByTimeAsync(SESSION_WAIT_LOG_MS - 1)
+    late.open()
+    await call
+    expect(waits()).toEqual([])
   })
 })

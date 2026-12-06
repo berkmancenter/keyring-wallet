@@ -54,6 +54,7 @@ import {
   verifyEnvelope,
 } from '../envelope'
 import { isDrawableName } from '../mentionReport'
+import { parseProfileRead } from '../../../rooms/real/wire'
 import { MemorySeenIdStore } from '../seenIds'
 import { sendStoredGrant } from '../../grantSend'
 
@@ -313,10 +314,28 @@ describe("Keyring's four types round-trip through the envelope", () => {
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
     expect(body(plaintext)).toMatchObject({
-      type: 'keyring/agent/room-offer/1.1',
-      payload: { ...offer, version: '1.1' },
+      type: 'keyring/agent/room-offer/1.2',
+      payload: { ...offer, version: '1.2' },
     })
     expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  it("room offer 1.2: the room profile's recordMembers go with the offer, and the agent accepts it", async () => {
+    const t = setup()
+    await connectedWithGrant(t)
+    const offer = {
+      roomId: 'did:webvh:QmRoom:rooms.example',
+      hostDid: 'did:webvh:QmHost:h.example',
+      tier: 'open',
+      recordMembers: ['kind', 'memberProfile'],
+    }
+    expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    expect(body(plaintext)).toMatchObject({
+      type: 'keyring/agent/room-offer/1.2',
+      payload: { ...offer, version: '1.2' },
+    })
   })
 
   it('room offer 1.1: an offer from a room with a name carries it as roomName, and the agent accepts it', async () => {
@@ -332,8 +351,8 @@ describe("Keyring's four types round-trip through the envelope", () => {
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
     expect(body(plaintext)).toMatchObject({
-      type: 'keyring/agent/room-offer/1.1',
-      payload: { ...offer, version: '1.1' },
+      type: 'keyring/agent/room-offer/1.2',
+      payload: { ...offer, version: '1.2' },
     })
   })
 
@@ -348,7 +367,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
     expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
-    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.2' })
     expect(body(plaintext).payload).not.toHaveProperty('roomName')
   })
 
@@ -361,7 +380,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
       expect(await t.control.sendRoomOffer(t.record.id, { ...offer, roomName: name })).toMatchObject({ result: 'sent' })
       const [{ plaintext }] = t.sent
       expect((await t.agentReads(plaintext)).result).toBe('ok')
-      expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1' })
+      expect(body(plaintext).payload).toEqual({ ...offer, version: '1.2' })
     }
   )
 
@@ -374,7 +393,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
     })
     const [{ plaintext }] = t.sent
     expect((await t.agentReads(plaintext)).result).toBe('ok')
-    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.1', roomName: LONGEST_ROOM_NAME })
+    expect(body(plaintext).payload).toEqual({ ...offer, version: '1.2', roomName: LONGEST_ROOM_NAME })
   })
 
   it('revoked: revokedAt, and the agent accepts it', async () => {
@@ -564,6 +583,135 @@ describe("settings against the plugin's settings-memories vector (plugin #117)",
       // `defaultMemory` is absent, or one of those ids.
       if ('defaultMemory' in payload) expect(memories).toContain(payload.defaultMemory)
     }
+  })
+})
+
+/**
+ * The plugin's `room-offer-1.2.json` (plugin #122), copied unchanged into `vectors/`: the listing the plugin keeps of a
+ * room offer's `recordMembers`, case by case, and that it reads it only from the paired Keyring chat. Its reading is
+ * written out here from the vector's note and cases and must give every case's `expect`, so a change of rule on the
+ * plugin's side fails this file when the vector is copied again. Then each offer Keyring builds (`buildRoomOffer`) and
+ * sends in its envelope is read that way.
+ */
+type RoomOfferCase = {
+  name: string
+  from: 'owner' | 'other'
+  recordMembers?: unknown
+  expect: { recordMembers: string[] | null }
+  why?: string
+}
+const ROOM_OFFER_12: {
+  chatDid: string
+  otherDid: string
+  base: Record<string, unknown> & { roomId: string; hostDid: string; tier: string; roomName: string }
+  cases: RoomOfferCase[]
+} = JSON.parse(readFileSync(join(__dirname, '..', '..', 'vectors', 'room-offer-1.2.json'), 'utf8'))
+
+/** The most entries a listing may hold, and the most UTF-8 bytes in one entry, by the vector's cases. */
+const LISTING_MAX_ENTRIES = 64
+const LISTING_ENTRY_MAX_BYTES = 64
+
+/**
+ * The plugin's reading, from the vector: only the paired Keyring chat's offer is read; no `recordMembers` is no listing
+ * (null: the agent asks its VTA); a list of strings is trimmed, sorted and de-duplicated; anything else (not a list, more
+ * than 64 entries, an entry that is not a string, empty, blank or over 64 bytes) voids the whole listing.
+ */
+const pluginKeepsListing = (payload: Record<string, unknown>, from: 'owner' | 'other'): string[] | null => {
+  if (from !== 'owner' || !('recordMembers' in payload)) return null
+  const listed = payload.recordMembers
+  if (!Array.isArray(listed) || listed.length > LISTING_MAX_ENTRIES) return null
+  const kept: string[] = []
+  for (const entry of listed) {
+    if (typeof entry !== 'string') return null
+    const trimmed = entry.trim()
+    if (trimmed === '' || Buffer.byteLength(trimmed, 'utf8') > LISTING_ENTRY_MAX_BYTES) return null
+    kept.push(trimmed)
+  }
+  return [...new Set(kept)].sort()
+}
+
+/** The case's offer, as the plugin applies it: `base` plus `recordMembers`, when the case has one. */
+const offerOf = (c: RoomOfferCase): Record<string, unknown> => ({
+  ...ROOM_OFFER_12.base,
+  ...('recordMembers' in c ? { recordMembers: c.recordMembers } : {}),
+})
+
+/** A case's listing is one Keyring's reader can give `buildRoomOffer`: absent, or a list of strings. */
+const keyringCanGive = (c: RoomOfferCase): c is RoomOfferCase & { recordMembers?: string[] } =>
+  !('recordMembers' in c) ||
+  (Array.isArray(c.recordMembers) && c.recordMembers.every((m: unknown) => typeof m === 'string'))
+
+describe("the room offer against the plugin's room-offer-1.2 vector (plugin #122)", () => {
+  it('the vector holds its fifteen cases, one from a sender that is not the paired chat', () => {
+    expect(ROOM_OFFER_12.cases).toHaveLength(15)
+    expect(ROOM_OFFER_12.cases.filter((c) => c.from === 'other')).toHaveLength(1)
+    expect(ROOM_OFFER_12.base.version).toBe('1.2')
+    expect(ROOM_OFFER_12.chatDid).not.toBe(ROOM_OFFER_12.otherDid)
+  })
+
+  it.each(ROOM_OFFER_12.cases.map((c) => [c.name, c] as const))('the reading here gives the vector: %s', (_name, c) => {
+    expect(pluginKeepsListing(offerOf(c), c.from)).toEqual(c.expect.recordMembers)
+  })
+
+  /** Keyring builds the offer for the case's room and listing, sends it, and the agent reads it as the plugin does. */
+  const keyringSends = async (recordMembers?: readonly string[]) => {
+    const t = setup()
+    const { record } = await connectedWithGrant(t)
+    const { roomId, hostDid, tier, roomName } = ROOM_OFFER_12.base
+    const offer = buildRoomOffer(record, { roomId, hostDid, tier, name: roomName, recordMembers })
+    expect(await t.control.sendRoomOffer(t.record.id, offer)).toMatchObject({ result: 'sent' })
+    const [{ plaintext }] = t.sent
+    expect((await t.agentReads(plaintext)).result).toBe('ok')
+    const sent = body(plaintext)
+    return { t, sent, payload: sent.payload as Record<string, unknown> }
+  }
+
+  it('with no listing: no recordMembers key, so the plugin keeps none and its agent asks its VTA', async () => {
+    const { sent, payload } = await keyringSends(undefined)
+    expect(sent.type).toBe(ENVELOPE_TYPE.roomOffer)
+    expect(payload).toMatchObject({ version: '1.2', roomName: ROOM_OFFER_12.base.roomName })
+    expect(payload).not.toHaveProperty('recordMembers')
+    expect(pluginKeepsListing(payload, 'owner')).toBeNull()
+  })
+
+  it.each(
+    ROOM_OFFER_12.cases
+      .filter((c) => c.from === 'owner')
+      .filter(keyringCanGive)
+      .map((c) => [c.name, c] as const)
+  )('with a listing Keyring can give, sent as given, the plugin keeps what the vector says: %s', async (_name, c) => {
+    const { payload } = await keyringSends(c.recordMembers)
+    if (c.recordMembers === undefined) expect(payload).not.toHaveProperty('recordMembers')
+    else expect(payload.recordMembers).toEqual(c.recordMembers)
+    expect(pluginKeepsListing(payload, 'owner')).toEqual(c.expect.recordMembers)
+  })
+
+  it("a malformed listing that is not a list of strings never reaches the offer: Keyring's reader keeps strings only", () => {
+    const notStrings = ROOM_OFFER_12.cases.filter((c) => c.from === 'owner' && !keyringCanGive(c))
+    // Not a list, an object, and a list with a number: the three forms buildRoomOffer's type cannot carry.
+    expect(notStrings.map((c) => c.name)).toHaveLength(3)
+    for (const c of notStrings) {
+      const read = parseProfileRead({ status: 'found', profile: { recordMembers: c.recordMembers } })
+      expect(read.listed.every((m) => typeof m === 'string')).toBe(true)
+    }
+  })
+
+  it('the offer comes from the paired chat, which the plugin reads; the same listing from another sender is not', async () => {
+    const { t, sent } = await keyringSends(['kind', 'memberProfile'])
+    // Issued and signed by this pairing's chat key, the issuer the agent checks for (`agentReads`).
+    expect(sent).toMatchObject({ issuer: t.keyring.did })
+    const other = ROOM_OFFER_12.cases.find((c) => c.from === 'other')
+    expect(other && pluginKeepsListing(offerOf(other), other.from)).toBeNull()
+    // CONTROL: the same offer signed by another key is refused by the agent's check, whatever its listing.
+    const unsigned = buildEnvelope({
+      type: ENVELOPE_TYPE.roomOffer,
+      recipient: t.theAgent.did,
+      payload: sent.payload as Record<string, unknown>,
+      now: new Date(t.now()),
+    })
+    const stranger = didKeySigner()
+    const forged = await signEnvelope(stranger.agent as never, unsigned, stranger.did)
+    expect((await t.agentReads({ ...t.sent[0].plaintext, body: forged } as never)).result).not.toBe('ok')
   })
 })
 
@@ -871,6 +1019,15 @@ describe('the room offer: one intent per room, resent newer than the last applie
     const offer = buildRoomOffer(bare, roomA)
     expect(offer).not.toHaveProperty('handleToMention')
     expect(offer.contexts).not.toBe(bare.memoryContexts)
+  })
+
+  it('buildRoomOffer: the recordMembers this phone read go as a copy (1.2); CONTROL: none read gives no key', () => {
+    const record = agentRecord({ handle: '@helper', memoryContexts: [] })
+    const listed = ['kind', 'memberProfile']
+    const offer = buildRoomOffer(record, { ...roomA, recordMembers: listed })
+    expect(offer.recordMembers).toEqual(listed)
+    expect(offer.recordMembers).not.toBe(listed)
+    expect(buildRoomOffer(record, roomA)).not.toHaveProperty('recordMembers')
   })
 
   it('buildRoomOffer: a room with a name gives its roomName (1.1); CONTROL: a room with no name gives no roomName key', () => {

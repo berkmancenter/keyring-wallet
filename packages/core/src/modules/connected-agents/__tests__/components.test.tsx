@@ -305,6 +305,11 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AgentIdentityBody',
       'modules/rooms/components/RoomIdentitySheet.tsx -> screens/AnswersOthersConfirmSheet',
       'modules/rooms/components/RoomMembersTab.tsx -> agentRoomsFlag',
+      // T6GD-RSA4: the Messages row's preview names the owner's own agent by its Keyring name, as the room does.
+      'modules/rooms/components/RoomMessageRow.tsx -> rooms/ownAgentNames',
+      // T6GD-RSA4: the room's member names call the owner's own agent by its Keyring name, from the phone's own
+      // record. Read only, no words.
+      'modules/rooms/components/memberWords.tsx -> rooms/ownAgentNames',
       // 283.9 (eb): the room's persona named for the person where room info and the composer draw it, not by its label.
       'modules/rooms/components/roomAgentsNamed.ts -> personaNames',
       'modules/rooms/components/roomAgentsNamed.ts -> rooms/hooks',
@@ -315,6 +320,8 @@ describe('ConnectedAgents words', () => {
       // T2: Room's composer reads the room hooks only with the switch on.
       'modules/rooms/screens/Room.tsx -> agentRoomsFlag',
       'modules/rooms/screens/Room.tsx -> rooms/hooks',
+      // T6GD-RSA4: the reply bar, above the screen's PetnamesProvider, names the owner's own agent the same way.
+      'modules/rooms/screens/Room.tsx -> rooms/ownAgentNames',
       'modules/rooms/screens/RoomInfo.tsx -> agentRoomsFlag',
       'modules/rooms/useRoomPosts.ts -> rooms/mentions',
       'modules/rooms/useRoomSend.ts -> rooms/hooks',

@@ -8,6 +8,8 @@ import React from 'react'
 import Toast from 'react-native-toast-message'
 
 import { BasicAppContext } from '../../../../__tests__/helpers/app'
+import { ConnectedAgentsProvider, type ConnectedAgentsServices } from '../../connected-agents/ConnectedAgentsProvider'
+import { agentRecord } from '../../connected-agents/testing/fixtures'
 import { testIdWithKey } from '../../../utils/testable'
 import { deriveRoomCapabilities, sampleCapabilities } from '../capabilities'
 import { RoomComposer } from '../components/RoomComposer'
@@ -593,6 +595,28 @@ describe('with sending on', () => {
     })
     expect(s.prepareWrite).not.toHaveBeenCalled()
     expect(tree.queryByTestId(id('RoomComposerReplying'))).toBeNull()
+  })
+
+  test("Reply to the owner's own agent names it by its Keyring name, not the room's words (T6GD-RSA4)", async () => {
+    const s = service([post('m1', 'Thursday?')])
+    mockService = s
+    mockParams = { roomId: ROOM }
+    // Noor's DID is, on this phone, one of its own agents: the record names it. The test above is the control.
+    const agents = {
+      listConnections: jest.fn(async () => [agentRecord({ id: NOOR.did, name: 'Alberto Tutor' })]),
+    } as unknown as ConnectedAgentsServices
+    const tree = render(
+      <BasicAppContext>
+        <ConnectedAgentsProvider services={agents}>
+          <Room />
+        </ConnectedAgentsProvider>
+      </BasicAppContext>
+    )
+    await waitFor(() => expect(s.recordFeaturesIn).toHaveBeenCalled())
+    await waitFor(() => expect(agents.listConnections).toHaveBeenCalled())
+    await longPress(tree, 'm1')
+    await press(tree, 'ChatActionReply')
+    await waitFor(() => expect(tree.getByTestId(id('RoomComposerContextName'))).toHaveTextContent('Alberto Tutor'))
   })
 
   test('a reply can be put away, and the next post answers nothing', async () => {

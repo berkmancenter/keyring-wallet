@@ -739,6 +739,10 @@ export function parseProfileRecordMembers(payload: unknown): string[] {
  * A `rooms/keys/profile/read/0.1` answer: what the room's profile lists, and whether it is the profile of the room's
  * current epoch. `stale` is the agent's own word: the profile it returned was found below the epoch the reader is at
  * (VTI `room_profile.rs` `Resolution`). An answer that names no status the spec does reads as `unreadable`.
+ *
+ * A `recordMembers` that is not a list, or a list with any entry that is not a string, lists nothing: the whole listing
+ * is void, as the agent-connect plugin reads the same listing in a room offer (`connected-agents/vectors/
+ * room-offer-1.2.json`), so the two never act on different listings of one room. Not only its strings.
  */
 export interface ProfileRead {
   status: 'found' | 'cleared' | 'absent' | 'unreadable'
@@ -754,7 +758,7 @@ export function parseProfileRead(payload: unknown): ProfileRead {
   return {
     status,
     stale: p?.stale === true,
-    listed: Array.isArray(listed) ? listed.filter((m): m is string => typeof m === 'string') : [],
+    listed: Array.isArray(listed) && listed.every((m): m is string => typeof m === 'string') ? [...listed] : [],
   }
 }
 
