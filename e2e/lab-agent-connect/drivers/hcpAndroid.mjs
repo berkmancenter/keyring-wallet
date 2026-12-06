@@ -179,9 +179,17 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       const label = JSON.stringify(`${name},`);
       const openId = JSON.stringify(`${PREFIX}HcpAgentRowOpen`);
       // Earlier runs' rows show at once; this run's can come a moment later, so look for up to 30 s.
+      // The row can be below the fold: earlier readers (an ended one too) and the notes come first (run 8 of the
+      // classroom leg), so after a plain look it is scrolled into view.
+      const row = `new UiSelector().resourceId(${openId}).descriptionStartsWith(${label})`;
       let open = [];
-      for (const until = Date.now() + 30000; !open.length && Date.now() < until; await sleep(1000))
-        open = await d.$$(`android=new UiSelector().resourceId(${openId}).descriptionStartsWith(${label})`);
+      for (const until = Date.now() + 30000; !open.length && Date.now() < until; await sleep(1000)) {
+        open = await d.$$(`android=${row}`);
+        if (!open.length) {
+          await d.$(`android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(${row})`).catch(() => undefined);
+          open = await d.$$(`android=${row}`);
+        }
+      }
       if (!open.length) throw new Error(`no agent row labelled "${name}, …"`);
       await open[0].click();
       await waitForTestId(d, "HcpAgentDetails", 30000);
