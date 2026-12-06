@@ -92,6 +92,8 @@ const ALLOWED = {
   "policy/active/0.1": ["contextId", "ext", "purpose"],
   "policy/get/0.1": ["ext", "id"],
   "vtc/rooms/community/create/0.5": ["description", "ext", "label", "reason", "retentionDays", "retentionPolicy", "signalDelay", "tags", "visibility"],
+  // vtc-service-v0.41.0 admin-ui/openapi.json VtcRoomsCommunityCreateV0_6Payload.
+  "vtc/rooms/community/create/0.6": ["description", "ext", "label", "reason", "recordMembers", "retentionDays", "retentionPolicy", "signalDelay", "storageConfig", "tags", "visibility"],
   "vtc/rooms/community/members/add/0.2": ["actions", "ext", "member", "reason", "roomId", "validUntil"],
   "vtc/rooms/community/members/remove/0.2": ["ext", "member", "reason", "roomId"],
   "vtc/rooms/community/remove/0.1": ["ext", "graceDays", "reason", "roomId"],
@@ -526,6 +528,49 @@ test("room-create, room-member-add (curate: a room's curator), room-member-remov
       const r = await run(none.base, "room-member-add", "did:webvh:QmRoom:x", "did:key:z6MkX", bad);
       assert.equal(r.code, 1, `"${bad}"`);
       assert.match(r.stderr, /room actions are a comma list/);
+    }
+    assert.equal(none.seen.length, 0);
+  } finally {
+    await none.close();
+  }
+});
+
+test("room-create --record-members: create/0.6 with the profile's record members; without the flag create/0.5 as before", async () => {
+  const ROOM = "did:webvh:QmRoom:rooms.example";
+  const vtc = await fakeVtc({
+    tasks: {
+      "vtc/rooms/community/create/0.5": [200, { room: { room: { roomId: ROOM } }, roomProfile: "written" }],
+      "vtc/rooms/community/create/0.6": (doc) => [200, { room: { room: { roomId: ROOM } }, roomProfile: "written", signalDelay: "randomised", recordMembers: doc.payload.recordMembers }],
+    },
+  });
+  try {
+    const named = await run(vtc.base, "room-create", "--record-members", "kind,inReplyTo,writtenAt,memberProfile", "Class 12-06", "open", "classroom", "gate");
+    assert.equal(named.code, 0, named.stderr);
+    assert.match(named.stdout, /trust-task vtc\/rooms\/community\/create\/0\.6 -> 200/, "the label names the task sent");
+    const eq = await run(vtc.base, "room-create", "--record-members=kind,memberProfile", "Class B");
+    assert.equal(eq.code, 0, eq.stderr);
+    // CONTROL: no flag is the old call, byte for byte: create/0.5, no recordMembers.
+    const plain = await run(vtc.base, "room-create", "Class C", "open");
+    assert.equal(plain.code, 0, plain.stderr);
+    assert.match(plain.stdout, /trust-task vtc\/rooms\/community\/create\/0\.5 -> 200/);
+    const docs = signedDocs(vtc.seen);
+    assert.deepEqual(docs[0], {
+      short: "vtc/rooms/community/create/0.6",
+      payload: { label: "Class 12-06", visibility: "open", recordMembers: ["kind", "inReplyTo", "writtenAt", "memberProfile"], reason: "classroom gate" },
+    });
+    assert.deepEqual(docs[1].payload.recordMembers, ["kind", "memberProfile"]);
+    assert.equal(docs[1].payload.label, "Class B");
+    assert.deepEqual(docs[2], { short: "vtc/rooms/community/create/0.5", payload: { label: "Class C", visibility: "open", reason: "ref-20: a room the community owns" } });
+  } finally {
+    await vtc.close();
+  }
+  // CONTROL: a list create/0.6's schema refuses (empty, a repeat, not a member name) is refused before anything is sent.
+  const none = await fakeVtc();
+  try {
+    for (const bad of [[], [""], ["kind,kind"], ["Kind"], ["in-reply-to"]]) {
+      const r = await run(none.base, "room-create", "--record-members", ...bad, ...(bad.length ? ["Class D"] : []));
+      assert.equal(r.code, 1, JSON.stringify(bad));
+      assert.match(r.stderr, /record members are a comma list/);
     }
     assert.equal(none.seen.length, 0);
   } finally {

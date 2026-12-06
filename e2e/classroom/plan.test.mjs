@@ -25,6 +25,8 @@ import {
   postsIn,
   postsWith,
   readGfxinfo,
+  ROOM_RECORD_MEMBERS,
+  roomCreateArgs,
   ROW_NAMES,
   ROWS,
   sampleOf,
@@ -378,4 +380,17 @@ test("gfxinfo with no frame since the reset is not a measurement: no janky share
   const empty = readGfxinfo("Total frames rendered: 0\nJanky frames: 0 (0.00%)\n90th percentile: 4950ms\n99th percentile: 4950ms");
   assert.deepEqual(empty, { frames: 0, janky: 0, jankyPct: null, p90: null, p99: null });
   assert.match(metricLines({ chapters: [{ chapter: "CH6", phones: { student: { gfx: empty, samples: foldSamples([]), reads: 3, sampleMs: 0 } } }] })[0], /frames=0 janky=-% p90=-ms p99=-ms .* reads=3 sample=off$/);
+});
+
+test("the class room's profile lists what Tutor's name record needs; CLASSROOM_ROOM_RECORD_MEMBERS overrides it", () => {
+  // vtc-admin.mjs room-create sends create/0.6 with these (its own test, tsp-reference/ref-20-local-vetting).
+  const args = roomCreateArgs("Class 12-06", "classroom gate: the class room", {});
+  assert.deepEqual(args, ["--record-members", "kind,inReplyTo,writtenAt,memberProfile", "Class 12-06", "open", "classroom gate: the class room"]);
+  // The plugin's rule (fork.14 src/connect/profile.rs NAME_RECORD_MEMBERS): `kind` and `memberProfile` both listed.
+  for (const m of ["kind", "memberProfile"]) assert.ok(ROOM_RECORD_MEMBERS.includes(m), m);
+  // And the VTC console's replies-and-reactions set, which a console-made room starts with.
+  for (const m of ["kind", "inReplyTo", "writtenAt"]) assert.ok(ROOM_RECORD_MEMBERS.includes(m), m);
+  // CONTROL: set empty, no flag: the room the leg made before (create/0.5, a profile listing none).
+  assert.deepEqual(roomCreateArgs("Class 12-06", "r", { CLASSROOM_ROOM_RECORD_MEMBERS: "" }), ["Class 12-06", "open", "r"]);
+  assert.deepEqual(roomCreateArgs("C", "r", { CLASSROOM_ROOM_RECORD_MEMBERS: "kind, memberProfile" }), ["--record-members", "kind,memberProfile", "C", "open", "r"]);
 });

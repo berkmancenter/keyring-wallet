@@ -63,7 +63,7 @@ pass.
 
 | Row | What it proves |
 | --- | --- |
-| `room-created` | C's admin creates an open room for this run (`vtc-admin.mjs room-create`). |
+| `room-created` | C's admin creates an open room for this run (`vtc-admin.mjs room-create --record-members`, create/0.6). Its profile lists `kind`, `inReplyTo`, `writtenAt` (what the VTC console sends for a new room) and `memberProfile`, which Tutor's name record needs (`plan.mjs` `ROOM_RECORD_MEMBERS`; `CLASSROOM_ROOM_RECORD_MEMBERS` overrides it). |
 | `curator-teacher`, `curator-student` | Each persona is admitted with `read,write,curate`, which makes it a curator of that room. |
 | `teacher-in-room` | The teacher finds the offer on Messages, joins with the fingerprint, and the room opens with no trouble state. |
 | `student-sees-offer`, `span-offer-visible` | The offer shows on the student's Messages, and how long that took. |

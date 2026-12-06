@@ -333,6 +333,25 @@ export function turnLogOf(log) {
 export const codexIsolated = (line) =>
   /· --ignore-user-config yes ·/.test(line) && /· sandbox read-only ·/.test(line) && /· mcp servers in line: vta-memory$/.test(line);
 
+// ---------------------------------------------------------------- the class room's profile
+
+/**
+ * The record members the class room's profile lists, sent with room-create (`vtc-admin.mjs --record-members`,
+ * create/0.6). `kind`, `inReplyTo`, `writtenAt` are what the VTC console sends for a new room (vtc-service-v0.41.0
+ * admin-ui lib/community-rooms-api.ts REPLIES_AND_REACTIONS, its box ticked by default); `memberProfile` with `kind` is
+ * what a member's name record needs (rooms/_shared/0.3; the plugin's profile.rs NAME_RECORD_MEMBERS), so Tutor's name
+ * record is written and `tutor-name-teacher` can pass. A room made with none (create/0.5) settles Tutor's name as
+ * `notListed`. CLASSROOM_ROOM_RECORD_MEMBERS overrides the list; set empty, the room lists none, as before.
+ */
+export const ROOM_RECORD_MEMBERS = Object.freeze(["kind", "inReplyTo", "writtenAt", "memberProfile"]);
+
+/** room-create's arguments for the class room: `--record-members <list>` first, unless the list is empty. */
+export function roomCreateArgs(name, reason, env = process.env) {
+  const set = env.CLASSROOM_ROOM_RECORD_MEMBERS;
+  const members = set === undefined ? [...ROOM_RECORD_MEMBERS] : set.split(",").map((m) => m.trim()).filter(Boolean);
+  return [...(members.length ? ["--record-members", members.join(",")] : []), name, "open", reason];
+}
+
 // ---------------------------------------------------------------- timing
 
 /** The budgets of the timed spans, in seconds, from the environment (CLASSROOM_BUDGET_<NAME>_S). */

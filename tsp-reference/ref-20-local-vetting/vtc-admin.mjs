@@ -68,7 +68,10 @@
  *     endorsements                          vtc/endorsements/list/0.1, every page
  *     revoke-endorsement <id>               vtc/endorsements/revoke/0.1
  *   signed, rooms the community owns (admin-ui lib/community-rooms-api.ts), each behind a bound step-up:
- *     room-create <label> [open|attributed|private] [reason]   vtc/rooms/community/create/0.5 (a newer one if served)
+ *     room-create [--record-members <list>] <label> [open|attributed|private] [reason]
+ *                                           vtc/rooms/community/create/0.5; with --record-members (a comma list, e.g.
+ *                                           kind,inReplyTo,writtenAt,memberProfile) create/0.6, whose room profile
+ *                                           lists them (without it the profile lists none)
  *     room-member-add <roomId> <memberDid> <actions> [days] [reason]
  *                                           vtc/rooms/community/members/add/0.2; actions a comma list of read, write
  *                                           and curate (curate: a curator of that room); days default 30
@@ -152,6 +155,9 @@ export const TASK = {
   endorsementRevoke: `${SPEC}vtc/endorsements/revoke/0.1`,
   // Rooms the community owns (admin-ui lib/community-rooms-api.ts, the versions it sends).
   roomCreate: `${SPEC}vtc/rooms/community/create/0.5`,
+  // create/0.6 is 0.5 and the record members the room's profile lists (vtc-service-v0.41.0 docs/03-vtc/community-rooms.md
+  // "Replies and reactions"); sent only when room-create is given --record-members.
+  roomCreateWithMembers: `${SPEC}vtc/rooms/community/create/0.6`,
   roomMemberAdd: `${SPEC}vtc/rooms/community/members/add/0.2`,
   roomMemberRemove: `${SPEC}vtc/rooms/community/members/remove/0.2`,
   roomArchive: `${SPEC}vtc/rooms/community/archive/0.1`,
@@ -163,6 +169,45 @@ export const TASK = {
   approverRedeemStart: `${SPEC}auth/step-up/approver/redeem/start/0.1`,
   approverRedeemFinish: `${SPEC}auth/step-up/approver/redeem/finish/0.1`,
 };
+
+/**
+ * A comma list of a room profile's record members, checked as create/0.6's `RoomRecordMembers` is (vtc-service-v0.41.0
+ * admin-ui/openapi.json `VtcRoomsCommunityCreateV0_6RoomRecordMembers`): 1 to 32 names, each `^[a-z][A-Za-z0-9]*$` and
+ * at most 64 characters, each once. A value the community does not know is kept, never refused, so none is refused
+ * here either: `memberProfile` (a member's name record, rooms/_shared/0.3) is not among the schema's defined values.
+ */
+export function roomRecordMembers(list) {
+  const members = String(list ?? "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const bad = members.filter((m) => !/^[a-z][A-Za-z0-9]*$/.test(m) || m.length > 64);
+  if (!members.length || members.length > 32 || bad.length || new Set(members).size !== members.length)
+    throw new Error(`record members are a comma list of 1 to 32 names like kind or memberProfile, each once (got "${list ?? ""}")`);
+  return members;
+}
+
+/**
+ * room-create's arguments as the task it sends and that task's payload: `[--record-members <list>] <label>
+ * [open|attributed|private] [reason…]`. Without --record-members it is create/0.5 as before, and the room's profile
+ * lists none; with it, create/0.6 carrying them, which the community writes into the room's profile at creation.
+ */
+export function roomCreateRequest(args) {
+  const rest = [...args];
+  let recordMembers;
+  const at = rest.findIndex((a) => a === "--record-members" || String(a).startsWith("--record-members="));
+  if (at >= 0) {
+    const [flag] = rest.splice(at, 1);
+    recordMembers = roomRecordMembers(flag.includes("=") ? flag.slice(flag.indexOf("=") + 1) : rest.splice(at, 1)[0]);
+  }
+  const [label, visibility = "open", ...reason] = rest;
+  if (!label) throw new Error("usage: room-create [--record-members <list>] <label> [open|attributed|private] [reason]");
+  if (!["open", "attributed", "private"].includes(visibility)) throw new Error(`room-create: visibility is open, attributed or private, not ${visibility}`);
+  return {
+    type: recordMembers ? TASK.roomCreateWithMembers : TASK.roomCreate,
+    payload: { label, visibility, ...(recordMembers ? { recordMembers } : {}), reason: reason.join(" ") || "ref-20: a room the community owns" },
+  };
+}
 
 /** The actions a room member may be given (admin-ui MEMBER_ACTIONS); never `admin`, the community's own. */
 export const ROOM_ACTIONS = Object.freeze(["read", "write", "curate"]);
@@ -640,10 +685,9 @@ const COMMANDS = {
   },
   "room-create": {
     signed: true,
-    run: ({ stepped }, [label, visibility = "open", ...reason]) => {
-      if (!label) throw new Error("usage: room-create <label> [open|attributed|private] [reason]");
-      if (!["open", "attributed", "private"].includes(visibility)) throw new Error(`room-create: visibility is open, attributed or private, not ${visibility}`);
-      return stepped(TASK.roomCreate, { label, visibility, reason: reason.join(" ") || "ref-20: a room the community owns" });
+    run: ({ stepped }, args) => {
+      const { type, payload } = roomCreateRequest(args);
+      return stepped(type, payload);
     },
   },
   "room-member-add": {
@@ -807,7 +851,7 @@ const SIGNED_TASK = {
   endorsements: TASK.endorsementList,
   "revoke-endorsement": TASK.endorsementRevoke,
   "approver-redeem": TASK.approverRedeemFinish,
-  "room-create": TASK.roomCreate,
+  "room-create": (args) => roomCreateRequest(args).type,
   "room-member-add": TASK.roomMemberAdd,
   "room-member-remove": TASK.roomMemberRemove,
   "room-archive": TASK.roomArchive,
@@ -853,7 +897,9 @@ async function main() {
       stepped: (typeUri, payload) => sendStepped(base, vtcDid, holder, typeUri, payload),
       redeem: (urlOrToken, claimCode, outFile) => approverRedeem(base, vtcDid, holder, urlOrToken, claimCode, outFile),
     };
-    return void show(taskLabel(SIGNED_TASK[command]), await cmd.run(ctx, args));
+    const answer = await cmd.run(ctx, args);
+    const task = SIGNED_TASK[command];
+    return void show(taskLabel(typeof task === "function" ? task(args) : task), answer);
   }
 
   const token = await authenticate(base, vtcDid, holder);

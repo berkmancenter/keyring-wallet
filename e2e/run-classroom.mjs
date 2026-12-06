@@ -51,6 +51,7 @@
  *   STUDENT_DID, STUDENT_AVD                       the student's VTA (0.95, HCP on) and AVD
  *   C_DID, C_NAME, C_ADMIN ("<rest> <did> <credential file>")   the lab community and its admin (vtc-admin.mjs)
  *   VTC_STEPUP_APPROVER_SEED                       the admin's step-up approver (room create and members/add)
+ *   CLASSROOM_ROOM_RECORD_MEMBERS                  the room profile's record members (plan.mjs ROOM_RECORD_MEMBERS)
  *   TUTOR_BIN, TUTOR_HOME, TUTOR_NAME (Tutor), GRANTER_DID   the plugin, its home for this run, the phone's admin DID
  *   SCHOOL_{A,B}_URL, _NAME, _EXPIRES_IN, _FIELDS, _PURPOSE  the two schools as the leg started them
  *   PHONE_ADMIN_DID                                the student phone's admin DID (MANAGEMENT_CLIENT_NEEDED)
@@ -89,6 +90,7 @@ import {
   postsWith,
   readGfxinfo,
   ROOM_QUESTION,
+  roomCreateArgs,
   sampleOf,
   spanVerdict,
   turnLogOf,
@@ -1014,7 +1016,7 @@ async function main() {
   // ---- CH5 The class room
   await chapter("CH5", ["student", "teacher"], async () => {
     await row("room-created", () => {
-      const r = admin("room-create", ROOM_NAME, "open", "classroom gate: the class room");
+      const r = admin("room-create", ...roomCreateArgs(ROOM_NAME, "classroom gate: the class room"));
       ctx.roomId = r.body?.room?.room?.roomId ?? r.body?.room?.roomId ?? r.body?.roomId ?? null;
       if (ctx.roomId) console.log(`CLASSROOM_ROOM ${ctx.roomId}`);
       return { ok: r.status === 200 && Boolean(ctx.roomId), detail: `"${ROOM_NAME}" -> ${r.status}${ctx.roomId ? ` · room …${ctx.roomId.slice(-16)}` : ""}${r.status !== 200 ? ` · ${r.out.split("\n").filter((l) => /step-up|code|message/.test(l)).slice(0, 2).join(" ").slice(0, 200)}` : ""}` };
