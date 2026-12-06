@@ -19,7 +19,7 @@ and open it again, so it picks up the latest update.
 ```bash
 git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 cd ~/src/vta-agent-memory
-git checkout FORK14_TAG_COMMIT_TO_FILL_IN
+git checkout 2ea79e7c2e0ad801c152776a9aa57635ba1c30a3
 VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.4-fork.14
 ```
 
