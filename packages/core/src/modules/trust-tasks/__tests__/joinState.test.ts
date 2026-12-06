@@ -234,6 +234,37 @@ describe('where a join stands', () => {
     })
   })
 
+  // Approved, then removed before the card came: the community answers the
+  // request as approved for good, so the removal notice kept on it ends it, and
+  // the screen offers to join again. Without one it waits for the card.
+  it('removed, when the identity was removed before its card came; approved with no card is pending', async () => {
+    const removal = {
+      code: 'adminRemoved' as const,
+      decidedBy: 'did:webvh:Qm:admin',
+      decidedAt: '2026-09-24T04:59:30Z',
+      disposition: 'tombstone' as const,
+      noticeId: 'urn:uuid:n2',
+    }
+    const asked = jest.fn(async () => undefined)
+    const approved = sent({ acknowledgedAt: '2026-09-24T04:59:05Z', requestId: 'r1', status: 'approved' })
+    const ended = memoryStore({ submission: { ...approved, removal } }).store
+    await expect(readJoinState(agent, COMMUNITY, { communityStore: ended, status: asked })).resolves.toEqual({
+      kind: 'removed',
+      at: '2026-09-24T04:59:30Z',
+    })
+    // Still pending on the phone when the notice came: nothing is asked either.
+    const open = memoryStore({ submission: { ...approved, status: 'pending', removal } }).store
+    await expect(readJoinState(agent, COMMUNITY, { communityStore: open, status: asked })).resolves.toMatchObject({
+      kind: 'removed',
+    })
+    const waiting = memoryStore({ submission: approved }).store
+    await expect(readJoinState(agent, COMMUNITY, { communityStore: waiting, status: asked })).resolves.toMatchObject({
+      kind: 'pending',
+      submission: { status: 'approved' },
+    })
+    expect(asked).not.toHaveBeenCalled()
+  })
+
   it('sent, while the community has not answered and nobody polls', async () => {
     const { store } = memoryStore({ submission: sent({ withInvitation: true }) })
     const state = await readJoinState(agent, COMMUNITY, { communityStore: store, poll: false })

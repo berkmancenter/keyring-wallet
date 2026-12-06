@@ -20,7 +20,9 @@
  * A notice is applied only once and only to the membership it is about: it
  * must be decided after that membership was granted, so a notice replayed
  * after the person joined again changes nothing. openvtc keeps a set of seen
- * notice ids for the same purpose.
+ * notice ids for the same purpose. An identity removed before its card reached
+ * the phone holds no membership: the notice is applied to the request it sent
+ * instead, decided after that request went, which ends it.
  *
  * @module trust-tasks/module/vtiCommunityNotices
  */
@@ -140,7 +142,20 @@ export async function receiveCommunityNotice(
     if (!removal) return log('malformed')
     if (doc.payload?.did !== personaDid) return log('about someone else')
     const membership = await store.getMembership(community, personaDid)
-    if (!membership || membership.personaDid !== personaDid) return log('no membership for it')
+    // No card held yet: the request this identity sent before the removal ends
+    // with it, so it is not read as approved and waiting for a card forever.
+    if (!membership || membership.personaDid !== personaDid) {
+      const submission = await store.getSubmission?.(community, personaDid)
+      if (!submission || submission.personaDid !== personaDid) return log('no membership for it')
+      if (submission.removal) return log('already removed')
+      if (Date.parse(removal.decidedAt) < Date.parse(submission.sentAt)) return log('about an earlier request')
+      await store.saveSubmission?.({ ...submission, removal })
+      agent.config?.logger?.info?.(
+        `[VTI] applied a removal notice from ${didPrefix(community)} to a request with no card (${removal.code})`
+      )
+      DeviceEventEmitter.emit(VTI_REMOVED_EVENT, { communityDid: community, reason: removal.reason })
+      return 'removed'
+    }
     if (membership.removal) return log('already removed')
     // Decided before this membership was granted: about an earlier one.
     if (Date.parse(removal.decidedAt) < Date.parse(membership.grantedAt)) return log('about an earlier membership')
