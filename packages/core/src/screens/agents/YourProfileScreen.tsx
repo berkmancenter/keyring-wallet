@@ -39,7 +39,9 @@ import { Alert, Modal } from 'react-native'
 import { useConnectedAgentsServices } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
 import MemoryAccessRow from '../../modules/connected-agents/components/MemoryAccessRow'
+import ManagementClientCard from '../../modules/connected-agents/components/ManagementClientCard'
 import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
+import { useManagementClient } from '../../modules/connected-agents/hcp/useManagementClient'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
 import { hcpHandle } from '../../modules/connected-agents/hcp/status'
@@ -174,6 +176,9 @@ const outsideReaders = (
 
 const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => {
   const { t } = useTranslation()
+  // The keys that answer for the person; asked here too (the AI agents tab asks first), and again on each pull.
+  const mc = useManagementClient()
+  const { session: mcSession } = useHcpPorts()
   const hcpWords = useHcpCopy()
   const notes = useProfileNotes()
   const deletes = useProfileNoteDelete(notes.management, notes.deleted)
@@ -263,8 +268,8 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
   const drawnNotes = (notes.notes ?? []).filter((n) => Boolean(n.text))
   const partly = deletes.partly
   const pull = useCallback(async () => {
-    await Promise.all([readers.pull().catch(() => undefined), readNotes()])
-  }, [readers, readNotes])
+    await Promise.all([readers.pull().catch(() => undefined), readNotes(), mc.refresh().catch(() => undefined)])
+  }, [readers, readNotes, mc])
 
   return (
     <>
@@ -283,6 +288,16 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
         deleteFailed={deletes.failedOne}
         deleteAllPartly={partly ? { done: partly.count - partly.remaining.length, count: partly.count } : undefined}
         onDeleteAllTryAgain={() => void deletes.retryRest()}
+        footer={
+          <ManagementClientCard
+            result={mc.view.phase === 'done' ? mc.view.result : undefined}
+            phoneDid={mcSession?.getState?.().managerDid}
+            failure={mc.failure}
+            onNamePhone={() => void mc.nameThisPhone()}
+            onTryAgain={() => void mc.refresh()}
+            formatTime={(iso) => formatAgentTime(Date.parse(iso))}
+          />
+        }
         readerRows={list.map((c) => (
           <MemoryAccessRow
             key={hcpHandle(c)}
