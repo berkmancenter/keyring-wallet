@@ -58,6 +58,7 @@ export const ROWS = Object.freeze([
   // CH2 Tell it about you.
   ["chat-daemon-up", ["tutor-connected"]],
   ["chat-reply", ["chat-daemon-up"]],
+  ["chat-turn-tools", ["chat-reply"]],
   ["chat-suggestion", ["chat-daemon-up"]],
   ["chat-note-added", ["chat-suggestion"]],
   ["profile-note-listed", ["chat-note-added"]],

@@ -201,7 +201,10 @@ async function withServer(io, fn) {
   try {
     await mcp.initialize(io.client ?? "classroom-fake-claude");
     const listed = await mcp.request("tools/list", {});
-    return await fn(mcp, (listed?.tools ?? []).map((t) => t.name));
+    const names = (listed?.tools ?? []).map((t) => t.name);
+    // What the turn was offered, so a run shows which tools a daemon turn gets (e.g. suggest_note, and no reply/inbox).
+    say(`tools offered by ${server.name}: ${[...names].sort().join(",") || "none"}`);
+    return await fn(mcp, names);
   } finally {
     await mcp.close();
   }

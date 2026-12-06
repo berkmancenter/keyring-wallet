@@ -1157,6 +1157,14 @@ async function main() {
       }
     }
     await row("chat-reply", () => ({ ok: Boolean(chat?.reply), detail: chat?.error ?? `reply "${(chat?.reply ?? "none").slice(0, 80)}" after ${chat?.seconds ?? "?"} s · fake claude: ${fakeLog().includes("suggest_note result") ? "suggest_note called" : "no suggest_note"}` }));
+    // The tools the daemon turn was offered (the stand-in logs them): suggest_note must be there; reply and inbox are
+    // recorded, not judged (a plugin may hide them from a daemon turn on purpose).
+    await row("chat-turn-tools", () => {
+      const line = fakeLog().split("\n").filter((l) => /tools offered by vta-memory:/.test(l)).pop() ?? "";
+      const names = (line.split("tools offered by vta-memory:")[1] ?? "").trim().split(",").filter(Boolean);
+      const has = (t) => names.includes(t);
+      return { ok: has("suggest_note"), detail: line ? `suggest_note ${has("suggest_note") ? "offered" : "MISSING"} · reply ${has("reply") ? "offered" : "not offered"} · inbox ${has("inbox") ? "offered" : "not offered"} · ${names.length} tool(s)` : "no tools line in the stand-in's log" };
+    });
     await row("chat-suggestion", () => ({ ok: Boolean(chat?.suggestion) && chat?.suggestionText === SUGGESTION, detail: chat?.error ?? `card ${chat?.suggestion} · text "${chat?.suggestionText ?? ""}"` }));
     await row("chat-note-added", async () => {
       await tapTestId(phones.student.d, "AgentChatSuggestionAdd", 15000);
