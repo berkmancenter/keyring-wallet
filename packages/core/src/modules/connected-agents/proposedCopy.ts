@@ -159,6 +159,7 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   MgmtClientRemoveThis: 'Management Client (12-06, plan item 29): first draft, on the Your profile card',
   MgmtClientRemoveAsk: 'Management Client (12-06, plan item 29): first draft, on the Your profile card',
   MgmtClientRemoveSelfBody: 'Management Client (12-06, plan item 29): first draft, on the Your profile card',
+  MgmtClientRemoveSelfMain: 'Management Client (12-06, plan item 29): first draft, on the Your profile card',
   MgmtClientRemoveOtherBody: 'Management Client (12-06, plan item 29): first draft, on the Your profile card',
   MgmtClientRemoveLostNote: 'Management Client (12-06, plan item 29): first draft, on the Your profile card',
   MgmtClientRemoveLost: 'Management Client (12-06, plan item 29): first draft, on the Your profile card',

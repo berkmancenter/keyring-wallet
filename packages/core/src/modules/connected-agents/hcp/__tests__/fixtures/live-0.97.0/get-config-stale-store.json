@@ -1,0 +1,51 @@
+{
+  "formerKeys": [
+    {
+      "compromised": false,
+      "did": "did:key:z6MkhwNedotjnxb7fj5mufyGGPH4iDGXFvDHJ2mU1bfA6Q2K",
+      "from": "2026-12-06T19:43:05Z",
+      "removedBy": "did:key:z6MkhwNedotjnxb7fj5mufyGGPH4iDGXFvDHJ2mU1bfA6Q2K",
+      "until": "2026-12-06T19:43:06Z"
+    }
+  ],
+  "hcpServed": true,
+  "keys": [
+    {
+      "addedAt": null,
+      "addedBy": null,
+      "did": "did:key:z6MkugixMizFaFsKQzhVVcPxxmYhB5AaMhmuUjxJ6FY4Md6V"
+    }
+  ],
+  "managementClient": "did:key:z6MkugixMizFaFsKQzhVVcPxxmYhB5AaMhmuUjxJ6FY4Md6V",
+  "maxKeys": 8,
+  "maxPendingRemovals": 8,
+  "pendingRemovals": [
+    {
+      "compromised": true,
+      "compromisedSince": "2026-12-06T18:43:00Z",
+      "did": "did:key:z6Mkqrb8UGSeZzoSRG5aLrXYJghs7pjgVu2rfNasB69mfQWr",
+      "effectiveAt": "2026-12-06T20:43:00Z",
+      "requestedAt": "2026-12-06T19:43:00Z",
+      "requestedBy": "did:key:z6MkpJhkQPwP5wREUaZBZtKrGHMJUdE8z89gdWBSrXGtgEZb"
+    },
+    {
+      "compromised": true,
+      "did": "did:key:z6MkreLtECduQXZnA3dSerfB59oZAka16mDE18pDq7kYTfs5",
+      "effectiveAt": "2026-12-06T20:43:03Z",
+      "requestedAt": "2026-12-06T19:43:03Z",
+      "requestedBy": "did:key:z6MkpJhkQPwP5wREUaZBZtKrGHMJUdE8z89gdWBSrXGtgEZb"
+    }
+  ],
+  "reachable": [
+    {
+      "lastSeenAt": "2026-12-06T19:43:28Z",
+      "transport": "didcomm"
+    }
+  ],
+  "readiness": {
+    "ready": true,
+    "reason": "ready"
+  },
+  "removalDelaySeconds": 3600,
+  "source": "config"
+}

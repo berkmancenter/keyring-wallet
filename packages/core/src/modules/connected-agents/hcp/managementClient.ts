@@ -99,14 +99,17 @@ export function readManagementClient(value: unknown): McState | undefined {
   if (primary !== null && !isDid(primary)) return undefined
   const positive = (n: unknown, fallback: number) =>
     typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : fallback
+  const source = value.source as McSource
   return {
     primary,
     keys,
     maxKeys: positive(value.maxKeys, 8),
     removalDelaySeconds: positive(value.removalDelaySeconds, 86400),
     maxPendingRemovals: positive(value.maxPendingRemovals, 8),
-    pendingRemovals: pending,
-    source: value.source as McSource,
+    // Under a configured line `get` still returns what an earlier stored list left (live 0.97.0 check): those removals
+    // name keys that are not in `keys`, so they are not shown.
+    pendingRemovals: source === 'config' ? [] : pending,
+    source,
   }
 }
 

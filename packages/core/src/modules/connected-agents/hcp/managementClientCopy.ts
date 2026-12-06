@@ -46,6 +46,9 @@ export function ensureLine(result: McEnsure): McLine | undefined {
       return failureLine(result.failure, result.state.maxKeys)
     case 'getFailed':
       return { key: 'ConnectedAgents.MgmtClientUnreachable' }
+    case 'listed':
+      // This phone is the configured one: the list is fixed by the VTA's setup, so no change is offered.
+      return result.state.source === 'config' ? { key: ERROR_KEYS.fixedByProvider } : undefined
     default:
       return undefined
   }

@@ -171,6 +171,7 @@ describe('reading an answer', () => {
     expect(managementClientError('hcp/management-client/set:fixedByProvider')).toBe('fixedByProvider')
     expect(managementClientError('tooManyKeys')).toBe('tooManyKeys')
     expect(managementClientError('malformedRequest')).toBe('other')
+    expect(managementClientError('permissionDenied')).toBe('other')
     expect(managementClientError('hcp/management-client/set:somethingNew')).toBe('other')
   })
 })
@@ -332,5 +333,30 @@ describe('ensure', () => {
       session: session(),
     })
     expect(failed).toEqual({ kind: 'getFailed', failure: { ok: false, unreachable: true } })
+  })
+})
+
+describe('answers recorded from a real vta-service 0.97.0', () => {
+  const live = (name: string) =>
+    JSON.parse(readFileSync(join(__dirname, 'fixtures', 'live-0.97.0', `${name}.json`), 'utf8'))
+
+  it('get under a configured line: valid by the schema, and the removals left from an earlier list are not read', () => {
+    const answer = live('get-config-stale-store')
+    expect(getResponse(answer)).toBe(true)
+    expect(answer.pendingRemovals.length).toBeGreaterThan(0)
+    expect(answer.keys).toHaveLength(1)
+    const state = readManagementClient(answer)
+    expect(state?.source).toBe('config')
+    expect(state?.keys.map((k) => k.did)).toEqual([answer.managementClient])
+    expect(state?.pendingRemovals).toEqual([])
+  })
+
+  it('alreadySet naming the caller itself is read as alreadySet, and its details are never used', async () => {
+    const recorded = live('set-alreadySet-caller')
+    expect(recorded.error.details.current).toBe(recorded.caller)
+    const { port } = fakePort({ [HCP_MANAGEMENT_CLIENT_SET]: refusal(recorded.error.code) })
+    const result = await setManagementClient({ port, session: session() }, 'remove', { did: recorded.caller })
+    expect(result).toMatchObject({ ok: false, error: 'alreadySet' })
+    expect(JSON.stringify(result)).not.toContain(recorded.caller)
   })
 })

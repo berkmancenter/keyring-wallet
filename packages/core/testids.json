@@ -1388,6 +1388,7 @@
     "MgmtClientRemoveConfirm": ["src/modules/connected-agents/components/ManagementClientCard.tsx"],
     "MgmtClientRemoveLost": ["src/modules/connected-agents/components/ManagementClientCard.tsx"],
     "MgmtClientRemovePanel": ["src/modules/connected-agents/components/ManagementClientCard.tsx"],
+    "MgmtClientRemoveSelfMain": ["src/modules/connected-agents/components/ManagementClientCard.tsx"],
     "MgmtClientTryAgain": ["src/modules/connected-agents/components/ManagementClientCard.tsx"],
     "MyAgent": ["src/navigators/TabStack.tsx"],
     "MyAgentActivity": ["src/modules/trust-tasks/screens/MyAgent.ids.ts"],

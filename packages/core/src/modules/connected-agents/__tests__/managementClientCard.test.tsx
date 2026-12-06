@@ -11,7 +11,9 @@ import { testIdWithKey } from '../../../utils/testable'
 import ManagementClientCard, { shortDid } from '../components/ManagementClientCard'
 import type { McEnsure, McState } from '../hcp/managementClient'
 import { ensureLine, failureLine } from '../hcp/managementClientCopy'
-import { MC_ERRORS } from '../hcp/managementClient'
+import { MC_ERRORS, readManagementClient } from '../hcp/managementClient'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 
 jest.mock('react-native-keychain', () => ({ ACCESS_CONTROL: {}, ACCESSIBLE: {}, STORAGE_TYPE: {} }))
 jest.mock('react-i18next', () => {
@@ -151,5 +153,60 @@ describe('the words', () => {
   it('a listed phone and an unserved VTA say nothing', () => {
     expect(ensureLine({ kind: 'listed', set: true, state: state() })).toBeUndefined()
     expect(ensureLine({ kind: 'notServed' })).toBeUndefined()
+  })
+
+  it('a configured line: no removal from an earlier list is drawn and no change is offered, only the config line', () => {
+    const recorded = JSON.parse(
+      readFileSync(
+        join(__dirname, '..', 'hcp', '__tests__', 'fixtures', 'live-0.97.0', 'get-config-stale-store.json'),
+        'utf8'
+      )
+    )
+    const config = readManagementClient(recorded) as McState
+    const me = config.keys[0].did
+    const view = draw({
+      result: { kind: 'listed', set: false, state: config },
+      phoneDid: me,
+      onAdd: jest.fn(),
+      onOpenAdd: jest.fn(),
+      onRemove: jest.fn(),
+      onMakeMain: jest.fn(),
+      onCancelRemoval: jest.fn(),
+    })
+    expect(view.queryByText(/MgmtClientRemoving/)).toBeNull()
+    expect(view.queryByTestId(id('MgmtClientAdd'))).toBeNull()
+    expect(view.queryByTestId(id(`MgmtClientRemove-${me}`))).toBeNull()
+    expect(view.getByTestId(id('MgmtClientLine')).props.children).toBe('ConnectedAgents.MgmtClientConfig')
+  })
+
+  it('the alreadySet line never says another phone, or names a main one', () => {
+    expect(ensureLine({ kind: 'other', state: state({ source: 'soleAdmin' }) })).toEqual({
+      key: 'ConnectedAgents.MgmtClientOther',
+    })
+    expect(failureLine({ ok: false, error: 'alreadySet', refused: 'hcp/management-client/set:alreadySet' })).toEqual({
+      key: 'ConnectedAgents.MgmtClientOther',
+    })
+  })
+
+  it('removing the main phone from itself says the agent picks the next main one, not the person', () => {
+    const keys = [
+      { did: PHONE, addedAt: null, addedBy: null },
+      { did: OTHER, addedAt: null, addedBy: PHONE },
+    ]
+    const view = draw({
+      result: { kind: 'listed', set: false, state: state({ keys }) },
+      phoneDid: PHONE,
+      onRemove: jest.fn(),
+    })
+    fireEvent.press(view.getByTestId(id(`MgmtClientRemove-${PHONE}`)))
+    expect(view.getByTestId(id('MgmtClientRemoveSelfMain'))).toBeTruthy()
+    // Removing a phone that is not the main one says nothing of the kind.
+    const second = draw({
+      result: { kind: 'listed', set: false, state: state({ keys, primary: OTHER }) },
+      phoneDid: PHONE,
+      onRemove: jest.fn(),
+    })
+    fireEvent.press(second.getByTestId(id(`MgmtClientRemove-${PHONE}`)))
+    expect(second.queryByTestId(id('MgmtClientRemoveSelfMain'))).toBeNull()
   })
 })

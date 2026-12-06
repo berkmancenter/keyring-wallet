@@ -1,0 +1,19 @@
+{
+  "request": {
+    "did": "did:key:z6MkpJhkQPwP5wREUaZBZtKrGHMJUdE8z89gdWBSrXGtgEZb",
+    "action": "remove"
+  },
+  "caller": "did:key:z6MkpJhkQPwP5wREUaZBZtKrGHMJUdE8z89gdWBSrXGtgEZb",
+  "error": {
+    "code": "hcp/management-client/set:alreadySet",
+    "details": {
+      "current": "did:key:z6MkpJhkQPwP5wREUaZBZtKrGHMJUdE8z89gdWBSrXGtgEZb"
+    },
+    "inResponseTo": {
+      "id": "urn:uuid:aeecac12-6e87-4078-8314-88be34d7af78",
+      "typeUri": "https://trusttasks.org/spec/hcp/management-client/set/0.1"
+    },
+    "message": "a Management Client is in effect; only a key on its list can change it",
+    "retryable": false
+  }
+}

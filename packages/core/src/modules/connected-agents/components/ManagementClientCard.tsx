@@ -76,6 +76,8 @@ const ManagementClientCard: React.FC<ManagementClientCardProps> = ({
   const say = (line: McLine) => t(line.key, line.values)
   const state = 'state' in result ? result.state : undefined
   const line = failure ? failureLine(failure, state?.maxKeys) : ensureLine(result)
+  // A configured Management Client is fixed by the VTA's setup: every change would be refused, so none is offered.
+  const changeable = result.kind === 'listed' && state?.source !== 'config'
   const canName = result.kind === 'none' || result.kind === 'setFailed'
   return (
     <View style={styles.card} testID={testIdWithKey('MgmtClientCard')}>
@@ -87,7 +89,7 @@ const ManagementClientCard: React.FC<ManagementClientCardProps> = ({
         const who = mine ? t('ConnectedAgents.MgmtClientThisPhone') : shortDid(key.did)
         const waiting = state.pendingRemovals.some((removal) => removal.did === key.did)
         // Changes come only from a phone on the list, which is the kind 'listed' (this phone is one of the keys).
-        const manage = result.kind === 'listed' && !busy
+        const manage = changeable && !busy
         return (
           <View key={key.did}>
             <ThemedText style={styles.row} testID={testIdWithKey(`MgmtClientKey-${key.did}`)}>
@@ -128,6 +130,11 @@ const ManagementClientCard: React.FC<ManagementClientCardProps> = ({
                     ? t('ConnectedAgents.MgmtClientRemoveSelfBody')
                     : t('ConnectedAgents.MgmtClientRemoveOtherBody', { who, hours: removalHours(state) })}
                 </ThemedText>
+                {mine && key.did === state.primary && state.keys.length > 1 ? (
+                  <ThemedText style={styles.muted} testID={testIdWithKey('MgmtClientRemoveSelfMain')}>
+                    {t('ConnectedAgents.MgmtClientRemoveSelfMain')}
+                  </ThemedText>
+                ) : null}
                 <View style={styles.rowActions}>
                   <TouchableOpacity
                     style={styles.action}
@@ -178,7 +185,7 @@ const ManagementClientCard: React.FC<ManagementClientCardProps> = ({
               when: formatTime(removal.effectiveAt),
             })}
           </ThemedText>
-          {result.kind === 'listed' && !busy && onCancelRemoval ? (
+          {changeable && !busy && onCancelRemoval ? (
             <TouchableOpacity
               style={styles.action}
               onPress={() => onCancelRemoval(removal.did)}
@@ -206,7 +213,7 @@ const ManagementClientCard: React.FC<ManagementClientCardProps> = ({
           <ThemedText style={styles.actionText}>{t('ConnectedAgents.MgmtClientMakeThis')}</ThemedText>
         </TouchableOpacity>
       ) : null}
-      {result.kind === 'listed' && !busy && onOpenAdd && onAdd ? (
+      {changeable && !busy && onOpenAdd && onAdd ? (
         panel?.kind === 'add' ? (
           <View style={styles.panel} testID={testIdWithKey('MgmtClientAddPanel')}>
             <ThemedText style={styles.row}>{t('ConnectedAgents.MgmtClientAddTitle')}</ThemedText>
