@@ -251,7 +251,13 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       // line ('Revoked. Telling "<name>"…', 'Revoked. "<name>" was told at …'), so it is found and read by that label.
       // (UiAutomator2's selector parser does not match an escaped quote, so the quoted name is checked here.)
       const sel = `new UiSelector().resourceId("${PREFIX}HcpNoticeLine").descriptionContains(${JSON.stringify(name)})`;
-      for (const el of await d.$$(`android=${sel}`)) {
+      // Below the fold on Your profile, under the notes and the reader's own row (classroom run 9): scrolled into view.
+      let found = await d.$$(`android=${sel}`);
+      if (!found.length) {
+        await d.$(`android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(${sel})`).catch(() => undefined);
+        found = await d.$$(`android=${sel}`);
+      }
+      for (const el of found) {
         const label = ((await el.getAttribute("content-desc").catch(() => "")) ?? "").trim();
         if (label.includes(`"${name}"`)) return label;
       }

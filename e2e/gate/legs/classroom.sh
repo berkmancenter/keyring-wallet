@@ -87,7 +87,8 @@ fin() {
     echo "  room …${room: -12} archived: $(cadmin room-archive "$room" noAccess "classroom gate cleanup" | grep -oE -- '-> [0-9]+' | tail -1)"
     echo "  room …${room: -12} removed: $(cadmin room-remove "$room" 0 "classroom gate cleanup" | grep -oE -- '-> [0-9]+' | tail -1)"
   done
-  # Both personas off C.
+  # The teacher's persona off C (its phone is cleared every run). The student keeps its install, so its membership is
+  # kept too (KEPT_MEMBER, recorded in $CLASS_HOME/student-member.json): removing it made every later run a "Join again".
   c_members_remove "classroom gate cleanup" "$LEG_DIR/classroom.out"
   # Keys: the teacher's phone keys as every leg's; on the student runner, all made since T0 but the phone's own.
   PNM_HOME=$TEACHER_PNM_HOME VTI_SECURE_STORE=file keys_since "$TEACHER_SLUG" "$T0"
@@ -244,7 +245,7 @@ CLASSROOM_LEG_ROWS="link-student=$LS,link-teacher=$LT" STUDENT_SERIAL=emulator-5
   STUDENT_SYSTEM_PORT=8276 TEACHER_SYSTEM_PORT=8278 APPIUM_PORT=4766 PAIR_APPIUM_PORT=4774 PAIR_SYSTEM_PORT=8286 FINGER=1 \
   PROMPT_MODE=${CLASSROOM_PROMPT_MODE:-pin} DEVICE_PIN=1234 USE_PIN_AT=${CLASSROOM_USE_PIN_AT:-146,2242} \
   E2E_APP_ID=$BID E2E_RELEASE=1 E2E_KEEP_APP=1 E2E_RUN_DIR=$LEG_DIR STUDENT_DID=$STUDENT_DID STUDENT_AVD=$STUDENT_AVD ANDROID_APK=$APK \
-  C_DID=$C_DID C_NAME=$C_NAME C_ADMIN="$C_REST $C_DID $C_ADMIN_CRED" VTC_STEPUP_APPROVER_SEED=$VTC_STEPUP_APPROVER_SEED \
+  STUDENT_MEMBER_FILE=$CLASS_HOME/student-member.json C_DID=$C_DID C_NAME=$C_NAME C_ADMIN="$C_REST $C_DID $C_ADMIN_CRED" VTC_STEPUP_APPROVER_SEED=$VTC_STEPUP_APPROVER_SEED \
   TUTOR_BIN=$TUTOR_BIN TUTOR_HOME=$TUTOR_RUN_HOME GRANTER_DID=$PHONE_DID PHONE_ADMIN_DID=$PHONE_DID \
   SCHOOL_A_URL=http://127.0.0.1:8788/ SCHOOL_A_NAME="$SCHOOL_A_NAME" SCHOOL_A_EXPIRES_IN=$SCHOOL_A_EXPIRES_IN \
   SCHOOL_A_FIELDS=$SCHOOL_A_FIELDS SCHOOL_A_PURPOSE="$SCHOOL_A_PURPOSE" \

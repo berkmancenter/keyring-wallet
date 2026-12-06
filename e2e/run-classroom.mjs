@@ -423,11 +423,30 @@ async function continueJoin(phone) {
   return taps;
 }
 
+/** The student's kept membership of C (STUDENT_MEMBER_FILE), or null when there is none for this community. */
+function keptMember() {
+  try {
+    const j = JSON.parse(readFileSync(E.STUDENT_MEMBER_FILE, "utf8"));
+    return j.communityDid === E.C_DID && typeof j.memberDid === "string" ? j.memberDid : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Ask to join C on `phone`; C's admin approves it. Resolves to `{ memberDid, member }` or throws. */
 async function joinC(phone) {
   const d = phone.d;
   const before = new Set((admin("join-list").body?.items ?? []).map((r) => r.id));
   await join.openCommunity(d, { did: E.C_DID, name: E.C_NAME, via: "intent", udid: phone.serial });
+  // The student keeps its install, and so its membership, between runs (the leg removes only the teacher's): when the
+  // phone shows it is a member and the record names this community, that membership is this run's.
+  const kept = phone.role === "student" ? keptMember() : null;
+  if (kept && (await existsTestId(d, "JoinMemberCheck", 15000))) {
+    console.log(`KEPT_MEMBER ${kept}`);
+    const member = await readMemberState(d);
+    if (member.done) await tapTestId(d, "JoinDone", 10000).catch(() => undefined);
+    return { memberDid: kept, member, shownAfterS: 0, checkAgain: 0, kept: true };
+  }
   await join.ask(d, { owner: ownerOf(phone), tag: `${phone.role} joins C` });
   await continueJoin(phone);
   await join.awaitSent(d, { timeoutMs: 240000 });
@@ -435,7 +454,10 @@ async function joinC(phone) {
   for (const until = Date.now() + 90000; Date.now() < until && !req; await sleep(3000)) req = (admin("join-list").body?.items ?? []).find((r) => !before.has(r.id));
   if (!req) throw new Error("C lists no new join request");
   const decided = admin("join-decide", req.id, "approved");
-  console.log(`JOIN_MEMBER ${req.applicantDid}`);
+  // Only the teacher's is removed at the leg's end; the student's is kept for the next run (keptMember).
+  console.log(`${phone.role === "student" ? "KEPT_MEMBER" : "JOIN_MEMBER"} ${req.applicantDid}`);
+  if (phone.role === "student" && E.STUDENT_MEMBER_FILE && decided.status === 200)
+    writeFileSync(E.STUDENT_MEMBER_FILE, `${JSON.stringify({ communityDid: E.C_DID, memberDid: req.applicantDid, at: new Date().toISOString() })}\n`);
   if (decided.status !== 200) throw new Error(`C's admin could not approve the request: ${decided.status}`);
   // After the approve, the phone may still show "Request sent" with "Check again" (run 8: the student stayed there for
   // 3 min while only the community was re-opened). A person taps "Check again"; so does this, and the time from the
@@ -563,6 +585,28 @@ async function openYourProfile(phone) {
   await tapTestId(d, "MyAgent", 30000);
   await tapTestId(d, "AiAgentsYourProfile", 60000);
   await waitForTestId(d, "YourProfile", 30000);
+}
+
+/**
+ * The student keeps its install between runs, so each run's notes stayed on Your profile (run 9: four copies of the
+ * direct note), and the readers' rows went below the fold. Before CH2 adds this run's: "Delete all notes", confirmed,
+ * with the owner check if one is asked. Never throws: a note left over is logged, and the rows still read this run's.
+ */
+async function cleanProfileNotes(phone) {
+  const d = phone.d;
+  try {
+    await openYourProfile(phone);
+    await sleep(3000);
+    if (!(await existsTestId(d, "YourProfileDeleteAll", 5000))) return log("Your profile: no notes left from earlier runs");
+    const before = (await d.$$(`android=new UiSelector().resourceId(${JSON.stringify(`${P}YourProfileNote`)})`)).length;
+    await tapTestId(d, "YourProfileDeleteAll", 15000);
+    await tapTestId(d, "ProfileNoteDeleteConfirm", 15000);
+    await phone.hcp.ownerCheck(async () => !(await existsTestId(d, "YourProfileDeleteAll", 300)), 90000, false);
+    const left = await existsTestId(d, "YourProfileDeleteAll", 3000);
+    log(`Your profile: deleted the notes left from earlier runs (${before} shown)${left ? "; some are still listed" : ""}`);
+  } catch (e) {
+    log(`Your profile: the earlier runs' notes were not deleted: ${String(e?.message ?? e).split("\n")[0]}`);
+  }
 }
 
 /** Whether Your profile lists a note holding `text` (each note's Delete is labelled "<Delete>, <note text>"). */
@@ -775,6 +819,7 @@ async function main() {
 
   // ---- CH2 Tell it about you
   await chapter("CH2", ["student"], async () => {
+    await cleanProfileNotes(phones.student);
     let daemon = null;
     await row("chat-daemon-up", async () => {
       daemon = await startDaemon();
