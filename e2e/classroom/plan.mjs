@@ -216,6 +216,16 @@ export function elementsOf(xml) {
   return out;
 }
 
+/**
+ * Words as a person reads them: icon-font glyphs taken out (Unicode's private use areas: React Native folds an Icon's
+ * glyph, such as U+F05E1, into a row's description), spaces folded.
+ */
+export const plain = (s) =>
+  String(s ?? "")
+    .replace(/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
 /** The subtrees whose root's id passes `test`: each `{ id, desc, texts }`, the texts of every node under it. */
 export function subtrees(xml, test) {
   const els = elementsOf(xml);
@@ -231,8 +241,16 @@ export function subtrees(xml, test) {
   return out;
 }
 
-/** The room posts on a page (`RoomPost_<handle>`, RoomPostBubble.tsx), each with every text under it. */
-export const postsIn = (xml) => subtrees(xml, (id) => /^RoomPost_/.test(id));
+/**
+ * The room posts on a page, each with every text under it (icon glyphs out). This build draws a post as an empty
+ * `RoomPost_<handle>` beside its `RoomPostBubble` (content-desc "<body>, <time>"), which holds the author
+ * (`RoomPostAuthor`), the body's own text node and the time (run 6's teacher page, testing/fixtures): the bubble is the
+ * post. A `RoomPost_` that holds the texts itself (an older layout) counts too.
+ */
+export const postsIn = (xml) =>
+  subtrees(xml, (id) => id === "RoomPostBubble" || /^RoomPost_/.test(id))
+    .map((p) => ({ ...p, desc: plain(p.desc), texts: p.texts.map(plain).filter(Boolean) }))
+    .filter((p) => p.texts.length);
 
 /**
  * The posts whose text is `body` exactly; for each, whether another text under it (the author line, "Tutor · AI agent"
@@ -256,12 +274,15 @@ export function postsWith(posts, body, name) {
 export function approveScreenOf(xml) {
   const lineOf = (id) => {
     const t = subtrees(xml, (x) => x === id)[0];
-    return t ? (t.desc.trim() || t.texts.join(" ")).replace(/\s+/g, " ").trim() : "";
+    return t ? plain(t.desc.trim() || t.texts.join(" ")) : "";
   };
-  const root = subtrees(xml, (x) => x === "HcpApprove")[0];
+  const shown = elementsOf(xml).some((e) => e.id === "HcpApprove");
+  // The title is not under HcpApprove in the source (run 6: the three lines were found, the title was not): it is the
+  // screen's header text, "Let “<site>” read your profile?" (copy.ts ApproveSiteTitle), found wherever it is drawn.
+  const title = shown ? plain(elementsOf(xml).find((e) => /^Let “.+” read your profile\?$/.test(plain(e.text)))?.text ?? "") : "";
   return {
-    shown: Boolean(root),
-    title: (root?.texts ?? []).find((t) => /^Let /.test(t)) ?? "",
+    shown,
+    title,
     wants: lineOf("HcpApproveWants"),
     reads: lineOf("HcpApproveReads"),
     until: lineOf("HcpApproveUntil"),
@@ -314,12 +335,16 @@ export function readGfxinfo(text) {
     const m = t.match(re);
     return m ? Number(m[1]) : null;
   };
+  const frames = num(/Total frames rendered:\s*(\d+)/);
+  // No frame since the reset (the app not drawing in that chapter): gfxinfo then prints its histogram's top bucket
+  // (4950ms) as every percentile, which is not a measurement.
+  const none = frames === 0;
   return {
-    frames: num(/Total frames rendered:\s*(\d+)/),
+    frames,
     janky: num(/Janky frames:\s*(\d+)/),
-    jankyPct: num(/Janky frames:\s*\d+\s*\(([\d.]+)%\)/),
-    p90: num(/90th percentile:\s*([\d.]+)ms/),
-    p99: num(/99th percentile:\s*([\d.]+)ms/),
+    jankyPct: none ? null : num(/Janky frames:\s*\d+\s*\(([\d.]+)%\)/),
+    p90: none ? null : num(/90th percentile:\s*([\d.]+)ms/),
+    p99: none ? null : num(/99th percentile:\s*([\d.]+)ms/),
   };
 }
 
@@ -372,7 +397,7 @@ export function metricLines(metrics) {
   for (const c of metrics.chapters ?? [])
     for (const [phone, m] of Object.entries(c.phones ?? {}))
       lines.push(
-        `METRIC smooth ${c.chapter} ${phone} frames=${m.gfx?.frames ?? "?"} janky=${m.gfx?.jankyPct ?? "?"}% p90=${m.gfx?.p90 ?? "?"}ms p99=${m.gfx?.p99 ?? "?"}ms loading=${m.samples?.loadingSamples ?? 0}/${m.samples?.samples ?? 0} trouble=${m.samples?.troubleSamples ?? 0}${m.samples?.troubleIds?.length ? ` (${m.samples.troubleIds.join(",")})` : ""}`,
+        `METRIC smooth ${c.chapter} ${phone} frames=${m.gfx?.frames ?? "?"} janky=${m.gfx?.jankyPct ?? "-"}% p90=${m.gfx?.p90 ?? "-"}ms p99=${m.gfx?.p99 ?? "-"}ms loading=${m.samples?.loadingSamples ?? 0}/${m.samples?.samples ?? 0} trouble=${m.samples?.troubleSamples ?? 0}${m.samples?.troubleIds?.length ? ` (${m.samples.troubleIds.join(",")})` : ""}${m.reads !== undefined ? ` reads=${m.reads}${m.sampleMs ? ` sample=${m.sampleMs}ms` : " sample=off"}` : ""}`,
       );
   return lines;
 }

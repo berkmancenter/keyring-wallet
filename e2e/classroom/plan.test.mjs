@@ -2,6 +2,7 @@
 // student runner's ACL reads. Fixtures only: no device, no network.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { hasEntry, isStamp, madeSince, phoneKey, readAcl } from "./acl.mjs";
@@ -20,6 +21,7 @@ import {
   legOutcomes,
   metricLines,
   NEEDS,
+  plain,
   postsIn,
   postsWith,
   readGfxinfo,
@@ -275,4 +277,59 @@ ${rows}
     reads: "",
     until: "",
   });
+});
+
+// ---- run 6: real sources
+
+
+
+
+const RUN6_TEACHER = readFileSync(new URL("./testing/fixtures/teacher-post-run6.xml", import.meta.url), "utf8");
+
+test("run 6's teacher page (a real source): the post is the RoomPostBubble beside an empty RoomPost_, found with its body and author", () => {
+  const posts = postsIn(RUN6_TEACHER);
+  assert.equal(posts.length, 1, "one post: the empty RoomPost_ beside it adds none");
+  assert.equal(posts[0].id, "RoomPostBubble");
+  assert.equal(posts[0].desc, `${HOMEWORK}, 3:20 AM`);
+  const hw = postsWith(posts, HOMEWORK, "Tutor");
+  assert.equal(hw.length, 1);
+  assert.equal(hw[0].author, "Member …ad-use | 3:20 AM");
+  assert.equal(hw[0].named, false);
+  // CONTROLS: a body the page does not hold is not found; the old reader (RoomPost_ subtrees alone) found nothing here.
+  assert.equal(postsWith(posts, ROOM_ANSWER, "Tutor").length, 0);
+  const oldReader = elementsOf(RUN6_TEACHER).filter((e) => /^RoomPost_/.test(e.id));
+  assert.equal(oldReader.length, 1);
+  assert.equal(postsWith(postsIn(RUN6_TEACHER.replace(/RoomPostBubble/g, "SomethingElse")), HOMEWORK).length, 0);
+});
+
+test("run 6's Approve screen shape: HcpApprove holds nothing, the title is drawn beside it, the lines carry an icon glyph", () => {
+  const G = "&#984545;"; // U+F05E1, the row icon React Native folds into each line's description
+  const xml = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy index="0" class="hierarchy" rotation="0" width="1080" height="2400">
+<android.view.ViewGroup class="android.view.ViewGroup" text="" resource-id="${P}HcpApprove" bounds="[0,275][1080,2196]" />
+<android.widget.ScrollView class="android.widget.ScrollView" text="" resource-id="">
+<android.view.ViewGroup class="android.view.ViewGroup" text="" resource-id="">
+<android.widget.TextView class="android.widget.TextView" text="Let “Lincoln High School 1206-0905” read your profile?" resource-id="" heading="true" />
+<android.view.ViewGroup class="android.view.ViewGroup" text="" content-desc="${G} “Lincoln High School 1206-0905” says it wants: Carry out a task you asked the agent to do" resource-id="${P}HcpApproveWants" />
+<android.view.ViewGroup class="android.view.ViewGroup" text="" content-desc="${G} Reads: general preferences" resource-id="${P}HcpApproveReads" />
+<android.view.ViewGroup class="android.view.ViewGroup" text="" content-desc="${G} For: 2 hours" resource-id="${P}HcpApproveUntil" />
+</android.view.ViewGroup>
+</android.widget.ScrollView>
+</hierarchy>`;
+  assert.deepEqual(approveScreenOf(xml), {
+    shown: true,
+    title: "Let “Lincoln High School 1206-0905” read your profile?",
+    wants: "“Lincoln High School 1206-0905” says it wants: Carry out a task you asked the agent to do",
+    reads: "Reads: general preferences",
+    until: "For: 2 hours",
+  });
+  // CONTROL: a "Let …" text on another screen is not taken for the title.
+  assert.equal(approveScreenOf(xml.replace(`resource-id="${P}HcpApprove"`, 'resource-id=""')).title, "");
+  assert.equal(plain("\u{F05E1} Reads:  general\npreferences"), "Reads: general preferences");
+});
+
+test("gfxinfo with no frame since the reset is not a measurement: no janky share, no percentiles", () => {
+  const empty = readGfxinfo("Total frames rendered: 0\nJanky frames: 0 (0.00%)\n90th percentile: 4950ms\n99th percentile: 4950ms");
+  assert.deepEqual(empty, { frames: 0, janky: 0, jankyPct: null, p90: null, p99: null });
+  assert.match(metricLines({ chapters: [{ chapter: "CH6", phones: { student: { gfx: empty, samples: foldSamples([]), reads: 3, sampleMs: 0 } } }] })[0], /frames=0 janky=-% p90=-ms p99=-ms .* reads=3 sample=off$/);
 });

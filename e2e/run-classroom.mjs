@@ -250,6 +250,7 @@ const byDesc = (d, id, prefix) => d.$$(`android=new UiSelector().resourceId(${JS
  */
 async function page(phone) {
   if (!phone.d?.sessionId) return "";
+  phone.reads = (phone.reads ?? 0) + 1;
   try {
     const res = await fetch(`http://127.0.0.1:${APPIUM_PORT}/session/${phone.d.sessionId}/source`, { signal: AbortSignal.timeout(30000) });
     return res.ok ? String((await res.json()).value ?? "") : "";
@@ -292,6 +293,9 @@ async function chapter(name, roles, fn) {
     } catch {
       /* measured as unknown */
     }
+    // What the harness itself asked of the phone in this chapter, beside its frames: page-source reads (the sampler's
+    // and the waits'), so a janky chapter can be told from one the harness polled hard.
+    p.reads = 0;
     startSampling(p);
   }
   const t0 = Date.now();
@@ -310,7 +314,7 @@ async function chapter(name, roles, fn) {
       } catch {
         gfx = null;
       }
-      entry.phones[p.role] = { gfx, samples: foldSamples(p.samples) };
+      entry.phones[p.role] = { gfx, samples: foldSamples(p.samples), reads: p.reads ?? 0, sampleMs: SAMPLE_MS };
     }
     metrics.chapters.push(entry);
   }
@@ -458,6 +462,9 @@ function runPair() {
       ANDROID_SYSTEM_PORT: E.PAIR_SYSTEM_PORT || "8286",
       E2E_KEEP_STATE: "1",
       E2E_RUN_DIR: path.join(runDir, "pair"),
+      // The leg's build, never lib/config.js's default debug path (run 6: "app-debug.apk does not exist"); the pairing
+      // driver attaches to the installed, linked app (E2E_KEEP_STATE=1) and installs nothing.
+      ANDROID_APK: E.ANDROID_APK || "",
       ...(PROMPT_MODE === "pin" ? { DEVICE_PIN, USE_PIN_AT: USE_PIN_AT.join(",") } : {}),
       ...(E.GRANTER_DID ? { GRANTER_DID: E.GRANTER_DID } : {}),
     };
