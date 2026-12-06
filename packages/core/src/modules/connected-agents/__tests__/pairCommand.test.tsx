@@ -39,7 +39,7 @@ const SHARED = [
   'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory',
   '',
   'ConnectedAgents.PairShareStep3',
-  'vta-agent-memory room-session',
+  'vta-agent-memory room-session --share-login',
 ].join('\n')
 
 afterEach(() => jest.restoreAllMocks())
@@ -84,8 +84,8 @@ describe('pairShareText: three numbered steps', () => {
         "2. When that finishes, start your agent in the folder where you added the plugin to Claude Code (not the plugin's own folder), then say hi:",
         'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory',
         '',
-        '3. For rooms, start this in a second terminal and leave both running:',
-        'vta-agent-memory room-session',
+        '3. Rooms: your agent answers mentions in the background, with no second terminal. To sign it in with your own Claude account, or to answer in a terminal yourself (optional), run:',
+        'vta-agent-memory room-session --share-login',
       ].join('\n')
     )
   })
@@ -107,9 +107,9 @@ describe('pairShareText: three numbered steps', () => {
     )
   })
 
-  it("starts the room session with the plugin's own command at v0.8.4-fork.12 (its README; the getting-started page step 6)", () => {
-    // Pinned here, as START_COMMAND is: the page's step 6 gives the same line, beside the session from step 4.
-    expect(ROOM_SESSION_COMMAND).toBe('vta-agent-memory room-session')
+  it('offers the room session, optional from fork.14, with --share-login (its README; the getting-started page step 6)', () => {
+    // Pinned here, as START_COMMAND is: the page's step 6 gives the same line.
+    expect(ROOM_SESSION_COMMAND).toBe('vta-agent-memory room-session --share-login')
   })
 })
 

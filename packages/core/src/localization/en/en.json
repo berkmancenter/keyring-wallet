@@ -4242,7 +4242,7 @@
     "PairCommandHowTo": "How to set it up",
     "PairShareStep1": "1. Pair it with Keyring:",
     "PairShareStep2": "2. When that finishes, start your agent in the folder where you added the plugin to Claude Code (not the plugin's own folder), then say hi:",
-    "PairShareStep3": "3. For rooms, start this in a second terminal and leave both running:",
+    "PairShareStep3": "3. Rooms: your agent answers mentions in the background, with no second terminal. To sign it in with your own Claude account, or to answer in a terminal yourself (optional), run:",
     "NewMemory": "New memory",
     "NameThisMemory": "Name this memory",
     "CreateMemory": "Create",

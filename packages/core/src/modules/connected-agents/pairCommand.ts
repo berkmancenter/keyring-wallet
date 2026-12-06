@@ -45,12 +45,13 @@ export function pairCommand(vtaDid: string | undefined, granterDid: string | und
 export const START_COMMAND = 'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory'
 
 /**
- * The room-only session that answers the owner's mentions in rooms, started in a second terminal beside the session
- * from {@link START_COMMAND}, with both left running: the room session holds no VTA connection and only queues its
- * replies, and the first session, which holds the one connection, reads the rooms and sends them. As the plugin's
- * README gives it (v0.8.4-fork.12, `room-session`); the getting-started page's step 6 shows the same line.
+ * Rooms from v0.8.4-fork.14: the agent's own process answers room mentions in the background, with no second terminal
+ * (plugin #128, plan D70). The room-only session is then optional: run by hand, it answers in a terminal of its own,
+ * and with `--share-login` it signs the room session in with the owner's own Claude credential
+ * (`CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`), a choice the background answers keep. As the plugin's README
+ * gives it; the getting-started page's step 6 shows the same line.
  */
-export const ROOM_SESSION_COMMAND = 'vta-agent-memory room-session'
+export const ROOM_SESSION_COMMAND = 'vta-agent-memory room-session --share-login'
 
 /**
  * What Share sends: three numbered steps, pair, start the agent, then the room session, each command alone on its own
