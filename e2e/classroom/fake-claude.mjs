@@ -272,7 +272,8 @@ export async function chatTurn(io, prompt) {
             const g = await mcp.request("tools/call", { name: "memory_get", arguments: { key: m.key, room: m.source.roomId } });
             const text = resultText(g);
             const hits = recallTexts(text, "homework");
-            io.say(`memory_get room item ${String(m.key).slice(0, 8)}: ${g?.isError === true ? "error" : `${hits.length} homework line(s)`} ${text.replace(/\s+/g, " ").slice(0, 300)}`);
+            // The matching lines themselves (the answer opens with a long data preamble, so a cut of it shows none).
+            io.say(`memory_get room item ${String(m.key).slice(0, 8)}: ${g?.isError === true ? `error ${text.replace(/\s+/g, " ").slice(0, 200)}` : `${hits.length} homework line(s): ${hits.map((h) => h.replace(/\s+/g, " ").slice(0, 200)).join(" | ")}`}`);
             found.push(...hits);
           } catch (err) {
             io.say(`memory_get room item ${String(m.key).slice(0, 8)} failed: ${String(err.rpc?.message ?? err.message).slice(0, 200)}`);
