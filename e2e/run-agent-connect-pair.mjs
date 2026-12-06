@@ -76,6 +76,9 @@ async function connectScreen(d) {
     if (await existsTestId(d, "AgentNoPersona", 500)) return "noPersona";
     if (await existsTestId(d, "AgentNoVta", 500)) return "noVta";
     if (await existsTestId(d, "AgentPersonasUnread", 500)) return "personasUnread";
+    // On a VTA serving HCP, "Connect an agent" opens one scanner first and the code decides the path (AiAgentsScreen's
+    // HcpLaneList, openConnectFor): a pairing link then opens "Connect an agent" with the link, whose form asks the name.
+    if (await existsTestId(d, "ConnectScan", 500)) return "scan";
   }
   return "checking";
 }
@@ -211,10 +214,13 @@ try {
     result.why = "waits on the local lab community: the phone holds no persona, and a phone gets one only by joining a community (companion 2026-11-28-al-2, finding 8)";
     throw Object.assign(new Error(result.why), { waits: true });
   }
-  if (screen !== "form") throw new Error(`"Connect an agent" shows ${screen}, not the form`);
-  await typeInto(d, "ConnectAgentName", AGENT_NAME);
-  await tapTestId(d, "ConnectAgentContinue", 30000);
-  await waitForTestId(d, "ConnectScan", 60000);
+  if (screen !== "form" && screen !== "scan") throw new Error(`"Connect an agent" shows ${screen}, not the form or the scanner`);
+  result.order = screen === "scan" ? "scanner, then name (HCP lane)" : "name, then scanner";
+  if (screen === "form") {
+    await typeInto(d, "ConnectAgentName", AGENT_NAME);
+    await tapTestId(d, "ConnectAgentContinue", 30000);
+    await waitForTestId(d, "ConnectScan", 60000);
+  }
 
   // 2. The owner runs the command in their terminal; it prints the link (and, on the deviceEnrol path, the number).
   const granterDid = await findGranter();
@@ -237,6 +243,11 @@ try {
   await tapTestId(d, "ConnectScanPaste", 30000);
   await typeInto(d, "ConnectScanLink", printed.link);
   await tapTestId(d, "ConnectScanLinkContinue", 30000);
+  // HCP lane: the link came first, so the name is asked now; Continue then uses the given link (no second scanner).
+  if (screen === "scan") {
+    await typeInto(d, "ConnectAgentName", AGENT_NAME);
+    await tapTestId(d, "ConnectAgentContinue", 30000);
+  }
 
   // 4. The number: typed from the terminal when the phone asks for it, and never otherwise.
   const after = await afterLinkScreen(d);
