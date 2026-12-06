@@ -898,7 +898,13 @@ async function main() {
             console.log(`MANAGEMENT_CLIENT_NEEDED ${E.PHONE_ADMIN_DID || "(the phone's admin DID: see the leg's link-student row)"}`);
             return { ok: false, detail: `the VTA answered "unavailable": set [hcp] management_client to the student phone's admin DID (README) · ${siteSummary(v.waiting?.state)}` };
           }
-          return { ok: isWaiting(v.waiting?.state), detail: `the VTA sent the request to the phone · ${siteSummary(v.waiting?.state)}` };
+          // The site waiting says only that the VTA held the request; that it went to THIS phone is the number showing
+          // here (run 11: the site waited, but management_client still named the phone before a relink).
+          if (isWaiting(v.waiting?.state) && v.number?.asked !== true) {
+            console.log(`MANAGEMENT_CLIENT_NEEDED ${E.PHONE_ADMIN_DID || "(the phone's admin DID: see the leg's link-student row)"}`);
+            return { ok: false, detail: `the VTA held the request, but this phone never showed it: [hcp] management_client may name another phone (it must be this link's admin DID) · ${siteSummary(v.waiting?.state)}` };
+          }
+          return { ok: isWaiting(v.waiting?.state), detail: `the VTA sent the request to this phone (it asked for the number) · ${siteSummary(v.waiting?.state)}` };
         });
       await row(`${k}-number`, () => ({ ok: v.number?.asked === true && isWaiting(v.waiting?.state), detail: `asked ${v.number?.asked ?? "-"} · typed ${v.typed ?? "-"}${v.number?.at ? ` · at ${v.number.at}` : ""}` }));
       await row(`${k}-approve-screen`, () => {
