@@ -91,7 +91,7 @@ import { createAndroidHcpDriver } from "./lab-agent-connect/drivers/hcpAndroid.m
 import { pluginEnv } from "./lab-agent-connect/lib/chat.mjs";
 import { TOLD } from "./lab-agent-connect/lib/hcpScript.mjs";
 import { APP_ID, APPIUM_PORT, androidCaps } from "./lib/config.js";
-import { byTestId, createSession, ensureAppium, existsTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
+import { byTestId, createSession, ensureAppium, existsTestId, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { pasteLinkFromHome } from "./lib/flows.js";
 import { unlockToHome } from "./lib/keyringRoles.js";
 import { join, readMemberState } from "./lib/pages/join.js";
@@ -1023,10 +1023,25 @@ async function main() {
     await row("tutor-added", async () => {
       const d = phones.student.d;
       await openRoom(phones.student, ROOM_NAME);
-      await tapTestId(d, "RoomComposerAttach", 15000);
-      await waitForTestId(d, "ComposerMoreSheet", 15000);
-      const setting = await said(d, "ComposerMoreSetting");
-      await tapTestId(d, "ComposerMoreAddAgent", 15000);
+      // The composer's "+" (its sheet holds "Add an agent") shows only in a room that takes files (Room.tsx canAttach:
+      // uploadFile and listFiles). Without it, as on the lab community (run 13), the way in is Room info's "Agents in
+      // this room" → Add. Which way was used is recorded.
+      let via = "composer +";
+      let setting = null;
+      if (await existsTestId(d, "RoomComposerAttach", 5000)) {
+        await tapTestId(d, "RoomComposerAttach", 15000);
+        await waitForTestId(d, "ComposerMoreSheet", 15000);
+        setting = await said(d, "ComposerMoreSetting");
+        await tapTestId(d, "ComposerMoreAddAgent", 15000);
+      } else {
+        via = "Room info (no + in this room)";
+        await tapTestId(d, "RoomDetailsOpen", 15000);
+        await waitForTestId(d, "RoomInfo", 30000);
+        await scrollToTestId(d, "AgentRoomAdd", 6, { from: 0.7 }).catch(() => undefined);
+        setting = await said(d, "AgentRoomSetting");
+        await tapTestId(d, "AgentRoomAdd", 15000);
+      }
+      log(`student: adding ${TUTOR_NAME} via ${via}`);
       if (await existsTestId(d, "AgentPickerSheet", 3000)) {
         const pick = (await byDesc(d, "AgentPickerRow", `${TUTOR_NAME}, AI agent`))[0];
         if (!pick) throw new Error(`the agent picker has no "${TUTOR_NAME}"`);
