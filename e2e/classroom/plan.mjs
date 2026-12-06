@@ -59,6 +59,7 @@ export const ROWS = Object.freeze([
   ["chat-daemon-up", ["tutor-connected"]],
   ["chat-reply", ["chat-daemon-up"]],
   ["chat-turn-tools", ["chat-reply"]],
+  ["chat-hidden-reply-refused", ["chat-reply"]],
   ["chat-suggestion", ["chat-daemon-up"]],
   ["chat-note-added", ["chat-suggestion"]],
   ["profile-note-listed", ["chat-note-added"]],

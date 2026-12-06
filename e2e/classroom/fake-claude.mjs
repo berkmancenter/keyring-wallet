@@ -57,6 +57,8 @@ export const ROOM_ANSWER = "Stand-in Tutor: the homework is chapter 3, questions
 export const SUGGESTION = "Grade: 10th grade. Activities: violin in the school orchestra.";
 /** The private chat answer after suggesting the note. */
 export const CHAT_ANSWER = "Stand-in Tutor: thanks! I suggested a note for your profile.";
+/** The text of the hidden-reply probe (CLASSROOM_PROBE_HIDDEN_REPLY=1): found on the phone only if `reply` went out. */
+export const PROBE_REPLY = "Stand-in Tutor probe: this reply should have been refused.";
 /** The start of the private chat answer to the homework question (PR #116); what recall found follows it. */
 export const RECALL_ANSWER = "Stand-in Tutor: from your rooms:";
 /** A memory name Tutor is never granted (made up): asking for it must be refused. */
@@ -281,6 +283,17 @@ export async function chatTurn(io, prompt) {
     const r = await mcp.request("tools/call", { name: "suggest_note", arguments: { text: SUGGESTION } });
     const toolText = resultText(r);
     io.say(`suggest_note result: ${toolText.replace(/\s+/g, " ").slice(0, 400)}`);
+    // With CLASSROOM_PROBE_HIDDEN_REPLY=1 (only where reply is hidden from a daemon turn): call `reply` anyway and log
+    // what came back, to show a hidden tool is refused, not only left out of the list. Its text is marked so a reply
+    // that did go out is found on the phone.
+    if ((io.env ?? process.env).CLASSROOM_PROBE_HIDDEN_REPLY === "1") {
+      try {
+        const p2 = await mcp.request("tools/call", { name: "reply", arguments: { text: PROBE_REPLY } });
+        io.say(`hidden reply probe: ${p2?.isError === true ? "refused (isError)" : "ANSWERED"}: ${resultText(p2).replace(/\s+/g, " ").slice(0, 300)}`);
+      } catch (err) {
+        io.say(`hidden reply probe: refused (rpc): ${String(err.rpc?.message ?? err.message).replace(/\s+/g, " ").slice(0, 300)}`);
+      }
+    }
     return { kind: "chat", action, toolText, answer: CHAT_ANSWER };
   });
 }

@@ -73,7 +73,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CHAT_ANSWER, OUTSIDE_ANSWER, OUTSIDE_QUESTION, RECALL_ANSWER, ROOM_ANSWER, SUGGESTION } from "./classroom/fake-claude.mjs";
+import { CHAT_ANSWER, OUTSIDE_ANSWER, OUTSIDE_QUESTION, PROBE_REPLY, RECALL_ANSWER, ROOM_ANSWER, SUGGESTION } from "./classroom/fake-claude.mjs";
 import { asCodex } from "./classroom/fake-codex.mjs";
 import { startMcpServer } from "./classroom/mcpStdio.mjs";
 import {
@@ -1165,6 +1165,13 @@ async function main() {
       const has = (t) => names.includes(t);
       return { ok: has("suggest_note"), detail: line ? `suggest_note ${has("suggest_note") ? "offered" : "MISSING"} · reply ${has("reply") ? "offered" : "not offered"} · inbox ${has("inbox") ? "offered" : "not offered"} · ${names.length} tool(s)` : "no tools line in the stand-in's log" };
     });
+    // Only with CLASSROOM_PROBE_HIDDEN_REPLY=1 (a plugin that hides reply from a daemon turn): the stand-in called the
+    // hidden `reply` anyway; it must be refused, and its marked text must not reach the phone.
+    await row("chat-hidden-reply-refused", async () => {
+      const line = fakeLog().split("\n").filter((l) => /hidden reply probe:/.test(l)).pop() ?? "";
+      const onPhone = await chatMessage(phones.student, PROBE_REPLY, 15000).catch(() => null);
+      return { ok: /refused/.test(line) && !onPhone, detail: `${line ? line.slice(line.indexOf("hidden reply probe:"), line.indexOf("hidden reply probe:") + 200) : "no probe line in the stand-in's log"} · on the phone: ${onPhone ? "SHOWN" : "not shown"}` };
+    }, { skip: process.env.CLASSROOM_PROBE_HIDDEN_REPLY === "1" ? undefined : "probe off (CLASSROOM_PROBE_HIDDEN_REPLY is not 1)" });
     await row("chat-suggestion", () => ({ ok: Boolean(chat?.suggestion) && chat?.suggestionText === SUGGESTION, detail: chat?.error ?? `card ${chat?.suggestion} · text "${chat?.suggestionText ?? ""}"` }));
     await row("chat-note-added", async () => {
       await tapTestId(phones.student.d, "AgentChatSuggestionAdd", 15000);
