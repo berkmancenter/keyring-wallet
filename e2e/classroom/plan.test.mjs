@@ -30,6 +30,8 @@ import {
   sampleOf,
   approveScreenOf,
   spanVerdict,
+  codexIsolated,
+  turnLogOf,
 } from "./plan.mjs";
 import { formFilled, formSources, formSubmitted, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, submitBody, waitSite } from "./site.mjs";
 import { ROOM_ANSWER, SUGGESTION } from "./fake-claude.mjs";
@@ -52,10 +54,54 @@ test("rows: unique names, every need an earlier row, in the demo's chapter order
     ["riverside-read", "room-created"],
     ["tutor-reply-teacher", "tutor-name-teacher"],
     ["two-mentions-once", "revoke-lincoln"],
+    // CH7 after the room rows and claude's own recall, before CH6's revoke.
+    ["recall-room-private", "codex-daemon-up"],
+    ["codex-no-owner-servers", "revoke-lincoln"],
   ])
     assert.ok(at(a) < at(b), `${a} before ${b}`);
   // The leg's rows are not in the driver's needs map (rows.js would SKIP on them as "did not run").
   for (const needs of Object.values(NEEDS)) for (const l of LEG_ROWS) assert.ok(!needs.includes(l));
+});
+
+test("CH7 rows: each needs what it compares or reads", () => {
+  const codexRows = ROW_NAMES.filter((n) => n.startsWith("codex-"));
+  assert.deepEqual(codexRows, ["codex-daemon-up", "codex-recalls-granted", "codex-same-memory", "codex-refused-outside-grant", "codex-no-owner-servers"]);
+  // Contiguous: one chapter.
+  const first = ROW_NAMES.indexOf(codexRows[0]);
+  assert.deepEqual(ROW_NAMES.slice(first, first + codexRows.length), codexRows);
+  assert.deepEqual(NEEDS["codex-daemon-up"], ["tutor-connected"]);
+  // The homework must be in the room, as for claude's recall (recall-room-private).
+  assert.deepEqual(NEEDS["codex-recalls-granted"], ["codex-daemon-up", ...NEEDS["recall-room-private"]]);
+  // The comparison needs both turns.
+  assert.deepEqual(NEEDS["codex-same-memory"], ["codex-recalls-granted", "recall-room-private"]);
+  for (const n of ["codex-refused-outside-grant", "codex-no-owner-servers"]) assert.deepEqual(NEEDS[n], ["codex-daemon-up"]);
+  // CONTROL: the student's link failing SKIPs the chapter; the teacher's alone does not SKIP the rows that need no room.
+  assert.match(legBlock("codex-no-owner-servers", legOutcomes("link-student=FAIL,link-teacher=PASS")), /link-student/);
+  assert.equal(legBlock("codex-refused-outside-grant", legOutcomes("link-student=PASS,link-teacher=FAIL")), null);
+  assert.match(legBlock("codex-recalls-granted", legOutcomes("link-student=PASS,link-teacher=FAIL")), /link-teacher/);
+});
+
+test("turnLogOf and codexIsolated read the stand-ins' log lines", () => {
+  const claudeLog = [
+    "[fake-claude] 2000-01-01T00:00:00.000Z vta-memory: /bin/vam memory-bridge --config /c/config.json",
+    "[fake-claude] 2000-01-01T00:00:01.000Z memory_recall result: …",
+    "[fake-claude] 2000-01-01T00:00:01.000Z memory_recall context: ctx-1",
+    "[fake-claude] 2000-01-01T00:00:02.000Z memory_get Medical refused: no memory called `Medical`. Ask the person …",
+  ].join("\n");
+  assert.deepEqual(turnLogOf(claudeLog), { server: "/bin/vam memory-bridge --config /c/config.json", context: "ctx-1", refusal: "no memory called `Medical`. Ask the person …", notRefused: false, providers: [] });
+  const line = "provider codex · exec yes · --ignore-user-config yes · sandbox read-only · prompt stdin · mcp servers in line: vta-memory";
+  const codexLog = `[fake-codex] 2000-01-01T00:00:00.000Z ${line}\n[fake-codex] 2000-01-01T00:00:00.000Z memory_recall context: none\n[fake-codex] t memory_get Medical NOT refused: 12 characters returned`;
+  const x = turnLogOf(codexLog);
+  assert.deepEqual(x.providers, [line]);
+  assert.equal(x.context, null, '"none" is no memory');
+  assert.equal(x.notRefused, true);
+  assert.equal(x.server, null, "the provider line's server list is not a server line");
+  assert.ok(codexIsolated(line));
+  // CONTROL: each missing part fails it.
+  assert.equal(codexIsolated(line.replace("--ignore-user-config yes", "--ignore-user-config no")), false);
+  assert.equal(codexIsolated(line.replace("sandbox read-only", "sandbox none")), false);
+  assert.equal(codexIsolated(`${line},owners-own`), false);
+  assert.deepEqual(turnLogOf(""), { server: null, context: null, refusal: null, notRefused: false, providers: [] });
 });
 
 test("legBlock: a failed leg row SKIPs everything that needs it, all the way down; others run", () => {

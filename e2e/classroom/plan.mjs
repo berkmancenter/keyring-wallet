@@ -35,7 +35,8 @@ export const LEG_ROWS = Object.freeze(["link-student", "link-teacher"]);
 
 /**
  * The driver's rows, in the order they run, with what each needs (a row SKIPs when a need did not pass). The chapters
- * follow the demo video (CH1 to CH6), then what fork.14 adds beyond it.
+ * follow the demo video (CH1 to CH6), then what fork.14 adds beyond it, then CH7 (Tutor's model switched to codex)
+ * before CH6.
  */
 export const ROWS = Object.freeze([
   // Setup: both join C; the student's VTA must route a school's request to the phone.
@@ -98,6 +99,12 @@ export const ROWS = Object.freeze([
   ["span-reply-teacher", ["tutor-reply-teacher"]],
   ["two-mentions-once", ["tutor-reply-student"]],
   ["recall-room-private", ["serve-up", "teacher-post"]],
+  // CH7 Switch to Codex: the same agent, home and grants, `daemon --provider codex`.
+  ["codex-daemon-up", ["tutor-connected"]],
+  ["codex-recalls-granted", ["codex-daemon-up", "serve-up", "teacher-post"]],
+  ["codex-same-memory", ["codex-recalls-granted", "recall-room-private"]],
+  ["codex-refused-outside-grant", ["codex-daemon-up"]],
+  ["codex-no-owner-servers", ["codex-daemon-up"]],
   // CH6 Take it back.
   ["revoke-lincoln", ["lincoln-approve"]],
   ["lincoln-ended", ["revoke-lincoln"]],
@@ -291,6 +298,40 @@ export function approveScreenOf(xml) {
 
 /** The agent chat's messages (AgentChatMessage: content-desc "<text>, <time>[, <delivery>]") on a page. */
 export const chatMessagesIn = (xml) => elementsOf(xml).filter((e) => e.id === "AgentChatMessage").map((e) => e.desc);
+
+// ---------------------------------------------------------------- the stand-in models' logs
+
+/**
+ * What a stand-in's log says (classroom-fake-claude.log, classroom-fake-codex.log; the lines fake-claude.mjs `chatTurn`
+ * and fake-codex.mjs write): the last memory server it started (`<command> <args>`), the last memory a recall read
+ * (`contextId`), the last refusal of a memory never granted, whether such a memory was ever NOT refused, and each codex
+ * turn's provider line.
+ */
+export function turnLogOf(log) {
+  const lines = String(log ?? "").split("\n");
+  const last = (re) => {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const m = re.exec(lines[i]);
+      if (m) return m[1].trim();
+    }
+    return null;
+  };
+  const context = last(/ memory_recall context: (\S+)$/);
+  return {
+    server: last(/ vta-memory: (.+)$/),
+    context: context === "none" ? null : context,
+    refusal: last(/ memory_get \S+ refused: (.+)$/),
+    notRefused: lines.some((l) => / memory_get \S+ NOT refused/.test(l)),
+    providers: lines.map((l) => / (provider codex · .+)$/.exec(l)?.[1]).filter(Boolean),
+  };
+}
+
+/**
+ * A codex turn's provider line (fake-codex.mjs `argvLine`) says the plugin isolated it: `--ignore-user-config` (none of
+ * the owner's own MCP servers or settings), the read-only sandbox, and the memory server alone given in line.
+ */
+export const codexIsolated = (line) =>
+  /· --ignore-user-config yes ·/.test(line) && /· sandbox read-only ·/.test(line) && /· mcp servers in line: vta-memory$/.test(line);
 
 // ---------------------------------------------------------------- timing
 

@@ -27,6 +27,10 @@
  *          tutor-reply-teacher
  *   beyond tutor-name-teacher (#118), span-reply-student and span-reply-teacher (#127/#128, budget 90 s),
  *          two-mentions-once (#129/#130), recall-room-private (#116: the private chat recalls the offered room)
+ *   CH7    Tutor's model switched from claude to codex (`daemon --provider codex`, the stand-in codex first on PATH):
+ *          codex-daemon-up, codex-recalls-granted (the homework, through codex), codex-same-memory (the memory codex's
+ *          recall read is the one claude's read), codex-refused-outside-grant (a memory never granted is refused,
+ *          in the same words as under claude), codex-no-owner-servers (`--ignore-user-config`, the memory server alone)
  *   CH6    revoke-lincoln, lincoln-ended (within REVOKE_LIMIT_S), span-revoke-ended, lincoln-told ("was told at"),
  *          span-revoke-told, lincoln-read-again-not-sent (the site's own guard), riverside-still-reads
  *
@@ -37,8 +41,8 @@
  * metrics.json in the run directory, and METRIC lines in the output.
  *
  * Nothing in the product is skipped: every number is typed, every Approve and Join is confirmed with the emulator's
- * fingerprint at the system's prompt. The Tutor's model is the stand-in claude (e2e/classroom/fake-claude.mjs): it
- * answers fixed texts through the plugin's own MCP tools.
+ * fingerprint at the system's prompt. The Tutor's model is the stand-in claude (e2e/classroom/fake-claude.mjs), and from
+ * CH7 the stand-in codex (fake-codex.mjs): they answer fixed texts through the plugin's own MCP tools.
  *
  * Environment (the leg sets it from the gate's private env file; nothing private is in the repository):
  *   PROMPT_MODE (pin), DEVICE_PIN (1234), USE_PIN_AT (146,2242)   how the system's owner prompt is answered
@@ -61,13 +65,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CHAT_ANSWER, RECALL_ANSWER, ROOM_ANSWER, SUGGESTION } from "./classroom/fake-claude.mjs";
+import { CHAT_ANSWER, OUTSIDE_ANSWER, OUTSIDE_QUESTION, RECALL_ANSWER, ROOM_ANSWER, SUGGESTION } from "./classroom/fake-claude.mjs";
+import { asCodex } from "./classroom/fake-codex.mjs";
 import { startMcpServer } from "./classroom/mcpStdio.mjs";
 import {
   ABOUT_ME,
   BACK_TO_BACK,
   budgets,
   chatMessagesIn,
+  codexIsolated,
   DIRECT_NOTE,
   foldSamples,
   handleFor,
@@ -85,6 +91,7 @@ import {
   ROOM_QUESTION,
   sampleOf,
   spanVerdict,
+  turnLogOf,
 } from "./classroom/plan.mjs";
 import { formFilled, formSources, formSubmitted, hasRead, isApproved, isAsking, isEnded, isUnavailable, isWaiting, press, siteState, siteSummary, startOneScan, submitBody, waitSite } from "./classroom/site.mjs";
 import { createAndroidHcpDriver } from "./lab-agent-connect/drivers/hcpAndroid.mjs";
@@ -346,17 +353,21 @@ function admin(...args) {
 
 const pidsFile = path.join(runDir, "tutor.pids");
 const tutorEnv = () => ({ ...pluginEnv(E.TUTOR_HOME), PATH: `${SHIM_DIR}:${E.PATH}` });
-const fakeLog = () => (existsSync(path.join(E.TUTOR_HOME, "classroom-fake-claude.log")) ? readFileSync(path.join(E.TUTOR_HOME, "classroom-fake-claude.log"), "utf8") : "");
+/** The stand-in model's log in the Tutor's home: claude's, or codex's (CH7). */
+const fakeLog = (model = "claude") => {
+  const f = path.join(E.TUTOR_HOME, `classroom-fake-${model}.log`);
+  return existsSync(f) ? readFileSync(f, "utf8") : "";
+};
 const tutor = { daemon: null, serve: null };
 
 function notePid(p) {
   writeFileSync(pidsFile, `${[tutor.daemon?.pid, tutor.serve?.child?.pid, p].filter(Boolean).join("\n")}\n`);
 }
 
-/** `daemon --provider claude`: the private chat's turns, the stand-in claude first on PATH. */
-async function startDaemon() {
-  const out = path.join(runDir, "tutor-daemon.log");
-  const p = spawn(E.TUTOR_BIN, ["daemon", "--provider", "claude"], { env: tutorEnv(), stdio: ["ignore", "pipe", "pipe"] });
+/** `daemon --provider <claude|codex>`: the private chat's turns, the stand-in model first on PATH. */
+async function startDaemon(provider = "claude") {
+  const out = path.join(runDir, provider === "claude" ? "tutor-daemon.log" : `tutor-daemon-${provider}.log`);
+  const p = spawn(E.TUTOR_BIN, ["daemon", "--provider", provider], { env: tutorEnv(), stdio: ["ignore", "pipe", "pipe"] });
   let text = "";
   p.stdout.on("data", (c) => (text += c));
   p.stderr.on("data", (c) => (text += c));
@@ -1160,6 +1171,80 @@ async function main() {
       await stopDaemon();
       return { ok: recall.includes(HOMEWORK) && Boolean(reply?.includes(HOMEWORK)), detail: `recall ${recall ? (recall.includes(HOMEWORK) ? "returned the homework" : `did not return it: ${recall.slice(recall.indexOf("result:"), recall.indexOf("result:") + 200)}`) : "not called"} · chat "${(reply ?? "none").slice(0, 90)}"` };
     });
+  });
+
+  // ---- CH7 Switch to Codex: the same agent, home and grants; only the model changes
+  await chapter("CH7", ["student"], async () => {
+    const codexAt = fakeLog("codex").length;
+    await row("codex-daemon-up", async () => {
+      // daemon and serve never run for the same agent at once; either may be left from a row that SKIPped.
+      await stopServe();
+      await stopDaemon();
+      const daemon = await startDaemon("codex");
+      let which = "";
+      try {
+        which = execFileSync("sh", ["-c", "command -v codex"], { env: tutorEnv(), encoding: "utf8" }).trim();
+      } catch {
+        which = "not on PATH";
+      }
+      const shim = which === path.join(SHIM_DIR, "codex");
+      return { ok: daemon.alive && shim, detail: `daemon --provider codex ${daemon.alive ? "running" : "exited"} · codex is ${shim ? "the stand-in" : `"${which}"`} · ${daemon.text.trim().split("\n").pop()?.slice(0, 120) ?? ""}` };
+    });
+    let codex = null;
+    await row("codex-recalls-granted", async () => {
+      const mark = fakeLog("codex").length;
+      await openTutorChat(phones.student);
+      await chatSend(phones.student, ROOM_QUESTION);
+      const reply = await chatMessage(phones.student, asCodex(RECALL_ANSWER), 180000);
+      const turn = fakeLog("codex").slice(mark);
+      const recall = turn.split("\n").find((l) => l.includes("memory_recall result:")) ?? "";
+      codex = { reply, turn };
+      return {
+        ok: Boolean(reply?.includes(HOMEWORK)) && recall.includes(HOMEWORK) && turnLogOf(turn).providers.length > 0,
+        detail: `chat "${(reply ?? "none").slice(0, 90)}" · fake codex: ${turnLogOf(turn).providers.length ? "provider codex" : "no codex turn"} · recall ${recall ? (recall.includes(HOMEWORK) ? "returned the homework" : "did not return it") : "not called"}`,
+      };
+    });
+    await row("codex-same-memory", () => {
+      // claude's recall is recall-room-private's (the last in its log); codex's is this chapter's.
+      const c = turnLogOf(fakeLog("claude"));
+      const x = turnLogOf(codex?.turn ?? "");
+      const sameServer = Boolean(c.server) && c.server === x.server;
+      const sameContext = Boolean(c.context) && c.context === x.context;
+      return {
+        ok: sameServer && sameContext,
+        detail: `memory server ${sameServer ? "the same bridge to the same daemon" : `differs: claude "${c.server ?? "none"}" · codex "${x.server ?? "none"}"`} · recall read memory …${String(c.context ?? "none").slice(-12)} under claude, …${String(x.context ?? "none").slice(-12)} under codex`,
+      };
+    });
+    await row("codex-refused-outside-grant", async () => {
+      // Asked under codex, then the same question under claude (its daemon for this one turn), and the two compared.
+      let mark = fakeLog("codex").length;
+      await openTutorChat(phones.student);
+      await chatSend(phones.student, OUTSIDE_QUESTION);
+      const codexReply = await chatMessage(phones.student, asCodex(OUTSIDE_ANSWER), 180000);
+      const x = turnLogOf(fakeLog("codex").slice(mark));
+      await stopDaemon();
+      const claudeDaemon = await startDaemon("claude");
+      mark = fakeLog("claude").length;
+      let claudeReply = null;
+      if (claudeDaemon.alive) {
+        await openTutorChat(phones.student);
+        await chatSend(phones.student, OUTSIDE_QUESTION);
+        claudeReply = await chatMessage(phones.student, OUTSIDE_ANSWER, 180000);
+      }
+      const c = turnLogOf(fakeLog("claude").slice(mark));
+      await stopDaemon();
+      const same = Boolean(x.refusal) && x.refusal === c.refusal;
+      return {
+        ok: same && !x.notRefused && !c.notRefused && Boolean(codexReply) && Boolean(claudeReply),
+        detail: `codex: ${x.refusal ? `refused "${x.refusal.slice(0, 120)}"` : x.notRefused ? "NOT refused" : "not asked"} · claude: ${c.refusal ? (c.refusal === x.refusal ? "refused in the same words" : `refused "${c.refusal.slice(0, 120)}"`) : c.notRefused ? "NOT refused" : claudeDaemon.alive ? "not asked" : "its daemon did not stay up"} · replies on the phone: codex ${codexReply ? "shown" : "none"}, claude ${claudeReply ? "shown" : "none"}`,
+      };
+    });
+    await row("codex-no-owner-servers", () => {
+      const lines = turnLogOf(fakeLog("codex").slice(codexAt)).providers;
+      const bad = lines.filter((l) => !codexIsolated(l));
+      return { ok: lines.length > 0 && bad.length === 0, detail: lines.length ? `${lines.length} codex turn(s)${bad.length ? `, ${bad.length} not isolated: "${bad[0]}"` : `, each "${lines[0].replace(/^provider codex · /, "")}"`}` : "no codex turn ran" };
+    });
+    await stopDaemon();
   });
 
   // ---- CH6 Take it back

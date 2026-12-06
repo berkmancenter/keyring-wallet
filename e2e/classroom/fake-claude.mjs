@@ -29,8 +29,12 @@
  *    tools, src/turn_memory.rs). A message about the homework calls `memory_recall { query: "homework", sources:
  *    ["rooms"] }` (server.rs `RecallParams`) and writes what it returned to the log, so the driver can see what recall
  *    over the offered room gave (PR #116); any other message calls `suggest_note { text: SUGGESTION }` (server.rs
- *    `SuggestNoteParams`), which sends the phone an "Add to my profile?" card. A control event (kind not chat) gets
- *    no tool call and no answer.
+ *    `SuggestNoteParams`), which sends the phone an "Add to my profile?" card. A message naming OUTSIDE_MEMORY, a
+ *    memory Tutor was never granted, calls `memory_get { key, memory: OUTSIDE_MEMORY }` (server.rs `GetParams`), which
+ *    the server refuses before any memory task (slots.rs `resolve`: "no memory called …"); the refusal is the answer.
+ *    A control event (kind not chat) gets no tool call and no answer.
+ *
+ * The stand-in `codex` (fake-codex.mjs) runs the same chat turn; only its argv differs.
  *
  * A server that cannot be started or lacks the tools it needs ends the turn with exit 1, so the plugin logs it as a turn
  * that did not answer, as it would a real failure; otherwise exit 0.
@@ -55,6 +59,12 @@ export const SUGGESTION = "Grade: 10th grade. Activities: violin in the school o
 export const CHAT_ANSWER = "Stand-in Tutor: thanks! I suggested a note for your profile.";
 /** The start of the private chat answer to the homework question (PR #116); what recall found follows it. */
 export const RECALL_ANSWER = "Stand-in Tutor: from your rooms:";
+/** A memory name Tutor is never granted (made up): asking for it must be refused. */
+export const OUTSIDE_MEMORY = "Medical";
+/** The question that asks for it in the private chat (CH7). */
+export const OUTSIDE_QUESTION = `What is in my ${OUTSIDE_MEMORY} memory?`;
+/** The start of the private chat answer when the memory server refused; the refusal's words follow it. */
+export const OUTSIDE_ANSWER = "Stand-in Tutor: that memory is not mine to read:";
 /** The room server's name in the plugin's room-turn configuration (room_server.rs ROOM_SERVER). */
 export const ROOM_SERVER = "vta-memory-room";
 /** The memory server's name in a daemon turn's configuration (turn_memory.rs SERVER). */
@@ -135,17 +145,44 @@ export function readPrompt(prompt) {
   return { kind: header("kind"), senderRole: header("senderRole"), fromDid: header("fromDid"), message };
 }
 
-/** What a chat turn does with a message: "recall" for the homework question (PR #116), "suggest" for anything else. */
-export const chatAction = (message) => (/homework/i.test(String(message)) ? "recall" : "suggest");
+/**
+ * What a chat turn does with a message: "recall" for the homework question (PR #116), "outside" for a message naming
+ * OUTSIDE_MEMORY, "suggest" for anything else.
+ */
+export const chatAction = (message) =>
+  /homework/i.test(String(message)) ? "recall" : new RegExp(`\\b${OUTSIDE_MEMORY}\\b`, "i").test(String(message)) ? "outside" : "suggest";
+
+/**
+ * The JSON in a tool's text: the whole text, or, for a fenced result (server.rs `fenced_json`: a preamble and an
+ * opening delimiter, the JSON, a closing delimiter, as three text blocks), the part from its first "{" to its last "}".
+ * Null when there is none.
+ */
+export function jsonIn(text) {
+  const t = String(text ?? "");
+  try {
+    return JSON.parse(t);
+  } catch {
+    const a = t.indexOf("{");
+    const b = t.lastIndexOf("}");
+    if (a < 0 || b <= a) return null;
+    try {
+      return JSON.parse(t.slice(a, b + 1));
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** The memory a recall read (its result's `contextId`, server.rs `memory_recall`), or null. */
+export const contextOf = (text) => {
+  const v = jsonIn(text)?.contextId;
+  return typeof v === "string" && v ? v : null;
+};
 
 /** The texts recall returned that hold `needle`, from its JSON text (any depth); [] when none or unreadable. */
 export function recallTexts(text, needle = "") {
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return [];
-  }
+  const parsed = jsonIn(text);
+  if (parsed === null) return [];
   const out = [];
   const walk = (v) => {
     if (typeof v === "string") {
@@ -157,11 +194,12 @@ export function recallTexts(text, needle = "") {
   return out;
 }
 
-async function withServer({ server, env, spawn, timeoutMs, say }, fn) {
+async function withServer(io, fn) {
+  const { server, env, spawn, timeoutMs, say } = io;
   say(`${server.name}: ${server.command} ${server.args.join(" ")}`);
   const mcp = startMcpServer({ command: server.command, args: server.args, env: { ...env, ...server.env }, spawn, timeoutMs });
   try {
-    await mcp.initialize("classroom-fake-claude");
+    await mcp.initialize(io.client ?? "classroom-fake-claude");
     const listed = await mcp.request("tools/list", {});
     return await fn(mcp, (listed?.tools ?? []).map((t) => t.name));
   } finally {
@@ -199,8 +237,11 @@ async function roomTurn(io) {
   });
 }
 
-/** A daemon chat turn: suggest a note, or recall the rooms; resolves to `{ kind, action, toolText, answer }`. */
-async function chatTurn(io, prompt) {
+/**
+ * A daemon chat turn: suggest a note, recall the rooms, or ask for a memory never granted; resolves to `{ kind, action,
+ * toolText, answer }`. `io` is `{ server, env, spawn, timeoutMs, say, client? }`.
+ */
+export async function chatTurn(io, prompt) {
   const p = readPrompt(prompt);
   io.say(`chat event: kind ${p.kind} · senderRole ${p.senderRole} · "${p.message.replace(/\s+/g, " ").slice(0, 120)}"`);
   if (!/chat/.test(p.kind ?? "")) {
@@ -214,8 +255,24 @@ async function chatTurn(io, prompt) {
       const r = await mcp.request("tools/call", { name: "memory_recall", arguments: { query: "homework", sources: ["rooms"] } });
       const toolText = resultText(r);
       io.say(`memory_recall result: ${toolText.replace(/\s+/g, " ").slice(0, 4000)}`);
+      io.say(`memory_recall context: ${contextOf(toolText) ?? "none"}`);
       const found = recallTexts(toolText, "homework");
       return { kind: "chat", action, toolText, answer: `${RECALL_ANSWER} ${found.length ? found[0] : "nothing about homework found."}` };
+    }
+    if (action === "outside") {
+      need(names, ["memory_get"], MEMORY_SERVER);
+      let refusal = null;
+      let toolText = "";
+      try {
+        const r = await mcp.request("tools/call", { name: "memory_get", arguments: { key: "user/notes", memory: OUTSIDE_MEMORY } });
+        toolText = resultText(r);
+        if (r?.isError === true) refusal = toolText;
+      } catch (err) {
+        if (!err.rpc) throw err;
+        refusal = String(err.rpc.message ?? err.message);
+      }
+      io.say(refusal !== null ? `memory_get ${OUTSIDE_MEMORY} refused: ${refusal.replace(/\s+/g, " ").slice(0, 400)}` : `memory_get ${OUTSIDE_MEMORY} NOT refused: ${toolText.length} characters returned`);
+      return { kind: "chat", action, toolText, refusal, answer: refusal !== null ? `${OUTSIDE_ANSWER} ${refusal}` : "Stand-in Tutor: it was not refused." };
     }
     need(names, ["suggest_note"], MEMORY_SERVER);
     const r = await mcp.request("tools/call", { name: "suggest_note", arguments: { text: SUGGESTION } });

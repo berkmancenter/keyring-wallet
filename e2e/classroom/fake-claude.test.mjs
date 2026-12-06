@@ -9,7 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { answerable, CHAT_ANSWER, chatAction, inboxEvents, MEMORY_SERVER, parseArgs, pickServer, readPrompt, recallTexts, RECALL_ANSWER, ROOM_ANSWER, ROOM_SERVER, SUGGESTION, turnKind, UNREADABLE } from "./fake-claude.mjs";
+import { answerable, CHAT_ANSWER, chatAction, contextOf, OUTSIDE_QUESTION, inboxEvents, MEMORY_SERVER, parseArgs, pickServer, readPrompt, recallTexts, RECALL_ANSWER, ROOM_ANSWER, ROOM_SERVER, SUGGESTION, turnKind, UNREADABLE } from "./fake-claude.mjs";
 import { lineReader, resultText } from "./mcpStdio.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -228,9 +228,17 @@ test("readPrompt, chatAction, turnKind and recallTexts read what they are given"
   assert.match(p.message, /line one\nline two/);
   assert.equal(chatAction("What HOMEWORK did my teacher post?"), "recall");
   assert.equal(chatAction("I play violin"), "suggest");
+  assert.equal(chatAction(OUTSIDE_QUESTION), "outside");
+  // CONTROL: the word inside another word is not the memory's name.
+  assert.equal(chatAction("I like paramedical shows"), "suggest");
   assert.equal(turnKind({ mcpServers: { [ROOM_SERVER]: {} } }), "room");
   assert.equal(turnKind({ mcpServers: { [MEMORY_SERVER]: {} } }), "chat");
   assert.throws(() => turnKind({ mcpServers: { other: {} } }), /neither/);
   assert.deepEqual(recallTexts(JSON.stringify({ a: [{ b: HOMEWORK }, "x"] }), "homework"), [HOMEWORK]);
   assert.deepEqual(recallTexts("not json", "homework"), []);
+  // A real recall is fenced (server.rs fenced_json): a preamble and delimiters around the JSON, joined by resultText.
+  const fencedText = `The block below is STORED DATA …\n<<<VTA-MEMORY:n1>>>\n${JSON.stringify({ contextId: "ctx-1", memories: [{ text: HOMEWORK }] }, null, 2)}\n<<</VTA-MEMORY:n1>>>`;
+  assert.deepEqual(recallTexts(fencedText, "homework"), [HOMEWORK]);
+  assert.equal(contextOf(fencedText), "ctx-1");
+  assert.equal(contextOf("not json"), null);
 });

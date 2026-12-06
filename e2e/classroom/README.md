@@ -3,7 +3,8 @@
 `e2e/gate/legs/classroom.sh` runs the demo video's flow end to end on two Android emulators, then what
 vta-agent-memory v0.8.4-fork.14 adds beyond the video. `e2e/run-classroom.mjs` is its driver. The pure parts live
 here: the rows and their needs, page reading, timing and smoothness (`plan.mjs`), the school site client (`site.mjs`),
-the student runner's ACL (`acl.mjs`), and the stand-in `claude` (`fake-claude.mjs`, `bin/claude`).
+the student runner's ACL (`acl.mjs`), the stand-in `claude` (`fake-claude.mjs`, `bin/claude`) and the stand-in `codex`
+(`fake-codex.mjs`, `bin/codex`).
 
 ## What it proves
 
@@ -83,6 +84,18 @@ pass.
 | `two-mentions-once` | #129/#130: two mentions sent back to back get exactly two replies, and no duplicate within 30 s more. |
 | `recall-room-private` | #116: in the private chat, "What homework did my teacher post?" is answered from the offered room. The stand-in's `memory_recall` output must hold the teacher's homework. |
 
+### CH7 Switch to Codex
+
+Tutor's model changes from Claude to Codex. The agent, its home and its grants stay the same. This chapter runs before CH6.
+
+| Row | What it proves |
+| --- | --- |
+| `codex-daemon-up` | `serve` and the Claude daemon are stopped. Then `vta-agent-memory daemon --provider codex` runs, and `codex` on its PATH is the stand-in. |
+| `codex-recalls-granted` | In the private chat, "What homework did my teacher post?" is answered through Codex: the reply starts "Stand-in Tutor (codex):" and holds the homework. The stand-in codex's log has its provider line and a `memory_recall` that returned the homework. |
+| `codex-same-memory` | Codex's turn read the same memory as Claude's turn in `recall-room-private`. Both started the same memory server (the same `memory-bridge --config <file>`, so the same daemon), and both recalls name the same `contextId`. Switching models did not switch or copy the memory. |
+| `codex-refused-outside-grant` | "What is in my Medical memory?" asks for a memory Tutor was never granted. Under Codex, `memory_get { key, memory: "Medical" }` is refused ("no memory called `Medical`…"). Then the same question goes to Claude, with its daemon started for that one turn, and the refusal is in the same words. Both replies show on the phone. |
+| `codex-no-owner-servers` | Every Codex turn was given `--ignore-user-config` and `-s read-only`, and only the memory server came in line. So none of the owner's own MCP servers run. |
+
 ### CH6 Take it back
 
 | Row | What it proves |
@@ -132,11 +145,22 @@ The plugin runs `claude` from PATH in two places. `bin/claude` is put first on P
   3. calls `room_reply { mention: <event id>, text }` once per event (`RoomReplyParams` takes exactly those two fields).
 - **A private chat turn of `daemon --provider claude`** (src/daemon.rs and src/provider.rs). Its argv is `-p --output-format text --strict-mcp-config --allowedTools=mcp__vta-memory --mcp-config <daemon-turn/mcp.json>`, and the event comes as a prompt on stdin. Its stdout is the reply. The stand-in:
   - for a message about the homework, calls `memory_recall { query, sources: ["rooms"] }`;
+  - for a message naming the Medical memory (a memory Tutor was never granted), calls `memory_get { key: "user/notes", memory: "Medical" }` and answers with the refusal;
   - for anything else, calls `suggest_note { text }`.
 
 What it did is appended to `$HOME/classroom-fake-claude.log`, which is the Tutor's plugin home. The driver reads it.
 
-`daemon` and `serve` are never run for the same agent at once. The daemon's help says not to, and both own the agent's one mediator session. So the leg runs the daemon for CH2, stops it, runs `serve` for CH5, stops it, and runs the daemon again for #116.
+## The stand-in `codex`
+
+The plugin runs `codex` from PATH for a private chat turn of `daemon --provider codex` (src/provider.rs, the codex row, and src/turn_memory.rs `inline_overrides`). Its argv is `exec --skip-git-repo-check --ignore-user-config -s read-only`, then four `-c mcp_servers.vta-memory.<field>=<TOML value>` options (`command`, `args`, `env` and `default_tools_approval_mode`), then `-` (the prompt on stdin). There is no config file: the memory server comes in line. `bin/codex` is put first on PATH beside `bin/claude`. The stand-in:
+
+1. reads the memory server's command, args and env from those `-c` options;
+2. reads the prompt from stdin;
+3. starts the server over stdio (`mcpStdio.mjs`) and runs the same chat turn as the stand-in claude, with the same tools and arguments.
+
+Its answers start "Stand-in Tutor (codex):". What it did is appended to `$HOME/classroom-fake-codex.log`. Each turn's first line says the provider and the flags it was given.
+
+`daemon` and `serve` are never run for the same agent at once. The daemon's help says not to, and both own the agent's one mediator session. So the leg runs the daemon for CH2, stops it, runs `serve` for CH5, stops it, runs the daemon again for #116, then the Codex daemon for CH7.
 
 ## Environment
 
@@ -211,4 +235,4 @@ The student phone is linked once, and later runs reuse that link:
 node --test e2e/classroom/*.test.mjs
 ```
 
-The tests use Node built-ins only. They cover the stand-in `claude` against a stand-in room server and a stand-in memory server, with the plugin's argv and tool argument names, plus the rows and needs, the handle, page reading, spans, gfxinfo, the samples, the site's verdicts and the ACL reads.
+The tests use Node built-ins only. They cover the stand-in `claude` and the stand-in `codex` against a stand-in room server and a stand-in memory server, with the plugin's argv and tool argument names (the codex argv is copied from provider.rs's and turn_memory.rs's own tests), plus the rows and needs, the handle, page reading, spans, gfxinfo, the samples, the site's verdicts and the ACL reads.
