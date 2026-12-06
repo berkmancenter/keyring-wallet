@@ -30,7 +30,6 @@ T0=$(stamp)
 STUDENT_AVD=${CLASSROOM_STUDENT_AVD:-Classroom_Student_API_33}
 TEACHER_AVD=${CLASSROOM_TEACHER_AVD:-Classroom_Teacher_API_33}
 CLASS_HOME=$GATE_HOME/classroom
-TEACHER_EMU_STATE=$CLASS_HOME/emu-teacher
 # What the student phone's link is: its VTA and its own admin DID, kept between runs (README).
 PHONE_STATE=$CLASS_HOME/student-phone.json
 TUTOR_RUN_HOME=$TUTOR_HOME/run-$(date -u +%Y%m%dT%H%M%S)
@@ -88,18 +87,37 @@ fin() {
   # The teacher's install goes; the student's stays linked (README). Neither screen lock is cleared: each AVD keeps its
   # PIN and enrolled fingerprint, which clearing the lock would delete.
   adb -s emulator-5578 uninstall "$BID" >/dev/null 2>&1
+  # The teacher's by its own serial (its own pid file: never the student's), then the student's, the first.
   if ! is_ci; then
-    out=$(EMU_STATE_DIR=$TEACHER_EMU_STATE "$EMU_SH" stop 2>&1 | tail -1); echo "  teacher emulator: $out"
+    out=$("$EMU_SH" stop emulator-5578 2>&1 | tail -1); echo "  teacher emulator: $out"
   fi
   emu_stop
 }
 LEG_CLEANUP=fin
 
-# ---- the two emulators: the student's by emu.sh as every leg's; the teacher's beside it (EMU_ALONGSIDE)
-AVD=$STUDENT_AVD emu_start 5576
-export EMU_STATE_DIR=$TEACHER_EMU_STATE EMU_ALONGSIDE=emulator-5576
-AVD=$TEACHER_AVD emu_start 5578
-unset EMU_STATE_DIR EMU_ALONGSIDE
+# ---- the two emulators: the student's by emu.sh as every leg's; the teacher's beside it (EMU_ALONGSIDE, its own pid
+# file). Neither AVD is ever booted with -wipe-data: that erases the PIN and fingerprint the owner enrolled in each.
+# emu_up <port> <avd>: lib.sh emu_start, with one more try when a cold boot outlasts emu.sh's 360 s (a first boot of an
+# AVD can); any other refusal (memory, another emulator) breaks the leg at once, as emu_start does.
+emu_up() {
+  local port=$1 avd=$2 out rc why t0 try; t0=$(date +%s)
+  if is_ci; then AVD=$avd emu_start "$port"; return; fi
+  "$EMU_SH" status >/dev/null || die "emu.sh status not ok"
+  for try in 1 2; do
+    out=$("$EMU_SH" start "$avd" --port "$port" -- -no-audio -no-boot-anim 2>&1); rc=$?
+    echo "$out" | tail -1
+    [ "$rc" = 0 ] && break
+    if [ "$try" = 1 ] && echo "$out" | grep -q 'not booted after'; then echo "emulator-$port: the cold boot outlasted emu.sh's wait; once more"; continue; fi
+    break
+  done
+  step_rec "emu_start $port" "$t0" "$(( $(date +%s) - t0 ))"
+  [ "$rc" = 0 ] && { leg_logcat "emulator-$port"; emu_net_ready "emulator-$port"; return 0; }
+  why=$(echo "$out" | grep -E '^emu\.sh: |not booted' | tail -1 | sed 's/^emu\.sh: //')
+  broken "no emulator on port $port: ${why:-emu.sh start exited $rc}"
+}
+emu_up 5576 "$STUDENT_AVD"
+EMU_ALONGSIDE=emulator-5576 emu_up 5578 "$TEACHER_AVD"
+# The teacher is reset each run by removing the app (never by wiping the AVD); the student keeps everything.
 adb -s emulator-5578 uninstall "$BID" >/dev/null 2>&1
 cd "$E2E"
 
@@ -131,7 +149,7 @@ else
   fi
 fi
 t=$(date +%s)
-if link teacher emulator-5578 "$TEACHER_AVD" "$TEACHER_SLUG" "$TEACHER_DID" "$TEACHER_URL" "$TEACHER_PNM_HOME" 4768 8278 8298; then
+if link teacher emulator-5578 "$TEACHER_AVD" "$TEACHER_SLUG" "$TEACHER_DID" "$TEACHER_URL" "$TEACHER_PNM_HOME" 4770 8278 8298; then
   LT=PASS; row link-teacher PASS "$(( $(date +%s) - t ))s"
 else
   LT=FAIL; row link-teacher FAIL "$(grep -E '✅|❌' "$LEG_DIR/link-teacher.out" | tail -1 | cut -c1-140) · $(( $(date +%s) - t ))s"
@@ -168,7 +186,7 @@ start_site 8789 "$SCHOOL_B_NAME" "$SCHOOL_B_EXPIRES_IN" SCHOOL_FIELDS=$SCHOOL_B_
 
 # ---- the driver: every other row
 CLASSROOM_LEG_ROWS="link-student=$LS,link-teacher=$LT" STUDENT_SERIAL=emulator-5576 TEACHER_SERIAL=emulator-5578 \
-  STUDENT_SYSTEM_PORT=8276 TEACHER_SYSTEM_PORT=8278 APPIUM_PORT=4766 PAIR_APPIUM_PORT=4768 PAIR_SYSTEM_PORT=8286 FINGER=1 \
+  STUDENT_SYSTEM_PORT=8276 TEACHER_SYSTEM_PORT=8278 APPIUM_PORT=4766 PAIR_APPIUM_PORT=4774 PAIR_SYSTEM_PORT=8286 FINGER=1 \
   E2E_APP_ID=$BID E2E_RELEASE=1 E2E_KEEP_APP=1 E2E_RUN_DIR=$LEG_DIR STUDENT_DID=$STUDENT_DID STUDENT_AVD=$STUDENT_AVD \
   C_DID=$C_DID C_NAME=$C_NAME C_ADMIN="$C_REST $C_DID $C_ADMIN_CRED" VTC_STEPUP_APPROVER_SEED=$VTC_STEPUP_APPROVER_SEED \
   TUTOR_BIN=$TUTOR_BIN TUTOR_HOME=$TUTOR_RUN_HOME GRANTER_DID=$PHONE_DID PHONE_ADMIN_DID=$PHONE_DID \

@@ -42,7 +42,7 @@
  *
  * Environment (the leg sets it from the gate's private env file; nothing private is in the repository):
  *   STUDENT_SERIAL, TEACHER_SERIAL (emulator-5576, emulator-5578), STUDENT_SYSTEM_PORT, TEACHER_SYSTEM_PORT,
- *   APPIUM_PORT (4766), PAIR_APPIUM_PORT (4768), FINGER (1), E2E_APP_ID, E2E_RUN_DIR
+ *   APPIUM_PORT (4766), PAIR_APPIUM_PORT (4774), FINGER (1), E2E_APP_ID, E2E_RUN_DIR
  *   STUDENT_DID, STUDENT_AVD                       the student's VTA (0.95, HCP on) and AVD
  *   C_DID, C_NAME, C_ADMIN ("<rest> <did> <credential file>")   the lab community and its admin (vtc-admin.mjs)
  *   VTC_STEPUP_APPROVER_SEED                       the admin's step-up approver (room create and members/add)
@@ -406,7 +406,7 @@ function runPair() {
       ANDROID_UDID: phones.student.serial,
       ANDROID_AVD: E.STUDENT_AVD || "",
       AGENT_NAME: TUTOR_NAME,
-      APPIUM_PORT: E.PAIR_APPIUM_PORT || "4768",
+      APPIUM_PORT: E.PAIR_APPIUM_PORT || "4774",
       ANDROID_SYSTEM_PORT: E.PAIR_SYSTEM_PORT || "8286",
       E2E_KEEP_STATE: "1",
       E2E_RUN_DIR: path.join(runDir, "pair"),

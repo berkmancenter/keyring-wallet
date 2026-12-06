@@ -102,7 +102,7 @@ The cleanup runs in `fin()` and in the driver's `cleanup()`:
 - The curator grants are taken back (`room-member-remove`). The room is archived (`room-archive … noAccess`), because an active room is refused removal (`wrongState`), then removed (`room-remove … 0`).
 - Both personas are removed from C (`JOIN_MEMBER` lines).
 - On the teacher runner, the phone keys made since T0 are removed (`keys_since`). On the student runner, every entry made since T0 is removed except the student phone's own key.
-- The sites are stopped, the teacher's app is uninstalled, and both emulators are stopped.
+- The sites are stopped and the teacher's app is uninstalled. Then the teacher's emulator is stopped by its own serial, and the student's after it.
 
 Nothing is faked:
 
@@ -166,7 +166,7 @@ The two notes the run adds hold every field either form asks for. Their data is 
 
 Ports:
 
-- Appium: 4766 for the student link and the driver's two sessions, and 4768 for the teacher link and the pairing.
+- Appium: 4766 for the student link and the driver's two sessions, 4770 for the teacher link, and 4774 for the pairing's own (4768 is smoke-ios's and update-ios's).
 - UiAutomator2 system ports: 8276 (student), 8278 (teacher), 8286 (pairing).
 - Enrolment pages: 8296 and 8298.
 - Sites: 8788 and 8789.
@@ -177,7 +177,14 @@ Ports:
 2. **Every write on the two new runners needs Alberto's yes until he lists them as lab agents.** That covers links, grants, approvals and cleanup deletes. Until then, the leg is not run against them.
 3. **The student runner's `[hcp] management_client`.** A school's request goes to the VTA's `[hcp] management_client` (VTI vta-service-v0.95.0, `vta-service/src/trust_tasks/hcp.rs`, `management_client()`). Without it, the request goes to the VTA's one unrestricted admin, and with several admins it is answered `unavailable`. The runner has a pnm admin, so once the phone links there are two. Set `management_client` to the student phone's admin DID in the Farm console, by hand, once: pnm can't set it. The leg prints `MANAGEMENT_CLIENT_NEEDED <did>` on the `hcp-management-client` row when the VTA answered `unavailable`.
 4. **Two AVDs**, `Classroom_Student_API_33` and `Classroom_Teacher_API_33` (API 33, Pixel 6). Each needs a screen-lock PIN of 1234 and fingerprint 1 enrolled. They stay set: clearing the lock deletes the fingerprint, so the leg never clears it. The AVDs persist, and the student's keeps the app.
-5. **Two emulators at once.** `scripts/emu.sh` refuses a second emulator unless it is started with `EMU_ALONGSIDE=<the first's serial>` and an `EMU_STATE_DIR` of its own, which the leg does. The memory checks still apply to the second. While both are up, `emu.sh status` reports more than one emulator, so nothing else may run on that Mac.
+5. **Two emulators at once.** `scripts/emu.sh` refuses a second emulator unless it is started with `EMU_ALONGSIDE=<the first's serial>`, which the leg does for the teacher. It keeps the 10-01 guards:
+   - the first emulator must be emu.sh's own and still accounted for;
+   - the memory check counts both guests;
+   - each serial has its own pid file, so `emu.sh stop emulator-5578` stops the teacher only;
+   - SIGTERM only, never SIGKILL;
+   - `status` passes two emulators only when both are accounted for.
+
+   A first cold boot can outlast emu.sh's 360 s, so the leg tries the boot once more. Neither AVD is ever booted with `-wipe-data`, which would erase the enrolled PIN and fingerprint. The teacher is reset each run by uninstalling the app before its link. The student keeps everything.
 6. **The community C and its admin's step-up approver.** The admin credential file is `C_ADMIN_CRED_FILE`. The room calls take a step-up bound to each request. An admin with no step-up factor is refused (`403 permissionDenied`, "step-up required … who holds no step-up factor at this community"), so the admin needs an enrolled approver, made once:
    1. When the admin is granted at the community, the admin console shows its requester an approver invite, once: a URL `…/admin/enrol-approver#token=…` and a claim code.
    2. Run `node tsp-reference/ref-20-local-vetting/vtc-admin.mjs "$C_REST" "$C_DID" "$C_ADMIN_CRED_FILE" approver-redeem '<the URL>' '<the claim code>' <seed file>`. It mints a fresh approver did:key, writes its seed to `<seed file>` (mode 600, never over an existing file), and redeems the invite as the admin.
