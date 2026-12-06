@@ -127,13 +127,17 @@ emu_up() {
 # settings helper never starts ("Appium Settings app is not running", the classroom's first live run 1206-0739, as
 # signin.sh found on Signin_API_33 at 1019-1350). Unlock with the PIN and keep the screen on for the leg.
 unlock_phone() {
-  local e=$1
+  local e=$1 try
   adb -s "$e" shell svc power stayon true >/dev/null 2>&1; adb -s "$e" shell settings put system screen_off_timeout 1800000 >/dev/null 2>&1
-  adb -s "$e" shell input keyevent 224 >/dev/null 2>&1; sleep 1; adb -s "$e" shell wm dismiss-keyguard >/dev/null 2>&1; sleep 2
-  adb -s "$e" shell input text 1234 >/dev/null 2>&1; adb -s "$e" shell input keyevent 66 >/dev/null 2>&1; sleep 3
-  adb -s "$e" shell dumpsys window 2>/dev/null | grep -qE 'mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true' \
-    && broken "$e: the keyguard is still locked after the PIN"
-  return 0
+  # A guest just past boot can drop the first PIN (run 1206-0745: the teacher stayed locked; 1206-0743 unlocked at once),
+  # so up to three tries, each from a woken screen.
+  for try in 1 2 3; do
+    adb -s "$e" shell input keyevent 224 >/dev/null 2>&1; sleep 1; adb -s "$e" shell wm dismiss-keyguard >/dev/null 2>&1; sleep 2
+    adb -s "$e" shell input text 1234 >/dev/null 2>&1; adb -s "$e" shell input keyevent 66 >/dev/null 2>&1; sleep 3
+    adb -s "$e" shell dumpsys window 2>/dev/null | grep -qE 'mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true' || return 0
+    echo "$e: still locked after the PIN (try $try)"; sleep 5
+  done
+  broken "$e: the keyguard is still locked after the PIN, three tries"
 }
 # While a phone links, Keyring's keystore asks for the owner wherever it reads a secret ("Authenticate to retrieve
 # secret"), as signin.sh found (1019-1354). This answers each system biometric prompt on that phone, as signin.sh does:
