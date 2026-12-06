@@ -77,6 +77,7 @@ fin() {
   # The Tutor's processes, if the driver was stopped before its own cleanup (it writes their pids).
   [ -f "$LEG_DIR/tutor.pids" ] && while read -r p; do [ -n "$p" ] && kill "$p" 2>/dev/null; done < "$LEG_DIR/tutor.pids"
   for p in $SITE_PIDS; do kill "$p" 2>/dev/null; done
+  stop_answers
   # Curator grants (room members/add with curate) taken back, then the class room removed at once.
   while read -r room did; do
     echo "  curator …${did: -16} off room …${room: -12}: $(cadmin room-member-remove "$room" "$did" "classroom gate cleanup" | grep -oE -- '-> [0-9]+' | tail -1)"
@@ -122,10 +123,52 @@ emu_up() {
   why=$(echo "$out" | grep -E '^emu\.sh: |not booted' | tail -1 | sed 's/^emu\.sh: //')
   broken "no emulator on port $port: ${why:-emu.sh start exited $rc}"
 }
+# Both AVDs have a device PIN (the fingerprint needs one), so each boots to a locked keyguard, behind which Appium's
+# settings helper never starts ("Appium Settings app is not running", the classroom's first live run 1206-0739, as
+# signin.sh found on Signin_API_33 at 1019-1350). Unlock with the PIN and keep the screen on for the leg.
+unlock_phone() {
+  local e=$1
+  adb -s "$e" shell svc power stayon true >/dev/null 2>&1; adb -s "$e" shell settings put system screen_off_timeout 1800000 >/dev/null 2>&1
+  adb -s "$e" shell input keyevent 224 >/dev/null 2>&1; sleep 1; adb -s "$e" shell wm dismiss-keyguard >/dev/null 2>&1; sleep 2
+  adb -s "$e" shell input text 1234 >/dev/null 2>&1; adb -s "$e" shell input keyevent 66 >/dev/null 2>&1; sleep 3
+  adb -s "$e" shell dumpsys window 2>/dev/null | grep -qE 'mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true' \
+    && broken "$e: the keyguard is still locked after the PIN"
+  return 0
+}
+# While a phone links, Keyring's keystore asks for the owner wherever it reads a secret ("Authenticate to retrieve
+# secret"), as signin.sh found (1019-1354). This answers each system biometric prompt on that phone, as signin.sh does:
+# the device PIN through "Use PIN" when the prompt offers it (the owner confirm), else fingerprint 1 (the UV key). It
+# runs for the links only: the driver answers its own prompts (hcpAndroid answerBiometric), and two answerers on one
+# screen would type the PIN into whatever has focus. Each touch is logged in prompts-<serial>.log.
+ANSWER_PIDS=
+answer_prompts() {
+  local e=$1 seen=0
+  ( while :; do
+      if adb -s "$e" shell dumpsys window windows 2>/dev/null | grep -qE 'BiometricPrompt|AuthContainer|biometric_scrollview'; then
+        sleep 2.5
+        local all n h kind
+        all=$(adb -s "$e" logcat -d -s BiometricService:D 2>/dev/null | grep 'handleAuthenticate'); n=$(printf '%s\n' "$all" | grep -c 'handleAuthenticate')
+        if [ "$n" -gt "$seen" ]; then h=$(printf '%s\n' "$all" | tail -1); seen=$n; else h=; fi
+        case "$h" in *"CredentialRequested: true"*) kind=pin;; *) kind=finger;; esac
+        if [ "$kind" = pin ]; then
+          adb -s "$e" shell input tap 147 2242 >/dev/null 2>&1; sleep 2   # "Use PIN" on a pixel_6 (1080x2400), as signin.sh
+          adb -s "$e" shell input text 1234 >/dev/null 2>&1; adb -s "$e" shell input keyevent 66 >/dev/null 2>&1
+        else
+          adb -s "$e" emu finger touch 1 >/dev/null 2>&1; sleep 1; adb -s "$e" emu finger remove 1 >/dev/null 2>&1
+        fi
+        echo "PROMPT $(date -u +%H:%M:%SZ) $e answered with the $kind"; sleep 3
+      fi
+      sleep 1
+    done ) >> "$LEG_DIR/prompts-$e.log" 2>&1 &
+  ANSWER_PIDS="$ANSWER_PIDS $!"
+}
+stop_answers() { local p; for p in $ANSWER_PIDS; do kill "$p" 2>/dev/null; done; ANSWER_PIDS=; }
 EMU_PAIR=1 emu_up 5576 "$STUDENT_AVD"   # room for both guests, counted once, before the pair starts
 EMU_ALONGSIDE=emulator-5576 emu_up 5578 "$TEACHER_AVD"
 # The teacher is reset each run by removing the app (never by wiping the AVD); the student keeps everything.
 adb -s emulator-5578 uninstall "$BID" >/dev/null 2>&1
+unlock_phone emulator-5576; unlock_phone emulator-5578
+answer_prompts emulator-5576; answer_prompts emulator-5578
 cd "$E2E"
 
 # ---- link-student: once, then kept (README); link-teacher: every run, as the other legs
@@ -191,6 +234,7 @@ start_site 8789 "$SCHOOL_B_NAME" "$SCHOOL_B_EXPIRES_IN" SCHOOL_FIELDS=$SCHOOL_B_
   SCHOOL_PROGRAM="Summer Robotics Program · June 2027" SCHOOL_INITIALS=RS SCHOOL_COLOR="#1d3c78" SCHOOL_ACCENT="#7fd3f7" \
   SCHOOL_TOWN="Riverside, Oregon" || broken "the Riverside site did not start (site-8789.log)"
 
+stop_answers   # the driver answers its own prompts from here
 # ---- the driver: every other row
 CLASSROOM_LEG_ROWS="link-student=$LS,link-teacher=$LT" STUDENT_SERIAL=emulator-5576 TEACHER_SERIAL=emulator-5578 \
   STUDENT_SYSTEM_PORT=8276 TEACHER_SYSTEM_PORT=8278 APPIUM_PORT=4766 PAIR_APPIUM_PORT=4774 PAIR_SYSTEM_PORT=8286 FINGER=1 \
