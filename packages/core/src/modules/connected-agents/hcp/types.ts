@@ -367,3 +367,8 @@ export const HCP_EFFECT_KINDS = [
 ] as const
 
 export type HcpEffectKind = (typeof HCP_EFFECT_KINDS)[number]
+
+// version-pinned: VTI's `hcp/management-client/get` is served at 0.1 only (vta-service 0.97.0, PRs #3029 and #3034)
+export const HCP_MANAGEMENT_CLIENT_GET = 'https://trusttasks.org/spec/hcp/management-client/get/0.1'
+// version-pinned: VTI's `hcp/management-client/set` is served at 0.1 only (vta-service 0.97.0, PRs #3029 and #3034)
+export const HCP_MANAGEMENT_CLIENT_SET = 'https://trusttasks.org/spec/hcp/management-client/set/0.1'

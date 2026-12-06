@@ -72,6 +72,8 @@ export interface YourProfileViewProps {
   onReadersTryAgain?: () => void
   /** The readers' rows (`MemoryAccessRow`), drawn by the wiring. */
   readerRows?: React.ReactNode
+  /** Drawn last in the scroll: the Management Client card (`ManagementClientCard`), where the VTA serves it. */
+  footer?: React.ReactNode
   /** Pull to refresh: resolves once both sections are drawn again. Left out, no pull. */
   onPull?: () => Promise<void>
   /** A note's "Delete": the wiring asks the person first. Left out, no note has one. */
@@ -96,6 +98,7 @@ const YourProfileView: React.FC<YourProfileViewProps> = ({
   readersFailed,
   onReadersTryAgain,
   readerRows,
+  footer,
   onPull,
   onDeleteNote,
   onDeleteAll,
@@ -242,6 +245,7 @@ const YourProfileView: React.FC<YourProfileViewProps> = ({
         ) : (
           readerRows
         )}
+        {footer}
       </ScrollView>
     </View>
   )
