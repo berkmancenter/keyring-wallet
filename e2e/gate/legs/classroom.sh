@@ -125,21 +125,32 @@ fi
 PHONE_DID=$(phone_did)
 
 # ---- the two school sites (e2e/lab-agent-connect/hcp-site), each one scan, each its own name and time
-start_site() { # <port> <name> <expires-in seconds>
-  mkdir -p "$LEG_DIR/sites/$1"
-  HCP_SITE_PLUGIN=${HCP_SITE_PLUGIN:-$TUTOR_BIN} HCP_SITE_HOME=$LEG_DIR/sites/$1 HCP_SITE_MEDIATOR_DID=$CLASSROOM_SITE_MEDIATOR_DID \
-    HCP_SITE_PORT=$1 HCP_SITE_NAME=$2 HCP_SITE_EXPIRES_IN=$3 node "$E2E/lab-agent-connect/hcp-site/server.mjs" > "$LEG_DIR/site-$1.log" 2>&1 &
+# start_site <port> <name> <expires-in seconds> [SCHOOL_*=… …]: a school (hcp-site/school.mjs), with the site marker.
+start_site() {
+  local port=$1 name=$2 expires=$3; shift 3
+  mkdir -p "$LEG_DIR/sites/$port"
+  env "$@" HCP_SITE_PLUGIN=${HCP_SITE_PLUGIN:-$TUTOR_BIN} HCP_SITE_HOME=$LEG_DIR/sites/$port HCP_SITE_MEDIATOR_DID=$CLASSROOM_SITE_MEDIATOR_DID \
+    HCP_SITE_PORT=$port HCP_SITE_NAME="$name" HCP_SITE_EXPIRES_IN=$expires HCP_SITE_FROM_SITE=1 \
+    node "$E2E/lab-agent-connect/hcp-site/server.mjs" > "$LEG_DIR/site-$port.log" 2>&1 &
   SITE_PIDS="$SITE_PIDS $!"
-  local i; for i in $(seq 1 20); do curl -fsS "http://127.0.0.1:$1/state.json" >/dev/null 2>&1 && return 0; sleep 1; done
-  echo "site $2 on :$1 did not answer"; return 1
+  local i; for i in $(seq 1 20); do curl -fsS "http://127.0.0.1:$port/state.json" >/dev/null 2>&1 && return 0; sleep 1; done
+  echo "site $name on :$port did not answer"; return 1
 }
 # Each run's names are its own (a run stamp after the school's), because the student phone keeps earlier runs' readers,
 # revoked, on Your profile, and a reader is found there by its name (hcpAndroid.mjs openAgent).
 RUN_TAG=$(date -u +%m%d-%H%M)
 SCHOOL_A_NAME=${SCHOOL_A_NAME:-Lincoln High School $RUN_TAG}; SCHOOL_B_NAME=${SCHOOL_B_NAME:-Riverside STEM Academy $RUN_TAG}
-SCHOOL_A_EXPIRES_IN=${SCHOOL_A_EXPIRES_IN:-7200}; SCHOOL_B_EXPIRES_IN=${SCHOOL_B_EXPIRES_IN:-3600}
-start_site 8788 "$SCHOOL_A_NAME" "$SCHOOL_A_EXPIRES_IN" || broken "the Lincoln site did not start (site-8788.log)"
-start_site 8789 "$SCHOOL_B_NAME" "$SCHOOL_B_EXPIRES_IN" || broken "the Riverside site did not start (site-8789.log)"
+# The demo video's settings (its schools-start.sh): Lincoln with the default form (name, grade, courses), Riverside with
+# its own look, fields and purpose words; each asks to read for 7200 s.
+SCHOOL_A_EXPIRES_IN=${SCHOOL_A_EXPIRES_IN:-7200}; SCHOOL_B_EXPIRES_IN=${SCHOOL_B_EXPIRES_IN:-7200}
+SCHOOL_A_FIELDS=name,grade,courses; SCHOOL_B_FIELDS=name,grade,activities,awards
+SCHOOL_A_PURPOSE="Transfer enrollment: your name, grade and courses"
+SCHOOL_B_PURPOSE="Summer program application: your name, grade, activities and awards"
+start_site 8788 "$SCHOOL_A_NAME" "$SCHOOL_A_EXPIRES_IN" SCHOOL_FIELDS=$SCHOOL_A_FIELDS SCHOOL_PURPOSE_TEXT="$SCHOOL_A_PURPOSE" \
+  || broken "the Lincoln site did not start (site-8788.log)"
+start_site 8789 "$SCHOOL_B_NAME" "$SCHOOL_B_EXPIRES_IN" SCHOOL_FIELDS=$SCHOOL_B_FIELDS SCHOOL_PURPOSE_TEXT="$SCHOOL_B_PURPOSE" \
+  SCHOOL_PROGRAM="Summer Robotics Program · June 2027" SCHOOL_INITIALS=RS SCHOOL_COLOR="#1d3c78" SCHOOL_ACCENT="#7fd3f7" \
+  SCHOOL_TOWN="Riverside, Oregon" || broken "the Riverside site did not start (site-8789.log)"
 
 # ---- the driver: every other row
 CLASSROOM_LEG_ROWS="link-student=$LS,link-teacher=$LT" STUDENT_SERIAL=emulator-5576 TEACHER_SERIAL=emulator-5578 \
@@ -148,7 +159,9 @@ CLASSROOM_LEG_ROWS="link-student=$LS,link-teacher=$LT" STUDENT_SERIAL=emulator-5
   C_DID=$C_DID C_NAME=$C_NAME C_ADMIN="$C_REST $C_DID $C_ADMIN_CRED" VTC_STEPUP_APPROVER_SEED=${CLASSROOM_STEPUP_APPROVER_SEED:-} \
   TUTOR_BIN=$TUTOR_BIN TUTOR_HOME=$TUTOR_RUN_HOME GRANTER_DID=$PHONE_DID PHONE_ADMIN_DID=$PHONE_DID \
   SCHOOL_A_URL=http://127.0.0.1:8788/ SCHOOL_A_NAME="$SCHOOL_A_NAME" SCHOOL_A_EXPIRES_IN=$SCHOOL_A_EXPIRES_IN \
+  SCHOOL_A_FIELDS=$SCHOOL_A_FIELDS SCHOOL_A_PURPOSE="$SCHOOL_A_PURPOSE" \
   SCHOOL_B_URL=http://127.0.0.1:8789/ SCHOOL_B_NAME="$SCHOOL_B_NAME" SCHOOL_B_EXPIRES_IN=$SCHOOL_B_EXPIRES_IN \
+  SCHOOL_B_FIELDS=$SCHOOL_B_FIELDS SCHOOL_B_PURPOSE="$SCHOOL_B_PURPOSE" \
   galarm 7200 node run-classroom.mjs > "$LEG_DIR/classroom.out" 2>&1; drc=$?
 grep -E '^\[e2e\] [0-9:.]+Z == |^FINDING|^MANAGEMENT_CLIENT_NEEDED |^WARN |^CLEANUP ' "$LEG_DIR/classroom.out" | cut -c1-200
 grep -E '^METRIC ' "$LEG_DIR/classroom.out"

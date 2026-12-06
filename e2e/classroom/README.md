@@ -38,7 +38,7 @@ pass.
 | `chat-suggestion` | Tutor's `suggest_note` shows "Add to my profile?". |
 | `chat-note-added` | Add saves the note. |
 | `profile-note-listed` | Your profile lists the note. |
-| `profile-note-direct` | A note added in the app (grade, activities, awards) is listed. |
+| `profile-note-direct` | A note added in the app (name, courses, awards) is listed. |
 
 ### CH3 and CH4: Lincoln (`:8788`) and Riverside (`:8789`)
 
@@ -47,12 +47,14 @@ pass.
 | `<school>-ask` | The one-scan code, pasted, asks "Let “<school>” send you a request?" and says only the VTA's address goes. The answer is Yes. |
 | `hcp-management-client` | The student's VTA routes the school's request to the phone. When it can't, the row prints `MANAGEMENT_CLIENT_NEEDED <did>`. |
 | `<school>-number` | The phone asks for the number the site shows, and the number is typed. |
-| `<school>-approve-screen` | The Approve screen shows its purpose, category and time. |
+| `<school>-approve-screen` | The Approve screen shows its purpose (the school's own words), category and time. |
 | `riverside-time-limit` | Riverside asks for its own time (`HCP_SITE_EXPIRES_IN`). |
 | `<school>-approve` | Approve is confirmed with the fingerprint, and the phone shows Connected. |
 | `span-approve-<school>` | Time from the Approve tap to the site's approved state. |
 | `<school>-read` | The site read every question with no error. |
-| `<school>-form` | TRACKED: the site here has no school form (see "Not covered"). |
+| `<school>-form-filled` | The school's form (`/state.json` `fields`) has every field it asks for filled, each value taken from the note it names. Lincoln asks for name, grade and courses; Riverside for name, grade, activities and awards. |
+| `<school>-form-sources` | Every field shows its source, and each source is one of the two notes this run added (the chat's suggestion and the note added in the app). |
+| `<school>-form-submit` | Submit (`POST /submit` with the filled values, as the person presses it) is accepted by the site. |
 | `<school>-what-it-saw` | Keyring's "What it saw" lists the read. |
 | `await-fetch` | SKIP (see "Not covered"). |
 
@@ -152,7 +154,14 @@ All of these come from the gate's env file (`$GATE_ENV`). None is in the reposit
 | `CLASSROOM_SITE_MEDIATOR_DID` | the mediator for the sites' one-scan codes |
 | `CLASSROOM_STUDENT_AVD`, `CLASSROOM_TEACHER_AVD` | defaults `Classroom_Student_API_33`, `Classroom_Teacher_API_33` |
 | `SCHOOL_A_NAME`, `SCHOOL_B_NAME` | default "Lincoln High School <run stamp>" and "Riverside STEM Academy <run stamp>": each run's readers have names of their own, because the student phone keeps earlier runs' |
-| `SCHOOL_A_EXPIRES_IN`, `SCHOOL_B_EXPIRES_IN` | each school's time limit, in seconds (default 7200 and 3600) |
+| `SCHOOL_A_EXPIRES_IN`, `SCHOOL_B_EXPIRES_IN` | each school's time limit, in seconds (default 7200 each, as in the video) |
+
+The two schools are started as in the demo video (its `schools-start.sh`), with the site's school form (`hcp-site/school.mjs`) and the site marker:
+
+- **Lincoln** has the default form (name, grade, courses) and the purpose words "Transfer enrollment: your name, grade and courses".
+- **Riverside** has the form name, grade, activities and awards, the purpose words "Summer program application: your name, grade, activities and awards", and its own look (program, initials, colours, town).
+
+The two notes the run adds hold every field either form asks for. Their data is made up.
 | `REVOKE_LIMIT_S`, `STRICT_TIMING`, `CLASSROOM_BUDGET_*_S`, `CLASSROOM_SAMPLE_MS` | see Metrics |
 
 Ports:
@@ -181,7 +190,6 @@ The student phone is linked once, and later runs reuse that link:
 
 ## Not covered (said in the rows, never passed)
 
-- **The school form.** The video's site shows `SCHOOL_FIELDS`, "Fill with Keyring", each field filled with its source, and Submit. That site is not in this branch: no branch of this repository has it. `hcp-site` asks two fixed questions. `<school>-form` is a tracked row, and `site.mjs` `formVerdict` says what it will read once a form site exists.
 - **`--await-fetch` (#124/#126).** The site runs `hcp connect --await-vta` only, and Keyring at this branch has the `/vti/flow/hcp-fetch/0.1` vectors but no reader for it. The row is a SKIP.
 - **An in-app room offer.** The app at this branch has no create, invite or offer action in rooms (`RoomsService` lists, reads, writes, curates and accepts offers). The offer comes from the community (`room-member-add`), and the rows assert that it arrives on each phone.
 - **"You're in".** That text is not in the app's copy at this branch. Joining is asserted by the room opening (composer shown, no trouble state).

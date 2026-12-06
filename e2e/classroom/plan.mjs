@@ -15,8 +15,12 @@ import { troubleOn } from "../lib/pages/rooms.js";
 export const HOMEWORK = "Homework: read chapter 3 and answer questions 1-5 by Friday.";
 /** What the student tells Tutor in the private chat (CH2). */
 export const ABOUT_ME = "Hi Tutor! I'm in 10th grade and I play violin in the school orchestra.";
-/** The note the student adds in the app directly (CH2), so the school forms have awards to fill too. */
-export const DIRECT_NOTE = "Awards: first place at the regional science fair. Grade: 10th grade. Activities: school orchestra (violin).";
+/**
+ * The note the student adds in the app directly (CH2). With the chat's suggestion (grade, activities: fake-claude.mjs
+ * SUGGESTION) it holds every field the two school forms ask for: Lincoln's name, grade, courses; Riverside's name,
+ * grade, activities, awards. Made-up data.
+ */
+export const DIRECT_NOTE = "Name: Sam Rivera. Courses: Algebra II (A), Biology (B+). Awards: first place at the regional science fair.";
 /** The question after the room chapter (PR #116): asked in the private chat, answered from the offered room. */
 export const ROOM_QUESTION = "What homework did my teacher post?";
 /** The two back-to-back mentions' questions (PRs #129/#130). */
@@ -55,7 +59,9 @@ export const ROWS = Object.freeze([
   ["lincoln-approve", ["lincoln-approve-screen"]],
   ["span-approve-lincoln", ["lincoln-approve"]],
   ["lincoln-read", ["lincoln-approve"]],
-  ["lincoln-form", ["lincoln-read"]],
+  ["lincoln-form-filled", ["lincoln-read", "profile-note-listed", "profile-note-direct"]],
+  ["lincoln-form-sources", ["lincoln-form-filled"]],
+  ["lincoln-form-submit", ["lincoln-form-filled"]],
   ["lincoln-what-it-saw", ["lincoln-read"]],
   // CH4 Riverside STEM Academy (its own time limit).
   ["riverside-ask", ["hcp-management-client"]],
@@ -65,7 +71,9 @@ export const ROWS = Object.freeze([
   ["riverside-approve", ["riverside-approve-screen"]],
   ["span-approve-riverside", ["riverside-approve"]],
   ["riverside-read", ["riverside-approve"]],
-  ["riverside-form", ["riverside-read"]],
+  ["riverside-form-filled", ["riverside-read", "profile-note-listed", "profile-note-direct"]],
+  ["riverside-form-sources", ["riverside-form-filled"]],
+  ["riverside-form-submit", ["riverside-form-filled"]],
   ["riverside-what-it-saw", ["riverside-read"]],
   ["await-fetch", ["riverside-ask"]],
   // CH5 The class room in C; both personas curators.

@@ -10,12 +10,14 @@
  *          run-agent-connect-pair.mjs), tutor-connected (AI agents shows Tutor, Connected)
  *   CH2    chat-daemon-up (`daemon --provider claude`, the stand-in claude first on PATH), chat-reply, chat-suggestion
  *          (Tutor's suggest_note shows "Add to my profile?"), chat-note-added (Add), profile-note-listed (Your profile
- *          lists it), profile-note-direct (a note added in the app: grade, activities, awards)
+ *          lists it), profile-note-direct (a note added in the app: name, courses, awards)
  *   CH3    Lincoln High School (site A): lincoln-ask (the one-scan code pasted; "Let “Lincoln …” send you a request?",
  *          Yes: only the VTA's address), hcp-management-client (the VTA routes the request to the phone, or
  *          MANAGEMENT_CLIENT_NEEDED <the phone's admin DID>), lincoln-number, lincoln-approve-screen, lincoln-approve
- *          (fingerprint, Connected), span-approve-lincoln, lincoln-read (the site read every question), lincoln-form
- *          (TRACKED: the form site is not in this branch), lincoln-what-it-saw
+ *          (fingerprint, Connected), span-approve-lincoln, lincoln-read (the site read every question),
+ *          lincoln-form-filled, lincoln-form-sources, lincoln-form-submit (the school form, from the site's
+ *          /state.json: filled from this run's profile notes, each field's source, Submit accepted),
+ *          lincoln-what-it-saw
  *   CH4    Riverside STEM Academy (site B, its own time limit): the same rows, riverside-time-limit (Approve says its own
  *          hours), and await-fetch (SKIP: the site has no --await-fetch mode at this branch)
  *   CH5    room-created (C's admin, with its step-up), curator-teacher and curator-student (each admitted with `curate`:
@@ -45,7 +47,7 @@
  *   C_DID, C_NAME, C_ADMIN ("<rest> <did> <credential file>")   the lab community and its admin (vtc-admin.mjs)
  *   VTC_STEPUP_APPROVER_SEED                       the admin's step-up approver (room create and members/add)
  *   TUTOR_BIN, TUTOR_HOME, TUTOR_NAME (Tutor), GRANTER_DID   the plugin, its home for this run, the phone's admin DID
- *   SCHOOL_A_URL, SCHOOL_A_NAME, SCHOOL_B_URL, SCHOOL_B_NAME, SCHOOL_A_EXPIRES_IN, SCHOOL_B_EXPIRES_IN
+ *   SCHOOL_{A,B}_URL, _NAME, _EXPIRES_IN, _FIELDS, _PURPOSE  the two schools as the leg started them
  *   PHONE_ADMIN_DID                                the student phone's admin DID (MANAGEMENT_CLIENT_NEEDED)
  *   CLASSROOM_LEG_ROWS                             "link-student=PASS,link-teacher=PASS": the leg's own rows
  *   REVOKE_LIMIT_S (240), STRICT_TIMING, CLASSROOM_BUDGET_*_S, CLASSROOM_SAMPLE_MS, E2E_ONLY_ROWS
@@ -82,7 +84,7 @@ import {
   sampleOf,
   spanVerdict,
 } from "./classroom/plan.mjs";
-import { formVerdict, hasRead, isApproved, isAsking, isEnded, isUnavailable, isWaiting, press, siteState, siteSummary, startOneScan, waitSite } from "./classroom/site.mjs";
+import { formFilled, formSources, formSubmitted, hasRead, isApproved, isAsking, isEnded, isUnavailable, isWaiting, press, siteState, siteSummary, startOneScan, submitBody, waitSite } from "./classroom/site.mjs";
 import { createAndroidHcpDriver } from "./lab-agent-connect/drivers/hcpAndroid.mjs";
 import { pluginEnv } from "./lab-agent-connect/lib/chat.mjs";
 import { TOLD } from "./lab-agent-connect/lib/hcpScript.mjs";
@@ -109,10 +111,27 @@ const STRICT = E.STRICT_TIMING === "1";
 const BUDGET = budgets(E);
 const SAMPLE_MS = Number(E.CLASSROOM_SAMPLE_MS ?? 500);
 const C_ADMIN = String(E.C_ADMIN || "").split(" ").filter(Boolean);
+// The two schools, started by the leg with the demo video's settings (classroom.sh start_site): each its own form.
 const SCHOOLS = {
-  lincoln: { key: "lincoln", url: E.SCHOOL_A_URL || "http://127.0.0.1:8788/", name: E.SCHOOL_A_NAME || "Lincoln High School", expiresIn: Number(E.SCHOOL_A_EXPIRES_IN || 7200) },
-  riverside: { key: "riverside", url: E.SCHOOL_B_URL || "http://127.0.0.1:8789/", name: E.SCHOOL_B_NAME || "Riverside STEM Academy", expiresIn: Number(E.SCHOOL_B_EXPIRES_IN || 3600) },
+  lincoln: {
+    key: "lincoln",
+    url: E.SCHOOL_A_URL || "http://127.0.0.1:8788/",
+    name: E.SCHOOL_A_NAME || "Lincoln High School",
+    expiresIn: Number(E.SCHOOL_A_EXPIRES_IN || 7200),
+    purpose: E.SCHOOL_A_PURPOSE || "",
+    fields: (E.SCHOOL_A_FIELDS || "name,grade,courses").split(","),
+  },
+  riverside: {
+    key: "riverside",
+    url: E.SCHOOL_B_URL || "http://127.0.0.1:8789/",
+    name: E.SCHOOL_B_NAME || "Riverside STEM Academy",
+    expiresIn: Number(E.SCHOOL_B_EXPIRES_IN || 7200),
+    purpose: E.SCHOOL_B_PURPOSE || "",
+    fields: (E.SCHOOL_B_FIELDS || "name,grade,activities,awards").split(","),
+  },
 };
+/** The profile notes this run adds (CH2): a school form must fill from these and nothing else. */
+const RUN_NOTES = [SUGGESTION, DIRECT_NOTE];
 const ROOM_NAME = `Class ${new Date().toISOString().slice(5, 16).replace("T", " ")}`;
 const runDir = E.E2E_RUN_DIR || path.join(here, "artifacts");
 mkdirSync(runDir, { recursive: true });
@@ -733,18 +752,29 @@ async function main() {
           return { ok: isWaiting(v.waiting?.state), detail: `the VTA sent the request to the phone · ${siteSummary(v.waiting?.state)}` };
         });
       await row(`${k}-number`, () => ({ ok: v.number?.asked === true && isWaiting(v.waiting?.state), detail: `asked ${v.number?.asked ?? "-"} · typed ${v.typed ?? "-"}${v.number?.at ? ` · at ${v.number.at}` : ""}` }));
-      await row(`${k}-approve-screen`, () => ({ ok: Boolean(v.approve?.shown && v.wants && v.reads && v.until), detail: `"${(v.approve?.text ?? "").slice(0, 60)}" · ${v.wants ?? "no purpose"} · ${v.reads ?? "no category"} · ${v.until ?? "no time"}` }));
+      await row(`${k}-approve-screen`, () => ({
+        // The school's own purpose words (SCHOOL_PURPOSE_TEXT, --purpose-description) are what the phone says it wants.
+        ok: Boolean(v.approve?.shown && v.wants && v.reads && v.until) && (!school.purpose || String(v.wants).includes(school.purpose.slice(0, 60))),
+        detail: `"${(v.approve?.text ?? "").slice(0, 60)}" · ${v.wants ?? "no purpose"} · ${v.reads ?? "no category"} · ${v.until ?? "no time"}`,
+      }));
       if (k === "riverside")
         await row("riverside-time-limit", () => {
           const want = Math.round(school.expiresIn / 3600);
           const shown = Number(/For: (\d+) hours?/.exec(v.until ?? "")?.[1] ?? NaN);
-          const lincoln = /For: (\d+) hours?/.exec(ctx.schools.lincoln?.until ?? "")?.[1];
-          return { ok: shown === want, detail: `Riverside "${v.until ?? ""}" (asked ${school.expiresIn} s = ${want} h) · Lincoln "${ctx.schools.lincoln?.until ?? "-"}"${lincoln && Number(lincoln) === shown ? " (the same: the site's time may not be reaching the VTA)" : ""}` };
+          return { ok: shown === want, detail: `Riverside "${v.until ?? ""}" (asked ${school.expiresIn} s = ${want} h) · Lincoln "${ctx.schools.lincoln?.until ?? "-"}"` };
         });
       await row(`${k}-approve`, () => ({ ok: (v.approved?.touches ?? 0) > 0 && v.connected?.connected === true, detail: `fingerprint ${v.approved?.touches ?? 0} · ${v.connected?.connected ? "Connected" : `not connected (${v.connected?.at ?? "-"} "${v.connected?.text ?? ""}")`}` }));
       await span(`span-approve-${k}`, "APPROVE", v.siteApprovedSeconds ?? null);
       await row(`${k}-read`, () => ({ ok: hasRead(v.read?.state), detail: siteSummary(v.read?.state) }));
-      await row(`${k}-form`, () => formVerdict(v.read?.state, k === "riverside" ? ["name", "grade", "activities", "awards"] : []), { tracked: "the school form site (SCHOOL_FIELDS, Fill with Keyring, Submit) is not in this branch" });
+      // The school form, read from the site's HTTP state: filled from the profile notes, each field's source shown, and
+      // Submit (the person pressing it with the filled values) accepted by the site.
+      const formState = hasRead(v.read?.state) ? await siteState(school.url).catch(() => v.read.state) : v.read?.state;
+      await row(`${k}-form-filled`, () => formFilled(formState, school.fields));
+      await row(`${k}-form-sources`, () => formSources(formState, RUN_NOTES));
+      await row(`${k}-form-submit`, async () => {
+        await press(school.url, "/submit", submitBody(formState));
+        return formSubmitted(await siteState(school.url));
+      });
       await row(`${k}-what-it-saw`, async () => {
         await phones.student.hcp.openAgent(school.name);
         const w = await phones.student.hcp.whatItSaw();

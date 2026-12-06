@@ -1,7 +1,8 @@
 /**
  * The classroom leg's client for the HCP test site (e2e/lab-agent-connect/hcp-site/server.mjs), one per school: what a
  * person does on the site's page, through the same routes its buttons post to (`/start` how=one-scan is Connect, which
- * the school's page calls "Fill with Keyring" in the demo; `/read-again`, `/ask-again`, `/reset`), and what it shows,
+ * the school's page calls "Fill with Keyring"; `/read-again`, `/ask-again`, `/reset`, and `/submit`, the school form's
+ * Submit), and what it shows,
  * read from `/state.json` (session.mjs's snapshot, with `site`, the school's name).
  *
  * The verdicts are pure: they read a snapshot.
@@ -75,21 +76,44 @@ export const isEnded = (s) => s?.phase === "ended" && s.ended?.reason === "revok
 export const isUnavailable = (s) => s?.phase === "failed" && /unavailable/i.test(`${s.failure?.code ?? ""} ${s.failure?.words ?? ""}`);
 
 /**
- * The school form the demo video's site fills (fields, each with its source, and Submit). The site at this branch has
- * no form: its state has no `fields`, so this says so rather than guessing. When a form site lands, it is read here:
- * every field a non-empty `value` and `source`, and `submitted.accepted` true.
+ * The school form filled from the profile (the site's `fields`, school.mjs): every field the school asks for (`wanted`)
+ * is there with a value, and that value is in the note it came from. `{ ok, detail }`.
  */
-export function formVerdict(s, wanted = []) {
-  if (!Array.isArray(s?.fields)) return { ok: false, detail: "the site exposes no form (its state has no `fields`): the form site is not in this branch" };
+export function formFilled(s, wanted = []) {
+  if (!Array.isArray(s?.fields)) return { ok: false, detail: "the site shows no form (its state has no `fields`: is it started as a school?)" };
   const byName = new Map(s.fields.map((f) => [f.name, f]));
   const missing = wanted.filter((w) => !byName.has(w));
-  const empty = s.fields.filter((f) => !String(f.value ?? "").trim() || !String(f.source ?? "").trim()).map((f) => f.name);
-  const accepted = s.submitted?.accepted === true;
+  const empty = s.fields.filter((f) => !String(f.value ?? "").trim()).map((f) => f.name);
+  const notFrom = s.fields.filter((f) => f.value && !String(f.source ?? "").includes(f.value)).map((f) => f.name);
   return {
-    ok: !missing.length && !empty.length && accepted,
-    detail: `fields ${s.fields.length}${missing.length ? ` · missing ${missing.join(",")}` : ""}${empty.length ? ` · no value or source: ${empty.join(",")}` : ""} · submit ${accepted ? "accepted" : "not accepted"}`,
+    ok: s.fields.length > 0 && !missing.length && !empty.length && !notFrom.length,
+    detail: `${s.fields.map((f) => `${f.name} "${String(f.value ?? "").slice(0, 40)}"`).join(" · ")}${missing.length ? ` · not on the form: ${missing.join(",")}` : ""}${empty.length ? ` · empty: ${empty.join(",")}` : ""}${notFrom.length ? ` · not from its note: ${notFrom.join(",")}` : ""}`,
   };
 }
+
+/**
+ * Every field shows its source, and each source is one of the profile notes the run added (`notes`): the form filled
+ * from the person's own profile, nothing else. `{ ok, detail }`.
+ */
+export function formSources(s, notes = []) {
+  const fields = Array.isArray(s?.fields) ? s.fields : [];
+  const none = fields.filter((f) => !String(f.source ?? "").trim()).map((f) => f.name);
+  const foreign = fields.filter((f) => f.source && !notes.some((n) => String(f.source).trim() === String(n).trim())).map((f) => f.name);
+  return {
+    ok: fields.length > 0 && !none.length && !foreign.length,
+    detail: `${fields.map((f) => `${f.name} ← "${String(f.source ?? "").slice(0, 40)}"`).join(" · ")}${none.length ? ` · no source: ${none.join(",")}` : ""}${foreign.length ? ` · from a note this run did not add: ${foreign.join(",")}` : ""}`,
+  };
+}
+
+/** Submit accepted by the site (its `submitted`, after POST /submit). `{ ok, detail }`. */
+export function formSubmitted(s) {
+  const sent = s?.submitted;
+  if (!sent) return { ok: false, detail: "the site recorded no Submit" };
+  return { ok: sent.accepted === true, detail: sent.accepted ? `accepted at ${sent.at} with ${sent.fields?.length ?? 0} field(s)` : `refused: ${sent.why ?? "?"}` };
+}
+
+/** The form as the person sends it with Submit, the filled values untouched (POST /submit's body). */
+export const submitBody = (s) => Object.fromEntries((s?.fields ?? []).map((f) => [f.name, f.value ?? ""]));
 
 /** One line for a row's detail: the phase, the number, the grant, the answers, the reads. */
 export function siteSummary(s) {

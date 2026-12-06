@@ -28,8 +28,10 @@ import {
   sampleOf,
   spanVerdict,
 } from "./plan.mjs";
-import { formVerdict, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, waitSite } from "./site.mjs";
-import { ROOM_ANSWER } from "./fake-claude.mjs";
+import { formFilled, formSources, formSubmitted, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, submitBody, waitSite } from "./site.mjs";
+import { ROOM_ANSWER, SUGGESTION } from "./fake-claude.mjs";
+import { DIRECT_NOTE } from "./plan.mjs";
+import { formOf } from "../lab-agent-connect/hcp-site/school.mjs";
 
 test("rows: unique names, every need an earlier row, in the demo's chapter order", () => {
   assert.equal(new Set(ROW_NAMES).size, ROW_NAMES.length);
@@ -175,9 +177,7 @@ test("site verdicts read session.mjs's snapshot", async () => {
   assert.ok(!isEnded({ phase: "ended", ended: { reason: "stopped" } }), "the CLI stopping on its own is not a revoke");
   assert.ok(isUnavailable({ phase: "failed", failure: { code: "unavailable", words: "…" } }));
   assert.ok(!isUnavailable({ phase: "failed", failure: { code: "declined", words: "You said no" } }));
-  assert.match(formVerdict({ phase: "approved" }).detail, /exposes no form/);
-  assert.equal(formVerdict({ fields: [{ name: "grade", value: "10", source: "note" }], submitted: { accepted: true } }, ["grade"]).ok, true);
-  assert.equal(formVerdict({ fields: [{ name: "grade", value: "10", source: "" }], submitted: { accepted: true } }, ["grade"]).ok, false);
+  assert.match(formFilled({ phase: "approved" }).detail, /shows no form/);
   assert.match(siteSummary({ phase: "failed", failure: { code: "declined", words: "no" } }), /failure declined/);
   // waitSite: polls until the test holds, stops early on failed, and times out.
   let n = 0;
@@ -212,4 +212,32 @@ done in 1.2 s`;
   assert.throws(() => madeSince(acl, "1733475600"), /not an ISO start time/);
   assert.ok(!isStamp(""));
   assert.throws(() => readAcl("no list here"), /no ACL list/);
+});
+
+test("the school forms fill from this run's two notes alone (the site's own fill), with sources; Submit read back", () => {
+  // What the site reads: the profile's notes, as answers (school.mjs readTexts/fill, the site's own code).
+  const read = { phase: "approved", grant: { id: "g" }, answers: [{ question: "q", texts: [SUGGESTION, DIRECT_NOTE], isError: false }] };
+  for (const fields of [
+    ["name", "grade", "courses"],
+    ["name", "grade", "activities", "awards"],
+  ]) {
+    const state = { ...read, fields: formOf(read, { fields }) };
+    const filled = formFilled(state, fields);
+    assert.equal(filled.ok, true, filled.detail);
+    const sources = formSources(state, [SUGGESTION, DIRECT_NOTE]);
+    assert.equal(sources.ok, true, sources.detail);
+    assert.deepEqual(Object.keys(submitBody(state)), fields);
+  }
+  // CONTROLS: without the chat's note, Lincoln's grade is empty; a source this run did not add is said.
+  const onlyDirect = { ...read, answers: [{ question: "q", texts: [DIRECT_NOTE], isError: false }] };
+  const lincoln = formFilled({ ...onlyDirect, fields: formOf(onlyDirect, { fields: ["name", "grade", "courses"] }) }, ["name", "grade", "courses"]);
+  assert.equal(lincoln.ok, false);
+  assert.match(lincoln.detail, /empty: grade/);
+  const other = { ...read, answers: [{ question: "q", texts: ["Name: Someone Else.", SUGGESTION, DIRECT_NOTE], isError: false }] };
+  const foreign = formSources({ ...other, fields: formOf(other, { fields: ["name"] }) }, [SUGGESTION, DIRECT_NOTE]);
+  assert.equal(foreign.ok, false);
+  assert.match(foreign.detail, /did not add: name/);
+  assert.equal(formSubmitted({ submitted: { accepted: true, at: "t", fields: [1, 2, 3] } }).ok, true);
+  assert.match(formSubmitted({ submitted: { accepted: false, why: "Please fill in: Grade entering." } }).detail, /refused: Please fill in/);
+  assert.equal(formSubmitted({ submitted: null }).ok, false);
 });
