@@ -553,10 +553,21 @@ const TUTOR_ROW = `//*[@resource-id="${P}AgentRowOpen" and starts-with(@content-
 const TUTOR_CONNECTED = `${TUTOR_ROW}[.//*[@resource-id="${P}AgentStatusChip" and starts-with(@content-desc, "Connected")]]`;
 
 /** AI agents: whether a Tutor row is listed, and the status chips of every Tutor row. */
+/**
+ * Each run leaves a revoked Tutor row, and the list is not newest first, so this run's connected one can sit below the
+ * fold (run 15: three revoked rows read, the connected one never on screen). Its status chip is scrolled into view.
+ */
+async function scrollToConnectedTutor(d) {
+  const chip = `new UiSelector().resourceId(${JSON.stringify(`${P}AgentStatusChip`)}).descriptionStartsWith("Connected")`;
+  if (!(await d.$(TUTOR_CONNECTED).isExisting()))
+    await d.$(`android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(${chip})`).catch(() => undefined);
+}
+
 async function tutorRow(phone) {
   const d = phone.d;
   await tapTestId(d, "MyAgent", 30000);
   await waitForTestId(d, "AgentList", 60000);
+  for (const until = Date.now() + 20000; Date.now() < until && !(await d.$(TUTOR_CONNECTED).isExisting()); await sleep(2000)) await scrollToConnectedTutor(d);
   const statuses = [];
   for (const chip of await d.$$(`${TUTOR_ROW}//*[@resource-id="${P}AgentStatusChip"]`)) statuses.push(((await chip.getAttribute("content-desc").catch(() => "")) ?? "").trim());
   return { listed: statuses.length > 0, connected: statuses.some((x) => /^Connected/.test(x)), status: statuses.join(" | ") };
@@ -629,6 +640,7 @@ async function openTutorChat(phone) {
   if (await existsTestId(d, "AgentChat", 1000)) return;
   await tapTestId(d, "MyAgent", 30000);
   await waitForTestId(d, "AgentList", 60000);
+  await scrollToConnectedTutor(d);
   const rowEl = await d.$(TUTOR_CONNECTED);
   if (!(await rowEl.isExisting())) throw new Error(`no connected "${TUTOR_NAME}" row in AI agents`);
   await rowEl.click();
