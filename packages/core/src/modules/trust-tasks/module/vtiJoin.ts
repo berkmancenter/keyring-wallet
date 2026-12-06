@@ -254,7 +254,8 @@ export function membershipFromVerdict(
  * shows instead of "You joined this one before".
  *
  * - `member` / `removed`: a card is held; `removed` when the community has
- *   revoked it on its status list.
+ *   revoked it on its status list, or said so in a removal notice. Also
+ *   `removed`, with no card, when the notice came before the card did.
  * - `sent`: a request went out and the community has not answered yet — its
  *   answer may simply have been lost.
  * - `pending` (the community owes the decision), `deferred` (it waits on the
@@ -277,7 +278,8 @@ export type CommunityJoinState =
    */
   | { kind: 'none'; lost?: boolean }
   | { kind: 'member'; membership: VtiMembership }
-  | { kind: 'removed'; membership: VtiMembership; at?: string }
+  /** `membership` absent: removed before a card for the request reached the phone (the submission's `removal`). */
+  | { kind: 'removed'; membership?: VtiMembership; at?: string }
   | { kind: 'sent'; submission: JoinSubmission }
   | { kind: 'pending'; submission: JoinSubmission }
   | { kind: 'deferred'; submission: JoinSubmission; needs: JoinNeed[] }
@@ -512,6 +514,10 @@ export async function askForCardIfOwed(
 
 /** A submission as a join state, from what the community last said about it. */
 export function stateOfSubmission(submission: JoinSubmission): CommunityJoinState {
+  // Approved, then removed before its card came: the community answers it as approved, but it will send no card.
+  // Only an approved request is ended this way; any other reads as its status says.
+  if (submission.removal && submission.status === 'approved' && !submission.lostAt)
+    return { kind: 'removed', at: submission.removal.decidedAt }
   if (submission.lostAt) return { kind: 'none', lost: true }
   if (!submission.acknowledgedAt) return { kind: 'sent', submission }
   switch (submission.status) {

@@ -152,6 +152,20 @@ export interface JoinSubmission {
    * record.
    */
   lostAt?: string
+  /**
+   * The community removed the identity this request was sent as, before the
+   * phone held a card for it, as its signed removal notice says
+   * (`vtiCommunityNotices`). The request ends there: the community still
+   * answers it as approved, and has no card left to send. A new send replaces
+   * the record. Only an approved request is ended this way.
+   */
+  removal?: VtiRemoval
+  /**
+   * The ids of the removal notices applied to this identity's earlier
+   * requests, carried to each new one (`recordSent`): a notice already seen is
+   * ignored.
+   */
+  removalNoticesSeen?: string[]
 }
 
 /** A member leaving a community from this phone. */

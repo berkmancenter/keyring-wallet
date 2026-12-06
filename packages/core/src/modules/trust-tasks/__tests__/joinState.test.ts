@@ -234,6 +234,39 @@ describe('where a join stands', () => {
     })
   })
 
+  // Approved, then removed before the card came: the community answers the
+  // request as approved for good, so the removal notice kept on it ends it, and
+  // the screen offers to join again. Without one it waits for the card.
+  it('removed, when the identity of an approved request was removed before its card came; else as its status says', async () => {
+    const removal = {
+      code: 'adminRemoved' as const,
+      decidedBy: 'did:webvh:Qm:admin',
+      decidedAt: '2026-09-24T04:59:30Z',
+      disposition: 'tombstone' as const,
+      noticeId: 'urn:uuid:n2',
+    }
+    const asked = jest.fn(async () => undefined)
+    const approved = sent({ acknowledgedAt: '2026-09-24T04:59:05Z', requestId: 'r1', status: 'approved' })
+    const ended = memoryStore({ submission: { ...approved, removal } }).store
+    await expect(readJoinState(agent, COMMUNITY, { communityStore: ended, status: asked })).resolves.toEqual({
+      kind: 'removed',
+      at: '2026-09-24T04:59:30Z',
+    })
+    // Only an approved request is ended: one still pending reads as pending, and is asked about as before.
+    const pendingPoll = jest.fn(async () => ({ requestId: 'r1', status: 'pending' as const }))
+    const open = memoryStore({ submission: { ...approved, status: 'pending', removal } }).store
+    await expect(readJoinState(agent, COMMUNITY, { communityStore: open, status: pendingPoll })).resolves.toMatchObject(
+      { kind: 'pending', submission: { status: 'pending' } }
+    )
+    expect(pendingPoll).toHaveBeenCalledTimes(1)
+    const waiting = memoryStore({ submission: approved }).store
+    await expect(readJoinState(agent, COMMUNITY, { communityStore: waiting, status: asked })).resolves.toMatchObject({
+      kind: 'pending',
+      submission: { status: 'approved' },
+    })
+    expect(asked).not.toHaveBeenCalled()
+  })
+
   it('sent, while the community has not answered and nobody polls', async () => {
     const { store } = memoryStore({ submission: sent({ withInvitation: true }) })
     const state = await readJoinState(agent, COMMUNITY, { communityStore: store, poll: false })

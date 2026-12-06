@@ -8,6 +8,7 @@ import { DeviceEventEmitter } from 'react-native'
 
 import en from '../../../localization/en/en.json'
 import { communityTarget } from '../module/vtiCommunityLink'
+import { recordSent, recordStatus } from '../module/joinSubmission'
 import { receiveCommunityNotice, REMOVAL_NOTICE, SUBMIT_RECEIPT } from '../module/vtiCommunityNotices'
 import type { JoinSubmission, VtiCommunityStore, VtiMembership } from '../module/VtiCommunityStore'
 import { removedWords } from '../screens/removedNotice'
@@ -123,6 +124,98 @@ describe("a community's removal notice", () => {
     await expect(
       receiveCommunityNotice(agent, none.st, PERSONA, notice(), { now: NOW, verify: verified })
     ).resolves.toBe('ignored')
+    expect(none.submission()).toBeUndefined()
+  })
+
+  // Approved, then removed before the card reached the phone: the community
+  // still answers the request as approved and has no card to send, so the
+  // notice is what ends it.
+  describe('for an identity with no card yet', () => {
+    const request: JoinSubmission = {
+      communityDid: COMMUNITY,
+      personaDid: PERSONA,
+      sentAt: '2026-09-27T08:00:00Z',
+      acknowledgedAt: '2026-09-27T08:00:05Z',
+      requestId: 'r1',
+      status: 'approved',
+      withInvitation: false,
+      via: 'join',
+    }
+
+    it('ends the request it sent before the removal, and says so', async () => {
+      const { st, membership: held, submission } = store({ submission: request })
+      const emit = jest.spyOn(DeviceEventEmitter, 'emit')
+      await expect(receiveCommunityNotice(agent, st, PERSONA, notice(), { now: NOW, verify: verified })).resolves.toBe(
+        'removed'
+      )
+      expect(submission()?.removal).toMatchObject({
+        code: 'adminRemoved',
+        decidedAt: '2026-09-27T08:58:30Z',
+        noticeId: 'urn:uuid:7a1f0c3e-2b4d-4e6f-8a9b-0c1d2e3f4a5b',
+      })
+      expect(held()).toBeUndefined()
+      expect(emit).toHaveBeenCalledWith('vti:removed', {
+        communityDid: COMMUNITY,
+        reason: 'Repeated code-of-conduct breach.',
+      })
+    })
+
+    it('changes nothing for a request sent after the removal, or one already ended', async () => {
+      const later = store({ submission: { ...request, sentAt: '2026-09-27T08:59:00Z' } })
+      await expect(
+        receiveCommunityNotice(agent, later.st, PERSONA, notice(), { now: NOW, verify: verified })
+      ).resolves.toBe('ignored')
+      expect(later.submission()?.removal).toBeUndefined()
+      const removal = { ...notice().body.payload, noticeId: 'urn:uuid:earlier' } as never
+      const ended = store({ submission: { ...request, removal } })
+      await expect(
+        receiveCommunityNotice(agent, ended.st, PERSONA, notice(), { now: NOW, verify: verified })
+      ).resolves.toBe('ignored')
+      expect(ended.submission()?.removal).toBe(removal)
+    })
+
+    it.each([
+      ['unanswered', { acknowledgedAt: undefined, status: undefined }],
+      ['pending', { status: 'pending' as const }],
+      ['deferred', { status: 'deferred' as const, needs: ['vetting:statements:1'] }],
+      ['rejected', { status: 'rejected' as const, rejection: { code: 'policy:denied' } }],
+      ['withdrawn', { status: 'withdrawn' as const }],
+      ['lost', { lostAt: '2026-09-27T08:10:00Z' }],
+    ])('leaves a request that is %s as it is', async (_state, extra) => {
+      const left = { ...request, ...extra }
+      const { st, submission } = store({ submission: left })
+      await expect(receiveCommunityNotice(agent, st, PERSONA, notice(), { now: NOW, verify: verified })).resolves.toBe(
+        'ignored'
+      )
+      expect(submission()).toEqual(left)
+    })
+
+    it('ignores a notice already seen, on a later request of the same identity too', async () => {
+      const { st, submission } = store({ submission: request })
+      const deliver = (message = notice()) =>
+        receiveCommunityNotice(agent, st, PERSONA, message, { now: NOW, verify: verified })
+      await expect(deliver()).resolves.toBe('removed')
+      // A new request under the same identity, pending: the same notice again changes nothing.
+      await recordSent(
+        st,
+        { communityDid: COMMUNITY, personaDid: PERSONA, withInvitation: false, via: 'join' },
+        new Date('2026-09-27T08:30:00Z')
+      )
+      await recordStatus(st, COMMUNITY, { requestId: 'r2', status: 'pending' })
+      const pending = submission()
+      await expect(deliver()).resolves.toBe('ignored')
+      expect(submission()).toEqual(pending)
+      expect(submission()).toMatchObject({ requestId: 'r2', status: 'pending' })
+      expect(submission()?.removal).toBeUndefined()
+      // Approved: the same notice still changes nothing.
+      await recordStatus(st, COMMUNITY, { requestId: 'r2', status: 'approved' })
+      const approved = submission()
+      await expect(deliver()).resolves.toBe('ignored')
+      expect(submission()).toEqual(approved)
+      // A different, new notice still ends it.
+      await expect(deliver(notice({}, { id: 'urn:uuid:another-notice' }))).resolves.toBe('removed')
+      expect(submission()?.removal?.noticeId).toBe('urn:uuid:another-notice')
+    })
   })
 })
 
