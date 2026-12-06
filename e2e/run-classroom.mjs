@@ -571,8 +571,14 @@ async function revokeEarlierTutors(phone) {
   try {
     await tapTestId(d, "MyAgent", 30000);
     await waitForTestId(d, "AgentList", 60000);
+    // Revoke shows only on a row still connected. It can sit below the fold (run 14: one left), so it is scrolled into view.
+    const revokeSel = `new UiSelector().resourceId(${JSON.stringify(`${P}AgentRowRevoke`)}).description(${JSON.stringify(`Revoke, ${TUTOR_NAME}`)})`;
     for (let i = 0; i < 8; i++) {
-      const revoke = await d.$(`${TUTOR_CONNECTED}/following-sibling::*[@resource-id="${P}AgentRowRevoke"][1]`);
+      let revoke = await d.$(`android=${revokeSel}`);
+      if (!(await revoke.isExisting())) {
+        await d.$(`android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(${revokeSel})`).catch(() => undefined);
+        revoke = await d.$(`android=${revokeSel}`);
+      }
       if (!(await revoke.isExisting())) break;
       await revoke.click();
       await tapTestId(d, "RevokeAgentConfirm", 15000);
