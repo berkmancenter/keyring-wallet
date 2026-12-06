@@ -12,6 +12,12 @@
 C_ADMIN_CRED=${C_ADMIN_CRED_FILE:-${C_ADMIN_CRED:-}}
 need STUDENT_SLUG STUDENT_DID STUDENT_URL STUDENT_PNM_HOME TEACHER_SLUG TEACHER_DID TEACHER_URL TEACHER_PNM_HOME \
   C_DID C_NAME C_REST C_ADMIN_CRED PNM_BIN TUTOR_BIN TUTOR_HOME CLASSROOM_SITE_MEDIATOR_DID
+# The community admin's step-up approver: a FILE holding its 32-byte hex seed (vtc-admin.mjs approver-redeem writes one),
+# passed to vtc-admin.mjs as VTC_STEPUP_APPROVER_SEED. Room create, members/add and members/remove take the bound step-up.
+if [ -n "${CLASSROOM_STEPUP_APPROVER_SEED:-}" ]; then
+  [ -f "$CLASSROOM_STEPUP_APPROVER_SEED" ] && [ -r "$CLASSROOM_STEPUP_APPROVER_SEED" ] \
+    || die "CLASSROOM_STEPUP_APPROVER_SEED names no readable file: it is the path of the approver's seed file, not the seed"
+fi
 APK=${APK_ON:-}; [ -f "$APK" ] || APK=$APK_OFF
 leg_begin classroom "$(shasum -a 256 "$APK" | cut -c1-12)" "$APK"
 T0=$(stamp)
