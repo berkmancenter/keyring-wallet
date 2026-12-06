@@ -549,6 +549,33 @@ async function tutorRow(phone) {
   return { listed: statuses.length > 0, connected: statuses.some((x) => /^Connected/.test(x)), status: statuses.join(" | ") };
 }
 
+/**
+ * The student keeps its install, so each run's Tutor stayed connected beside the next (run 13: three, and the chat went
+ * to run 12's, whose daemon was gone; the list is not newest first). Before CH1 pairs this run's, every connected Tutor
+ * row is revoked, so the one the chapters open is this run's. Never throws: what is left is logged.
+ */
+async function revokeEarlierTutors(phone) {
+  const d = phone.d;
+  let revoked = 0;
+  try {
+    await tapTestId(d, "MyAgent", 30000);
+    await waitForTestId(d, "AgentList", 60000);
+    for (let i = 0; i < 8; i++) {
+      const revoke = await d.$(`${TUTOR_CONNECTED}/following-sibling::*[@resource-id="${P}AgentRowRevoke"][1]`);
+      if (!(await revoke.isExisting())) break;
+      await revoke.click();
+      await tapTestId(d, "RevokeAgentConfirm", 15000);
+      await phone.hcp.ownerCheck(async () => !(await existsTestId(d, "RevokeAgentSheet", 300)), 60000, false);
+      revoked++;
+      await sleep(3000);
+    }
+    const left = (await d.$$(TUTOR_CONNECTED)).length;
+    log(`AI agents: revoked ${revoked} ${TUTOR_NAME} row(s) left from earlier runs${left ? `; ${left} still connected` : ""}`);
+  } catch (e) {
+    log(`AI agents: earlier ${TUTOR_NAME} rows not all revoked (${revoked} done): ${String(e?.message ?? e).split("\n")[0]}`);
+  }
+}
+
 /** Tutor's private chat: AI agents → its row → Message. */
 async function openTutorChat(phone) {
   const d = phone.d;
@@ -799,6 +826,7 @@ async function main() {
 
   // ---- CH1 Connect an agent (Tutor)
   await chapter("CH1", ["student"], async () => {
+    await revokeEarlierTutors(phones.student);
     await row("tutor-pair", async () => {
       // One session per device: the pairing driver opens its own on the student, so this one closes first.
       await closePhone(phones.student);
