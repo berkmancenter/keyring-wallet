@@ -5,7 +5,12 @@
  * what it read once the person approves in Keyring, and shows that access ended after Revoke. Lab only.
  *
  *   HCP_SITE_PLUGIN=<vta-agent-memory built with hcp> HCP_SITE_HOME=<an empty folder of its own> \
- *   [HCP_SITE_MEDIATOR_DID=<the mediator for one scan>] [HCP_SITE_PORT=8787] node server.mjs
+ *   [HCP_SITE_MEDIATOR_DID=<the mediator for one scan>] [HCP_SITE_PORT=8787] [HCP_SITE_NAME=<a made-up name>] node server.mjs
+ *
+ * HCP_SITE_NAME names the site on its page and in its one-scan code (the name the phone offers for the agent): two sites
+ * side by side (e2e/gate/legs/classroom.sh's two test schools) are told apart by it. Without it, SITE_NAME.
+ * HCP_SITE_EXPIRES_IN (seconds, 60 to 86400) is how long the site asks to read (`hcp connect --expires-in`); without
+ * it, the VTA's default. Each of the two schools asks for its own time.
  *
  * The site knows no VTA of its own. With HCP_SITE_MEDIATOR_DID set (and a CLI of fork.11 or later), Connect is one
  * scan: the page shows one code, and the person's phone gives the site the address of the VTA it is linked to (`hcp connect --await-vta`).
@@ -46,9 +51,10 @@ function readBody(req) {
 
 /**
  * The site as a request handler, for the server and for tests. `makeSession(vtaDid)` builds one visit: with an
- * address, the paste fallback; with none, one scan, offered only when `oneScan` is true.
+ * address, the paste fallback; with none, one scan, offered only when `oneScan` is true. `name` is the site's name, on
+ * its page and in /state.json (`site`).
  */
-export function createSite({ makeSession, oneScan = false }) {
+export function createSite({ makeSession, oneScan = false, name = SITE_NAME }) {
   let session = null;
   let error = null;
   const snapshot = () => (session ? session.snapshot() : { phase: "idle", answers: [], refused: [], error, oneScan });
@@ -60,12 +66,12 @@ export function createSite({ makeSession, oneScan = false }) {
     const url = new URL(req.url, "http://127.0.0.1");
     if (req.method === "GET" && url.pathname === "/") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      return res.end(renderPage(snapshot()));
+      return res.end(renderPage(snapshot(), name));
     }
     if (req.method === "GET" && url.pathname === "/state.json") {
       const s = snapshot();
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      return res.end(JSON.stringify({ ...s, qr: s.qr ? `${s.qr.length} rows` : null }));
+      return res.end(JSON.stringify({ ...s, site: name, qr: s.qr ? `${s.qr.length} rows` : null }));
     }
     if (req.method === "POST" && url.pathname === "/start") {
       if (session && !["failed", "ended"].includes(session.snapshot().phase)) return redirect(res);
@@ -126,17 +132,21 @@ function main() {
   const homeBase = need("HCP_SITE_HOME");
   const port = Number(process.env.HCP_SITE_PORT || 8787);
   const mediatorDid = process.env.HCP_SITE_MEDIATOR_DID || undefined;
+  const name = process.env.HCP_SITE_NAME?.trim() || SITE_NAME;
+  const expiresIn = process.env.HCP_SITE_EXPIRES_IN ? Number(process.env.HCP_SITE_EXPIRES_IN) : undefined;
   const handler = createSite({
     oneScan: Boolean(mediatorDid),
+    name,
     makeSession: (vtaDid) =>
       createSession({
         plugin,
         home: mkdtempSync(path.join(homeBase, "visit-")),
-        ...(vtaDid ? { vtaDid } : { mediatorDid, label: SITE_NAME }),
+        expiresIn,
+        ...(vtaDid ? { vtaDid } : { mediatorDid, label: name }),
       }),
   });
   httpServer(handler).listen(port, "127.0.0.1", () =>
-    console.log(`hcp-site: http://127.0.0.1:${port}/ (lab only, made-up data)`),
+    console.log(`hcp-site: ${name} at http://127.0.0.1:${port}/ (lab only, made-up data)`),
   );
 }
 

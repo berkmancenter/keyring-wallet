@@ -430,3 +430,48 @@ test("one scan: a drawing that arrives in two parts is shown only whole, and squ
   assert.equal(asking.qr[0].length, 48, "as wide as it is tall");
   assert.match(renderPage(asking), /<svg [^>]*width="240" height="240"/);
 });
+
+test("site: a name of its own (HCP_SITE_NAME) is on its page and in /state.json; without one, SITE_NAME", async () => {
+  const visit = { start() {}, stop() {}, snapshot: () => ({ phase: "asking", mode: "one-scan", answers: [], refused: [] }) };
+  const get = async (site, url) => {
+    const res = { status: 0, text: "", writeHead(st) { this.status = st; }, end(b) { this.text = String(b ?? ""); } };
+    await site(Object.assign(Readable.from([]), { method: "GET", url }), res);
+    return res.text;
+  };
+  const named = createSite({ oneScan: true, name: "Test School A", makeSession: () => visit });
+  assert.match(await get(named, "/"), /<h1>Test School A<\/h1>/);
+  assert.match(await get(named, "/"), /<title>Test School A \(test site\)<\/title>/);
+  assert.equal(JSON.parse(await get(named, "/state.json")).site, "Test School A");
+  // CONTROL: no name given, the site is SITE_NAME, as before.
+  const plain = createSite({ makeSession: () => visit });
+  assert.match(await get(plain, "/"), new RegExp(`<h1>${SITE_NAME}</h1>`));
+  assert.equal(JSON.parse(await get(plain, "/state.json")).site, SITE_NAME);
+  assert.match(renderPage({ phase: "idle", answers: [], refused: [] }, "Test School B"), /<h1>Test School B<\/h1>/);
+});
+
+test("a site's own time (HCP_SITE_EXPIRES_IN): the CLI is asked for --expires-in; none given, the flag is left out", () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  try {
+    const seen = [];
+    const capture = (_cmd, args) => {
+      seen.push(args);
+      return { stdin: { write() {} }, stdout: { setEncoding() {}, on() {} }, stderr: { setEncoding() {}, on() {} }, on() {}, kill() {} };
+    };
+    const base = { plugin: "vta-agent-memory", mediatorDid: "did:example:m", label: "Test School B", home, spawn: capture, pollMs: 60000 };
+    const timed = createSession({ ...base, expiresIn: 3600 });
+    timed.start();
+    timed.stop();
+    assert.deepEqual(seen[0].slice(-2), ["--expires-in", "3600"]);
+    assert.ok(seen[0].includes("--await-vta"));
+    // CONTROL: no time of its own, no flag: the VTA's default.
+    const plain = createSession(base);
+    plain.start();
+    plain.stop();
+    assert.ok(!seen[1].includes("--expires-in"));
+    // The CLI's own bounds, refused before anything runs.
+    assert.throws(() => createSession({ ...base, expiresIn: 30 }), /60 to 86400/);
+    assert.throws(() => createSession({ ...base, expiresIn: 1.5 }), /60 to 86400/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

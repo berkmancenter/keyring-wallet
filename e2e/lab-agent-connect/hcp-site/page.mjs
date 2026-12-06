@@ -103,8 +103,11 @@ ${refused ? `<ul>${refused}</ul>` : ""}
   }
 }
 
-/** The whole page. While something is pending it reloads itself every 2 s. */
-export function renderPage(s) {
+/**
+ * The whole page. While something is pending it reloads itself every 2 s. `name` is the site's name (HCP_SITE_NAME, a
+ * made-up one such as a test school's; SITE_NAME when none is given).
+ */
+export function renderPage(s, name = SITE_NAME) {
   const pending =
     s.phase === "starting" ||
     s.phase === "asking" ||
@@ -114,7 +117,7 @@ export function renderPage(s) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 ${pending || s.phase === "approved" ? '<meta http-equiv="refresh" content="2">' : ""}
-<title>${esc(SITE_NAME)} (test site)</title>
+<title>${esc(name)} (test site)</title>
 <style>
 body{font-family:system-ui,sans-serif;max-width:40rem;margin:1rem auto;padding:0 1rem;color:#111;background:#fff}
 .banner{background:#fff3cd;border:1px solid #e0c36a;padding:.5rem .75rem;border-radius:6px}
@@ -126,7 +129,7 @@ button{font-size:1rem;padding:.5rem 1rem;margin:.5rem 0}
 </style></head>
 <body>
 <p class="banner"><b>Test site, not OAuth.</b> Made-up data only. Operator: ${esc(OPERATOR)}.</p>
-<h1>${esc(SITE_NAME)}</h1>
+<h1>${esc(name)}</h1>
 ${body(s)}
 </body></html>`;
 }

@@ -63,7 +63,9 @@ export function failureFrom(stderrText, exitCode, mode = "paste") {
 /**
  * A visit. `plugin` is the CLI's path, `home` a folder of its own (never a real person's). Either `vtaDid`, the VTA
  * the person typed (the paste fallback), or `mediatorDid` and `label` for one scan: the mediator the CLI's one-time
- * address uses, and the site name the phone shows. `spawn`, `readFile` and `pollMs` are for tests.
+ * address uses, and the site name the phone shows. `expiresIn`, when given, is how long the site asks to read, in
+ * seconds (the CLI's `--expires-in`, 60 to 86400; the VTA's default without it): the phone's Approve says it ("For: 2
+ * hours"). `spawn`, `readFile` and `pollMs` are for tests.
  */
 export function createSession({
   plugin,
@@ -71,6 +73,7 @@ export function createSession({
   mediatorDid,
   label,
   home,
+  expiresIn,
   questions = DEFAULT_QUESTIONS,
   spawn = nodeSpawn,
   readFile = readFileSync,
@@ -79,6 +82,8 @@ export function createSession({
 }) {
   if (!plugin || !home || (!vtaDid && !(mediatorDid && label)))
     throw new Error("createSession needs plugin, home, and vtaDid or mediatorDid and label");
+  if (expiresIn !== undefined && !(Number.isInteger(expiresIn) && expiresIn >= 60 && expiresIn <= 86400))
+    throw new Error(`expiresIn is whole seconds from 60 to 86400 (the CLI's --expires-in), not ${expiresIn}`);
   const configDir = path.join(home, ".config", "vta-agent-memory");
   const eventsFile = path.join(configDir, "hcp-events.jsonl");
   const state = {
@@ -180,9 +185,11 @@ export function createSession({
         VTI_SECURE_STORE: "file",
         VTA_AGENT_MEMORY_CONFIG: path.join(configDir, "config.json"),
       };
-      const args = vtaDid
-        ? ["hcp", "connect", "--vta-did", vtaDid]
-        : ["hcp", "connect", "--await-vta", "--label", label, "--mediator-did", mediatorDid];
+      const args = (
+        vtaDid
+          ? ["hcp", "connect", "--vta-did", vtaDid]
+          : ["hcp", "connect", "--await-vta", "--label", label, "--mediator-did", mediatorDid]
+      ).concat(expiresIn === undefined ? [] : ["--expires-in", String(expiresIn)]);
       child = spawn(plugin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
       // Decoded as UTF-8 across reads: a QR block (█ ▀ ▄) is 3 bytes, and a read that ends inside one, added to a
       // string on its own, turns both halves into U+FFFD, so the drawing never parses and the page waits forever.
