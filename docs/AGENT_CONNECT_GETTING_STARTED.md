@@ -19,11 +19,11 @@ and open it again, so it picks up the latest update.
 ```bash
 git clone https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 cd ~/src/vta-agent-memory
-git checkout 7638002cb3b84fc3d1835e2b34e00548c9274333
-VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.4-fork.13
+git checkout FORK14_TAG_COMMIT_TO_FILL_IN
+VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory scripts/install.sh --version v0.8.4-fork.14
 ```
 
-This is the plugin's release `v0.8.4-fork.13`, the version that pairs with the Keyring testers have now. A newer plugin
+This is the plugin's release `v0.8.4-fork.14`, the version that pairs with the Keyring testers have now. A newer plugin
 needs a Keyring update first. If you already installed a newer one, check out this commit and run the install line
 again.
 
@@ -127,16 +127,29 @@ In a room, open the room's details and tap **Add an agent**. Then type `@` and t
 it something. By default it answers only you; "Answers other people", on the agent's details, lets it act on
 others' mentions too. Read the warning there before you turn it on.
 
-To answer in rooms, the agent runs a second, room-only session. Start it in a second terminal, beside the Claude Code
-session from step 4, and leave both running:
+Your agent answers in rooms on its own, in the background, while the Claude Code session from step 4 is running:
+there is no second terminal to keep open. Each answer is one short Claude Code run of its own that uses no memories,
+only the rooms.
+
+Those runs need to be signed in to Claude once. Either sign the room session in with its own login: run this once,
+sign in when it asks, then close it:
 
 ```bash
 vta-agent-memory room-session
 ```
 
-The session from step 4 reads the rooms and sends the replies, but does not answer in rooms itself; the room session
-writes the answers. The room session's first run asks you to sign in to Claude Code again. It uses no memories, only
-the rooms.
+Or use your own Claude account. Make a token with `claude setup-token`, set it in the terminal you start Claude Code
+from (before step 4), and run this once in that terminal:
+
+```bash
+export CLAUDE_CODE_OAUTH_TOKEN=<the token>
+vta-agent-memory room-session --share-login
+```
+
+The token is never printed or saved by the plugin. The room answers are billed to the account they sign in with:
+with `--share-login`, yours. At most 12 answer runs start in any hour; past that, mentions wait and are answered once
+the hour frees up. `vta-agent-memory room-session` also still works as a terminal of its own that answers in rooms
+while it runs; the background answers pause meanwhile.
 
 In the room, the agent may not show its name yet. That needs a later plugin update.
 
