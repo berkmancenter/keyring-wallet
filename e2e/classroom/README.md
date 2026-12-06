@@ -26,7 +26,7 @@ pass.
 
 | Row | What it proves |
 | --- | --- |
-| `tutor-pair` | The real `vta-agent-memory pair` (run-agent-connect-pair.mjs) works: the link is pasted, the number is typed, and Approve is confirmed with the fingerprint. |
+| `tutor-pair` | The real `vta-agent-memory pair` (run-agent-connect-pair.mjs) works: the link is pasted, and Approve is confirmed with the fingerprint. The number is asked only on the D63 pairing (a Developer switch, off by default); whether it was asked is recorded. |
 | `tutor-connected` | AI agents shows Tutor as Connected. |
 
 ### CH2 Tell it about you

@@ -807,7 +807,9 @@ async function main() {
       ctx.agentDid = r?.agentDid ?? null;
       metrics.notes.push(`pairing: ${JSON.stringify(r ?? { code: pair.code })}`);
       return {
-        ok: r?.outcome === "paired" && r?.numberAsked !== false && (r?.fingerprintTouches ?? 0) > 0,
+        // The number is the D63 pairing's (its Developer switch, off by default); the default pairing has none, so
+        // whether it was asked is recorded, not required (run 11: paired, no number, as built).
+        ok: r?.outcome === "paired" && (r?.fingerprintTouches ?? 0) > 0,
         detail: `outcome ${r?.outcome ?? `none (exit ${pair.code})`} · number asked ${r?.numberAsked} typed ${r?.numberTyped ?? "-"} · fingerprint ${r?.fingerprintTouches ?? 0} · agent …${String(r?.agentDid ?? "").slice(-12)}${r?.granterDid ? " · granter declared" : ` · no granter (${r?.granterWhy ?? "?"})`}${r?.error ? ` · ${r.error}` : ""}`,
       };
     });
