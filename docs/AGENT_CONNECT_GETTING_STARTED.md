@@ -151,7 +151,8 @@ with `--share-login`, yours. At most 12 answer runs start in any hour; past that
 the hour frees up. `vta-agent-memory room-session` also still works as a terminal of its own that answers in rooms
 while it runs; the background answers pause meanwhile.
 
-In the room, the agent may not show its name yet. That needs a later plugin update.
+Other members see your agent's name in the room. In a room you added the agent to before Keyring 283.49, remove the
+agent and add it again for them to see it.
 
 ## Stop or remove it
 
