@@ -12,6 +12,7 @@
  * - "Who can read it": one `MemoryAccessRow` per HCP connection (`useHcpConnections()`). A tap opens its details
  *   (`HcpAgentDetails`), "What it read" opens `HcpWhatItSaw`, Revoke opens `HcpRevokeSheet` over
  *   `useHcpActions().revoke` (it ends that connection's access and nothing else), and an ended row offers Remove.
+ *   The readers that can still read come first, then the ended ones (revoked or expired), each in the order read.
  * - The readers are read again on each return, every {@link HCP_LIST_POLL_MS} while the screen is shown, and after
  *   each revoke. While it is shown, each revoked connection's notice is polled (`HcpNoticePoll`), so its line moves from
  *   "Telling…" to "was told at <time>".
@@ -42,7 +43,7 @@ import MemoryAccessRow from '../../modules/connected-agents/components/MemoryAcc
 import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
-import { hcpHandle } from '../../modules/connected-agents/hcp/status'
+import { hcpHandle, hcpStatusKept, hcpStatusLive } from '../../modules/connected-agents/hcp/status'
 import type { HcpConnection } from '../../modules/connected-agents/hcp/types'
 import { isJoinedToAgent } from '../../modules/connected-agents/linked/rows'
 import { useProfileNoteDelete } from '../../modules/connected-agents/profileNoteDelete'
@@ -172,6 +173,16 @@ const outsideReaders = (
 ): HcpConnection[] | undefined =>
   shown === undefined || records === undefined ? shown : shown.filter((c) => !isJoinedToAgent(c, records, now))
 
+/**
+ * The readers that can still read first, then those whose access ended (revoked or expired), each group in the order
+ * given. Live or ended by the row's own test at `now` (`hcpStatusLive` of `hcpStatusKept`, as `MemoryAccessRow` draws
+ * it), so the order and the row's words agree.
+ */
+const canReadFirst = (readers: HcpConnection[], now: Date): HcpConnection[] => {
+  const live = readers.map((c) => hcpStatusLive(hcpStatusKept(c, now)))
+  return [...readers.filter((_, i) => live[i]), ...readers.filter((_, i) => !live[i])]
+}
+
 const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => {
   const { t } = useTranslation()
   const hcpWords = useHcpCopy()
@@ -184,7 +195,7 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
   // One time for the join and the rows' own status.
   const now = new Date()
   const own = outsideReaders(readers.shown, readers.records, now.getTime())
-  const list = own ?? []
+  const list = canReadFirst(own ?? [], now)
   // The VTA linked now: a row made through another says so.
   const { vtaDid } = useConnectedAgentsServices()
   const actions = useHcpActions()
