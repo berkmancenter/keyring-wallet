@@ -46,12 +46,11 @@ export const START_COMMAND = 'claude --dangerously-load-development-channels plu
 
 /**
  * Rooms from v0.8.4-fork.14: the agent's own process answers room mentions in the background, with no second terminal
- * (plugin #128, plan D70). The room-only session is then optional: run by hand, it answers in a terminal of its own,
- * and with `--share-login` it signs the room session in with the owner's own Claude credential
- * (`CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`), a choice the background answers keep. As the plugin's README
- * gives it; the getting-started page's step 6 shows the same line.
+ * (plugin #128, plan D70). Those answers sign in with the room session's own stored login, so the room session is run
+ * once, to sign in, and closed; no token is needed. (The getting-started page's step 6 also gives `--share-login`, for
+ * a person who would rather use their own Claude account with a token.) As the plugin's README gives it.
  */
-export const ROOM_SESSION_COMMAND = 'vta-agent-memory room-session --share-login'
+export const ROOM_SESSION_COMMAND = 'vta-agent-memory room-session'
 
 /**
  * What Share sends: three numbered steps, pair, start the agent, then the room session, each command alone on its own

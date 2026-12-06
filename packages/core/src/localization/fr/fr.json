@@ -4201,7 +4201,7 @@
     "PairCommandHowTo": "Comment le configurer",
     "PairShareStep1": "1. Associez-le à Keyring :",
     "PairShareStep2": "2. Une fois terminé, démarrez votre agent dans le dossier où vous avez ajouté le plugin à Claude Code (pas le dossier du plugin lui-même), puis dites bonjour :",
-    "PairShareStep3": "3. Salons : votre agent répond aux mentions en arrière-plan, sans deuxième terminal. Pour le connecter avec votre propre compte Claude, ou pour répondre vous-même dans un terminal (facultatif), exécutez :",
+    "PairShareStep3": "3. Salons : votre agent répond aux mentions en arrière-plan, sans deuxième terminal. Connectez-le une fois pour les salons : exécutez ceci, connectez-vous quand il le demande, puis fermez-le :",
     "NewMemory": "Nouvelle mémoire",
     "NameThisMemory": "Nommez cette mémoire",
     "CreateMemory": "Créer",
