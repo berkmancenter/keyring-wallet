@@ -437,13 +437,26 @@ async function joinC(phone) {
   const decided = admin("join-decide", req.id, "approved");
   console.log(`JOIN_MEMBER ${req.applicantDid}`);
   if (decided.status !== 200) throw new Error(`C's admin could not approve the request: ${decided.status}`);
+  // After the approve, the phone may still show "Request sent" with "Check again" (run 8: the student stayed there for
+  // 3 min while only the community was re-opened). A person taps "Check again"; so does this, and the time from the
+  // approve until the phone shows the membership is recorded.
+  const approvedAt = Date.now();
   let member = { check: false };
-  for (const until = Date.now() + 180000; Date.now() < until && !member.check; await sleep(10000)) {
-    await join.openCommunity(d, { did: E.C_DID, name: E.C_NAME, via: "intent", udid: phone.serial }).catch(() => undefined);
+  let checkAgain = 0;
+  for (const until = approvedAt + 180000; Date.now() < until && !member.check; await sleep(10000)) {
+    if (await existsTestId(d, "JoinCheckAgain", 1000)) {
+      await tapTestId(d, "JoinCheckAgain", 5000).catch(() => undefined);
+      checkAgain++;
+      await sleep(5000);
+    } else {
+      await join.openCommunity(d, { did: E.C_DID, name: E.C_NAME, via: "intent", udid: phone.serial }).catch(() => undefined);
+    }
     member = await readMemberState(d);
   }
+  const shownAfterS = member.check ? Math.round((Date.now() - approvedAt) / 100) / 10 : null;
+  log(`${phone.role}: membership shown ${shownAfterS === null ? "never (180 s)" : `${shownAfterS} s`} after the approve · Check again tapped ${checkAgain} time(s)`);
   if (member.done) await tapTestId(d, "JoinDone", 10000).catch(() => undefined);
-  return { memberDid: req.applicantDid, member };
+  return { memberDid: req.applicantDid, member, shownAfterS, checkAgain };
 }
 
 /** The pairing, as run-agent-connect-pair.mjs does it, in its own process (its own Appium on PAIR_APPIUM_PORT). */
@@ -732,7 +745,7 @@ async function main() {
         rows.setDriver(phone.d);
         const r = await joinC(phone);
         ctx.memberDid[role] = r.memberDid;
-        return { ok: r.member.check, detail: `member …${r.memberDid.slice(-16)} · member check ${r.member.check}` };
+        return { ok: r.member.check, detail: `member …${r.memberDid.slice(-16)} · member check ${r.member.check} · shown ${r.shownAfterS ?? "never"} s after the approve · Check again ×${r.checkAgain}` };
       });
     }
     rows.setDriver(phones.student.d);
