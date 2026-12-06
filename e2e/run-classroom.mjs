@@ -1074,7 +1074,8 @@ async function main() {
     });
     await row("tutor-listed", async () => {
       const d = phones.student.d;
-      await tapTestId(d, "RoomDetailsOpen", 15000);
+      // Already on Room info when Tutor was added from there (no "+" in this room, run 14).
+      if (!(await existsTestId(d, "RoomInfo", 2000))) await tapTestId(d, "RoomDetailsOpen", 15000);
       await waitForTestId(d, "AgentRoomSection", 30000);
       const listed = [];
       for (const el of await d.$$(`android=new UiSelector().resourceId(${JSON.stringify(`${P}AgentRoomRow`)})`)) {
