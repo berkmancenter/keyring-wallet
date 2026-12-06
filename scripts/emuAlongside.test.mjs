@@ -78,6 +78,16 @@ exit 0
       return k
     },
     run: (args, extra = {}) => spawnSync('bash', [EMU, ...args], { encoding: 'utf8', env: { ...env, ...extra } }),
+    /** Fake memory readings for the next starts: vm_stat (free+inactive in MB), memory_pressure, sysctl's page size and swap. */
+    mem(freeMb, { pressure = 50, swapMb = 0 } = {}) {
+      const put = (name, body) => {
+        writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`)
+        chmodSync(path.join(bin, name), 0o755)
+      }
+      put('vm_stat', `echo "Pages free:   ${freeMb * 64}."; echo "Pages inactive:   0."`)
+      put('memory_pressure', `echo "System-wide memory free percentage: ${pressure}%"`)
+      put('sysctl', `case "$2" in hw.pagesize) echo 16384;; vm.swapusage) echo "total = 0.00M  used = ${swapMb}.00M  free = 0.00M";; *) exec /usr/sbin/sysctl "$@";; esac`)
+    },
     killed: () => (existsSync(path.join(fake, 'killed')) ? readFileSync(path.join(fake, 'killed'), 'utf8').trim().split('\n') : []),
   }
 }
@@ -101,15 +111,64 @@ test('CONTROL: without EMU_ALONGSIDE a second start is refused, one at a time, a
   assert.match(r.stderr, /an emulator is already running \(adb: emulator-5576/)
 })
 
-test('EMU_ALONGSIDE beside an accounted emulator: past the refusal, and the memory check counts both guests', { skip: noKvm }, (t) => {
+test('EMU_ALONGSIDE beside an accounted emulator: past the refusal, and the memory check counts only the new guest', { skip: noKvm }, (t) => {
   const s = sandbox(t)
   s.up('emulator-5576', 'emulator.pid', 3072)
   const r = startTeacher(s, { EMU_ALONGSIDE: 'emulator-5576' })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /alongside emulator-5576 \(EMU_ALONGSIDE\): a second emulator/)
-  // 100000 GB minimum + 3072 MB running + 2048 MB new = 100005 GB.
-  assert.match(r.stderr, /< 100005 GB \(the minimum 100000 GB plus both guests: 3072 MB running and 2048 MB new\)/)
+  // 100000 GB minimum + 2048 MB new; the running guest is already out of free+inactive, so it is not counted again.
+  assert.match(r.stderr, /< 102402048 MB \(the minimum 100000 GB plus the new guest's 2048 MB; the running one is already in use\)/)
   assert.doesNotMatch(r.stderr, /fake emulator must never run/)
+})
+
+// Thresholds with fake memory readings (minimum 3 GB, 2048 MB guests). A start that clears free+inactive is stopped at the
+// next check (pressure-free over 100 %), so the fake emulator never runs and a pass reads as "stopped after the memory".
+const START = ['start', 'Classroom_Student_API_33', '--port', '5576']
+const pastFree = { EMU_MIN_FREE_GB: '3', EMU_MIN_PRESSURE_FREE: '101' }
+
+test('EMU_PAIR=1 first start: refused at 6.9 GB, passed at 7 GB (minimum + both guests, counted once)', { skip: noKvm }, (t) => {
+  const s = sandbox(t)
+  s.mem(7065)
+  const low = s.run(START, { ...pastFree, EMU_PAIR: '1' })
+  assert.equal(low.status, 1)
+  assert.match(low.stderr, /free\+inactive 7065 MB < 7168 MB \(the minimum 3 GB plus both guests of the pair: 2 x 2048 MB, EMU_PAIR=1\)/)
+  s.mem(7168)
+  const ok = s.run(START, { ...pastFree, EMU_PAIR: '1' })
+  assert.doesNotMatch(ok.stderr, /free\+inactive/)
+  assert.match(ok.stderr, /pressure-free 50% < 101%/)
+})
+
+test('EMU_ALONGSIDE: refused at 4.9 GB, passed at 5 GB (minimum + the new guest only)', { skip: noKvm }, (t) => {
+  const s = sandbox(t)
+  s.up('emulator-5576', 'emulator.pid')
+  s.mem(5017)
+  const low = startTeacher(s, { ...pastFree, EMU_ALONGSIDE: 'emulator-5576' })
+  assert.equal(low.status, 1)
+  assert.match(low.stderr, /free\+inactive 5017 MB < 5120 MB/)
+  s.mem(5120)
+  const ok = startTeacher(s, { ...pastFree, EMU_ALONGSIDE: 'emulator-5576' })
+  assert.doesNotMatch(ok.stderr, /free\+inactive/)
+  assert.match(ok.stderr, /pressure-free 50% < 101%/)
+})
+
+test('EMU_ALONGSIDE still checks pressure-free and swap, with free+inactive enough', { skip: noKvm }, (t) => {
+  const s = sandbox(t)
+  s.up('emulator-5576', 'emulator.pid')
+  s.mem(8000, { pressure: 10 })
+  assert.match(startTeacher(s, { EMU_MIN_FREE_GB: '3', EMU_ALONGSIDE: 'emulator-5576' }).stderr, /pressure-free 10% < 25%/)
+  s.mem(8000, { pressure: 60, swapMb: 9216 })
+  assert.match(startTeacher(s, { EMU_MIN_FREE_GB: '3', EMU_MAX_SWAP_GB: '8', EMU_ALONGSIDE: 'emulator-5576' }).stderr, /swap used 9 GB > 8 GB/)
+})
+
+test('CONTROL: with no variable, one start needs the minimum only, as before', { skip: noKvm }, (t) => {
+  const s = sandbox(t)
+  s.mem(3071)
+  assert.match(s.run(START, pastFree).stderr, /free\+inactive 3071 MB < 3072 MB$/m)
+  s.mem(3072)
+  const ok = s.run(START, pastFree)
+  assert.doesNotMatch(ok.stderr, /free\+inactive/)
+  assert.match(ok.stderr, /pressure-free 50% < 101%/)
 })
 
 test('CONTROL: EMU_ALONGSIDE beside an unaccounted emulator, another serial, or two running: refused', { skip: noKvm }, (t) => {

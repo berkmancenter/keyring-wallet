@@ -19,9 +19,11 @@
 # EMU_ALONGSIDE=<serial>: a second emulator, for a leg that needs two phones at
 # once (e2e/gate/legs/classroom.sh), with the same guards: only beside exactly
 # that serial, which emu.sh started and still accounts for (a live pid file);
-# the memory check counts both guests (the minimum, plus the running guest's
-# memory and the new one's: a guest's RAM is mapped as it is touched, so the
-# running one may still grow to its size); one pid file per serial, so `stop
+# the memory check counts both guests once, before the pair starts: the first
+# start of a pair says so with EMU_PAIR=1 and needs the minimum plus both guests;
+# the start beside it needs the minimum plus the new guest only, since the running
+# one is already out of free+inactive (pressure-free and swap are checked on both
+# starts, as on any); one pid file per serial, so `stop
 # <serial>` stops that one and never the other; SIGTERM only, never SIGKILL;
 # and `status` passes two emulators only when both are accounted for.
 # Run `scripts/emu.sh status` at the start of every gate script.
@@ -87,7 +89,7 @@ memory_report_linux() {
   avail=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
   swap_total=$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)
   swap_free=$(awk '/^SwapFree:/ {print $2}' /proc/meminfo)
-  FREE_GB=$(( avail / 1048576 ))
+  FREE_GB=$(( avail / 1048576 )); FREE_MB=$(( avail / 1024 ))
   PRESSURE_FREE=$(( avail * 100 / total ))
   SWAP_GB=$(( (swap_total - swap_free) / 1048576 ))
   psi=$(awk '/^some/ {print $3}' /proc/pressure/memory 2>/dev/null)
@@ -100,7 +102,7 @@ memory_report() {
   page=$(sysctl -n hw.pagesize)
   free=$(vm_stat | awk '/Pages free/ {gsub("\\.","",$3); print $3}')
   inactive=$(vm_stat | awk '/Pages inactive/ {gsub("\\.","",$3); print $3}')
-  FREE_GB=$(( (free + inactive) * page / 1073741824 ))
+  FREE_GB=$(( (free + inactive) * page / 1073741824 )); FREE_MB=$(( (free + inactive) * page / 1048576 ))
   pressure=$(memory_pressure 2>/dev/null | awk '/free percentage/ {gsub("%","",$NF); print $NF}')
   PRESSURE_FREE=${pressure:-0}
   swap=$(sysctl -n vm.swapusage | awk '{for (i=1;i<=NF;i++) if ($i=="used") print $(i+2)}')
@@ -154,25 +156,27 @@ cmd_start() {
     [ "${EMU_HEADLESS:-1}" = 1 ] && extra=(-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect ${extra[@]+"${extra[@]}"})
     [ -n "$DNS_SERVERS" ] && extra=(-dns-server "$DNS_SERVERS" ${extra[@]+"${extra[@]}"})
   fi
-  local running pids pidfile=$PID_FILE need_gb=$MIN_FREE_GB both=""
+  local running pids pidfile=$PID_FILE need_mb=$(( MIN_FREE_GB * 1024 )) both=""
   running=$(adb_emulators | xargs); pids=$(emulator_pids | sort -u | xargs)
   if [ -n "${EMU_ALONGSIDE:-}" ]; then
     # A second emulator (see the header): beside exactly that serial, which emu.sh still accounts for.
     [ "$running" = "$EMU_ALONGSIDE" ] || die "EMU_ALONGSIDE=$EMU_ALONGSIDE, but an emulator is already running (adb: ${running:-none}; pids: ${pids:-none}) — a second one only beside exactly that serial"
     accounted "$EMU_ALONGSIDE" >/dev/null || die "EMU_ALONGSIDE=$EMU_ALONGSIDE is not accounted for (no live pid file of emu.sh's names it): not started here, so no second one beside it"
     [ "emulator-$port" != "$EMU_ALONGSIDE" ] || die "EMU_ALONGSIDE=$EMU_ALONGSIDE is the port asked for"
-    local first_mem=${S_MEM:-2048}
-    [[ $first_mem =~ ^[0-9]+$ ]] || first_mem=2048
     pidfile=$(pid_file_for "emulator-$port")
     if read_state_of "$pidfile" && alive "$S_PID"; then die "$pidfile names a live emulator (pid $S_PID)"; fi
-    need_gb=$(( MIN_FREE_GB + (first_mem + memory + 1023) / 1024 ))
-    both=" (the minimum ${MIN_FREE_GB} GB plus both guests: ${first_mem} MB running and ${memory} MB new)"
+    need_mb=$(( need_mb + memory ))
+    both=" (the minimum ${MIN_FREE_GB} GB plus the new guest's ${memory} MB; the running one is already in use)"
     echo "alongside $EMU_ALONGSIDE (EMU_ALONGSIDE): a second emulator"
   else
     [ -z "$running" ] && [ -z "$pids" ] || die "an emulator is already running (adb: ${running:-none}; pids: ${pids:-none}) — one at a time"
+    if [ "${EMU_PAIR:-}" = 1 ]; then
+      need_mb=$(( need_mb + 2 * memory ))
+      both=" (the minimum ${MIN_FREE_GB} GB plus both guests of the pair: 2 x ${memory} MB, EMU_PAIR=1)"
+    fi
   fi
   memory_report
-  [ "$FREE_GB" -ge "$need_gb" ] || die "free+inactive ${FREE_GB} GB < ${need_gb} GB${both}"
+  [ "$FREE_MB" -ge "$need_mb" ] || die "free+inactive ${FREE_MB} MB < ${need_mb} MB${both}"
   [ "$PRESSURE_FREE" -ge "$MIN_PRESSURE_FREE" ] || die "pressure-free ${PRESSURE_FREE}% < ${MIN_PRESSURE_FREE}%"
   [ "$SWAP_GB" -le "$MAX_SWAP_GB" ] || die "swap used ${SWAP_GB} GB > ${MAX_SWAP_GB} GB"
 
