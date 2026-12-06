@@ -190,7 +190,11 @@ try {
   if (process.env.E2E_KEEP_STATE !== "1") throw new Error("driver: E2E_KEEP_STATE=1 is required: the install is the linked one from the link step");
 
   await ensureAppium();
-  d = await createSession("android", { ...androidCaps(), "appium:fullReset": false, "appium:noReset": true, "appium:enforceAppInstall": false });
+  // The install is the linked one (E2E_KEEP_STATE=1): attach to it, with no `app` capability, so no APK path is needed
+  // or checked (lib/config.js's default is a debug build's path, absent on a gate Mac: the classroom leg's run 6).
+  const caps = { ...androidCaps(), "appium:fullReset": false, "appium:noReset": true, "appium:enforceAppInstall": false };
+  delete caps["appium:app"];
+  d = await createSession("android", caps);
   await waitForTestId(d, "EnterPIN", 120000).catch(() => undefined);
   await unlockIfLocked(d);
   // Agent connect is on in every build (2026-12-02): no Developer switch to turn on.
