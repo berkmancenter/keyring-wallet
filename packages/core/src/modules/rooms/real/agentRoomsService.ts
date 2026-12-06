@@ -2910,7 +2910,7 @@ export class AgentRoomsService implements RoomsService {
   /**
    * What this room lets its member write: its profile's `recordMembers`, read at most once per room epoch ("A writer
    * MAY rely on a profile it resolved within the room's current epoch"), and whether the agent seals them. A profile
-   * that can't be read permits none, and isn't kept, so the next ask tries again.
+   * that can't be read, or isn't found, permits none, and isn't kept, so the next ask tries again.
    */
   public async recordFeaturesIn(roomId: string): Promise<RecordFeatures> {
     const room = await this.requireInRoom(roomId, 'write')
@@ -2961,7 +2961,9 @@ export class AgentRoomsService implements RoomsService {
       const profile = parseProfileRead(await this.agentTask(ROOMS_TASK.keysProfileRead, { roomId: room.roomId, host }))
       const { listed } = profile
       const current = profile.status === 'found' && !profile.stale
-      if (epoch !== undefined) {
+      // Only a profile found is kept: one written after this read, at the same epoch, is read at the next ask, and is
+      // never held as listing none until the epoch moves.
+      if (epoch !== undefined && profile.status === 'found') {
         this.recordMembers.set(k, { epoch, listed, current })
         holdingOpened.add(this)
       }

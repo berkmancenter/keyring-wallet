@@ -266,6 +266,22 @@ describe('what a room lets its member write', () => {
     expect((await s.service.recordFeaturesIn(ROOM)).listed).toEqual(['kind'])
   })
 
+  it('a profile not found yet is not kept: one written later in the same epoch is read at the next ask', async () => {
+    let answer: unknown = { roomId: ROOM, status: 'absent' }
+    const s = setup({ profile: () => answer })
+    expect((await s.service.recordFeaturesIn(ROOM)).listed).toEqual([])
+    answer = { roomId: ROOM, status: 'found', profile: { name: 'Room', recordMembers: ['kind', 'memberProfile'] } }
+    expect((await s.service.recordFeaturesIn(ROOM)).listed).toEqual(['kind', 'memberProfile'])
+    expect(s.tasks(ROOMS_TASK.keysProfileRead)).toHaveLength(2)
+  })
+
+  it('control: a profile found is kept for the epoch, and asked once', async () => {
+    const s = setup({ listed: ['kind', 'memberProfile'] })
+    expect((await s.service.recordFeaturesIn(ROOM)).listed).toEqual(['kind', 'memberProfile'])
+    expect((await s.service.recordFeaturesIn(ROOM)).listed).toEqual(['kind', 'memberProfile'])
+    expect(s.tasks(ROOMS_TASK.keysProfileRead)).toHaveLength(1)
+  })
+
   it('an agent that serves neither says so, and is asked nothing', async () => {
     const s = setup({ served: SERVED.filter((t) => t !== ROOMS_TASK.keysSeal03 && t !== ROOMS_TASK.keysProfileRead) })
     expect(await s.service.recordFeaturesIn(ROOM)).toEqual({ listed: [], canSeal: false, unresolved: false })
