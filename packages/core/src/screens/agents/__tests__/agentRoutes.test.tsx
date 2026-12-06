@@ -1861,6 +1861,59 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(hcp.remove.mock.calls).toEqual([[ended.id, undefined]])
     })
 
+    // e2e 12-06: a reader whose access had ended was drawn above the ones that can still read, which the notes above
+    // then pushed below the fold.
+    describe('the order of the readers', () => {
+      const reader = (key: string, name: string, over: object = {}) => ({
+        ...HCP_CONNECTION,
+        id: `did:key:z6Mk${key}`,
+        name,
+        ...over,
+      })
+      /** The readers' names, in the order their rows are drawn. */
+      const drawnNames = (view: ReturnType<typeof show>, names: string[]) =>
+        view
+          .getAllByTestId(id('HcpAgentRow'))
+          .map((row) => names.find((name) => within(row).queryAllByText(name).length > 0))
+
+      it('those that can still read come first, then the ended ones, each group in the order read', async () => {
+        ports(async () => [])
+        const names = ['Old school', 'A site', 'Revoked site', 'Kept site']
+        readers({
+          connections: [
+            reader('Ended', 'Old school', { expiresAt: '2000-01-01T00:00:00.000Z' }),
+            reader('Site', 'A site'),
+            reader('Revoked', 'Revoked site', { revokedAt: '2026-12-01T00:00:00.000Z' }),
+            reader('Kept', 'Kept site', { persistence: 'persistent' }),
+          ],
+        })
+        const view = profile()
+        await act(async () => undefined)
+        expect(drawnNames(view, names)).toEqual(['A site', 'Kept site', 'Old school', 'Revoked site'])
+        expect(statuses(view)).toEqual([
+          'ConnectedAgents.ReaderUntil',
+          'ConnectedAgents.ReaderKept',
+          'ConnectedAgents.ReaderEnded',
+          'ConnectedAgents.ReaderEnded',
+        ])
+      })
+
+      it('CONTROL: every reader can still read: the order read', async () => {
+        ports(async () => [])
+        const names = ['Kept site', 'Notes helper', 'A site']
+        readers({
+          connections: [
+            reader('Kept', 'Kept site', { persistence: 'persistent' }),
+            HCP_CONNECTION,
+            reader('Site', 'A site'),
+          ],
+        })
+        const view = profile()
+        await act(async () => undefined)
+        expect(drawnNames(view, names)).toEqual(names)
+      })
+    })
+
     it('lists each note\'s text, never a note with no text; "Add a note" opens the new note screen', async () => {
       ports(
         async () => [],
