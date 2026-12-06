@@ -73,7 +73,10 @@
  *                                           vtc/rooms/community/members/add/0.2; actions a comma list of read, write
  *                                           and curate (curate: a curator of that room); days default 30
  *     room-member-remove <roomId> <memberDid> [reason]  vtc/rooms/community/members/remove/0.2
- *     room-remove <roomId> [graceDays] [reason]         vtc/rooms/community/remove/0.1 (graceDays absent: the default)
+ *     room-archive <roomId> [noAccess|readOnly] [reason] vtc/rooms/community/archive/0.1 (default noAccess: every
+ *                                           credential the room issued is withdrawn at its host)
+ *     room-remove <roomId> [graceDays] [reason]         vtc/rooms/community/remove/0.1 (graceDays absent: the default);
+ *                                           an active room is refused (wrongState): archive it first
  *   signed, the admin's own step-up approver:
  *     approver-redeem <inviteUrlOrToken> <claimCode> <approverSeedOutFile>
  *                                           auth/step-up/approver/redeem/start/0.1 then redeem/finish/0.1: a fresh
@@ -151,6 +154,7 @@ export const TASK = {
   roomCreate: `${SPEC}vtc/rooms/community/create/0.5`,
   roomMemberAdd: `${SPEC}vtc/rooms/community/members/add/0.2`,
   roomMemberRemove: `${SPEC}vtc/rooms/community/members/remove/0.2`,
+  roomArchive: `${SPEC}vtc/rooms/community/archive/0.1`,
   roomRemove: `${SPEC}vtc/rooms/community/remove/0.1`,
   // The bound step-up's answer and the approver's statement in it.
   stepUpAnswer: `${SPEC}auth/step-up/approve-response/0.7`,
@@ -656,6 +660,17 @@ const COMMANDS = {
       return stepped(TASK.roomMemberRemove, { roomId, member, reason: reason.join(" ") || "ref-20: removed by the community's admin" });
     },
   },
+  // archive/0.1 { roomId, access, reason } (admin-ui lib/community-rooms-api.ts archiveCommunityRoom, ARCHIVE_ACCESS;
+  // the same at vtc-service-v0.41.0): `readOnly` keeps members reading, `noAccess` withdraws every credential the room
+  // issued. A room must be archived before remove/0.1 takes it (`wrongState`).
+  "room-archive": {
+    signed: true,
+    run: ({ stepped }, [roomId, ...rest]) => {
+      if (!roomId) throw new Error("usage: room-archive <roomId> [noAccess|readOnly] [reason]");
+      const access = ["noAccess", "readOnly"].includes(rest[0]) ? rest.shift() : "noAccess";
+      return stepped(TASK.roomArchive, { roomId, access, reason: rest.join(" ") || "ref-20: archived by the community's admin" });
+    },
+  },
   "room-remove": {
     signed: true,
     run: ({ stepped }, [roomId, graceDays, ...reason]) => {
@@ -795,6 +810,7 @@ const SIGNED_TASK = {
   "room-create": TASK.roomCreate,
   "room-member-add": TASK.roomMemberAdd,
   "room-member-remove": TASK.roomMemberRemove,
+  "room-archive": TASK.roomArchive,
   "room-remove": TASK.roomRemove,
 };
 

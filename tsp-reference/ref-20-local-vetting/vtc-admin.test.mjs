@@ -95,6 +95,7 @@ const ALLOWED = {
   "vtc/rooms/community/members/add/0.2": ["actions", "ext", "member", "reason", "roomId", "validUntil"],
   "vtc/rooms/community/members/remove/0.2": ["ext", "member", "reason", "roomId"],
   "vtc/rooms/community/remove/0.1": ["ext", "graceDays", "reason", "roomId"],
+  "vtc/rooms/community/archive/0.1": ["access", "ext", "reason", "roomId"],
   "auth/step-up/approver/redeem/start/0.1": ["claimCode", "ext", "token"],
   "auth/step-up/approver/redeem/finish/0.1": ["approverDid", "enrollmentId", "ext", "label", "statement"],
 };
@@ -647,6 +648,51 @@ test("CONTROLS: approver-redeem refused at the start leaves no seed and sends no
     assert.equal(bad.code, 1);
     assert.match(bad.stderr, /no invite token/);
     assert.equal(vtc.seen.filter((x) => x.body?.type?.includes("redeem")).length, 1, "only the first run's start was sent");
+  } finally {
+    await vtc.close();
+  }
+});
+
+test("room-archive: signed archive/0.1 { roomId, access, reason }, behind the step-up; noAccess unless readOnly is asked", async () => {
+  const ROOM = "did:webvh:QmRoom:rooms.example";
+  const APPROVER_SEED = "33".repeat(32);
+  const seedFile = path.join(dir, "approver-archive.seed");
+  writeFileSync(seedFile, `${APPROVER_SEED}\n`);
+  let recorded = false;
+  const vtc = await fakeVtc({
+    tasks: {
+      "vtc/rooms/community/archive/0.1": () =>
+        recorded
+          ? [200, { room: { roomId: ROOM, status: { state: "archived", access: "noAccess" } } }]
+          : [403, { code: "permissionDenied", message: "step-up required", details: { stepUpRequest: { subject: ADMIN.did, challenge: "ch-a", boundTo: "b-a" } } }],
+      "auth/step-up/approve-response/0.7": () => {
+        recorded = true;
+        return [200, { status: "recorded" }];
+      },
+      // An active room: remove/0.1 refuses it until it is archived (as the live VTC answered, 12-06).
+      "vtc/rooms/community/remove/0.1": () =>
+        recorded ? [200, { roomId: ROOM, status: "removalScheduled" }] : [422, { code: "wrongState", message: `room ${ROOM} is active — archive it first (vtc/rooms/community/archive)` }],
+    },
+  });
+  try {
+    const refused = await run(vtc.base, "room-remove", ROOM, "0");
+    assert.equal(statusOf(refused.stdout), "422", "CONTROL: an active room is not removed");
+    const archived = await runEnv({ VTC_STEPUP_APPROVER_SEED: seedFile }, vtc.base, "room-archive", ROOM, "classroom", "gate", "cleanup");
+    assert.equal(statusOf(archived.stdout), "200", archived.stdout + archived.stderr);
+    const removed = await run(vtc.base, "room-remove", ROOM, "0");
+    assert.equal(statusOf(removed.stdout), "200");
+    const docs = vtc.seen.filter((x) => x.path === "/v1/trust-tasks").map((x) => x.body);
+    const sent = docs.filter((d) => d.type.endsWith("archive/0.1")).map((d) => d.payload);
+    assert.equal(sent.length, 2, "refused once for the step-up, then the same payload again");
+    assert.deepEqual(sent[1], sent[0]);
+    assert.deepEqual(sent[0], { roomId: ROOM, access: "noAccess", reason: "classroom gate cleanup" });
+    // readOnly when asked; the reason after it.
+    recorded = true;
+    await run(vtc.base, "room-archive", ROOM, "readOnly");
+    const last = vtc.seen.filter((x) => x.body?.type?.endsWith("archive/0.1")).pop().body;
+    assert.deepEqual(last.payload, { roomId: ROOM, access: "readOnly", reason: "ref-20: archived by the community's admin" });
+    for (const d of docs.filter((x) => !x.type.includes("approve-response"))) assert.equal(d.proof.proofPurpose, "authentication");
+    signedDocs(vtc.seen.filter((x) => !x.body?.type?.includes("approve-response")));
   } finally {
     await vtc.close();
   }
