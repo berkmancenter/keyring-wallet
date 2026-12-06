@@ -4,6 +4,7 @@
 #   scripts/emu.sh start <avd> [--port 5554] [--memory 2048] [-- <extra emulator args>]
 #   scripts/emu.sh stop
 #   scripts/emu.sh status        # exit 0: zero or one emulator, all accounted for
+#   EMU_STATE_DIR=<dir> EMU_ALONGSIDE=<serial> scripts/emu.sh start <avd> --port N   # a second, beside <serial> only
 #
 # Why: on 2026-10-01 an Appium-launched emulator was SIGKILLed with Appium's
 # process tree and the Mac then refused to boot any emulator (HVF error
@@ -125,7 +126,14 @@ cmd_start() {
   fi
   local running pids
   running=$(adb_emulators | xargs); pids=$(emulator_pids | sort -u | xargs)
-  [ -z "$running" ] && [ -z "$pids" ] || die "an emulator is already running (adb: ${running:-none}; pids: ${pids:-none}) — one at a time"
+  # EMU_ALONGSIDE=<serial>: a second emulator beside exactly that one, which emu.sh started (its own EMU_STATE_DIR), for
+  # a leg that needs two phones at once (e2e/gate/legs/classroom.sh). Anything else running is refused as before, and
+  # the memory checks below still apply to the second. Its stop is `EMU_STATE_DIR=<its dir> emu.sh stop`.
+  if [ -n "${EMU_ALONGSIDE:-}" ] && [ "$running" = "$EMU_ALONGSIDE" ]; then
+    echo "alongside $EMU_ALONGSIDE (EMU_ALONGSIDE): a second emulator"
+  else
+    [ -z "$running" ] && [ -z "$pids" ] || die "an emulator is already running (adb: ${running:-none}; pids: ${pids:-none}) — one at a time"
+  fi
   memory_report
   [ "$FREE_GB" -ge "$MIN_FREE_GB" ] || die "free+inactive ${FREE_GB} GB < ${MIN_FREE_GB} GB"
   [ "$PRESSURE_FREE" -ge "$MIN_PRESSURE_FREE" ] || die "pressure-free ${PRESSURE_FREE}% < ${MIN_PRESSURE_FREE}%"
