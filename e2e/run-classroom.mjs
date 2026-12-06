@@ -534,7 +534,9 @@ function runPair() {
  * AI agents' rows for Tutor (the student phone keeps earlier runs' Tutors, revoked, under the same name): the XPath of
  * every Tutor row, and of the one whose status chip says Connected.
  */
-const TUTOR_ROW = `//*[@resource-id="${P}AgentRow"][.//*[@resource-id="${P}AgentRowOpen" and starts-with(@content-desc, ${JSON.stringify(`${TUTOR_NAME}, AI agent`)})]]`;
+// A row's open button (labelled "<name>, AI agent, …") holds its status chip; AgentRow itself is an empty marker beside it,
+// and Extend and Revoke follow it as siblings (run 12: the row-holds-open form found nothing). The newest row is first.
+const TUTOR_ROW = `//*[@resource-id="${P}AgentRowOpen" and starts-with(@content-desc, ${JSON.stringify(`${TUTOR_NAME}, AI agent`)})]`;
 const TUTOR_CONNECTED = `${TUTOR_ROW}[.//*[@resource-id="${P}AgentStatusChip" and starts-with(@content-desc, "Connected")]]`;
 
 /** AI agents: whether a Tutor row is listed, and the status chips of every Tutor row. */
@@ -553,7 +555,7 @@ async function openTutorChat(phone) {
   if (await existsTestId(d, "AgentChat", 1000)) return;
   await tapTestId(d, "MyAgent", 30000);
   await waitForTestId(d, "AgentList", 60000);
-  const rowEl = await d.$(`${TUTOR_CONNECTED}//*[@resource-id="${P}AgentRowOpen"]`);
+  const rowEl = await d.$(TUTOR_CONNECTED);
   if (!(await rowEl.isExisting())) throw new Error(`no connected "${TUTOR_NAME}" row in AI agents`);
   await rowEl.click();
   await tapTestId(d, "AgentDetailsMessage", 30000);
@@ -1183,7 +1185,7 @@ async function cleanup() {
       const d = s.d;
       await tapTestId(d, "MyAgent", 30000);
       await waitForTestId(d, "AgentList", 60000);
-      const revoke = await d.$(`${TUTOR_CONNECTED}//*[@resource-id="${P}AgentRowRevoke"]`);
+      const revoke = await d.$(`${TUTOR_CONNECTED}/following-sibling::*[@resource-id="${P}AgentRowRevoke"][1]`);
       if (await revoke.isExisting()) {
         await revoke.click();
         await tapTestId(d, "RevokeAgentConfirm", 15000);
