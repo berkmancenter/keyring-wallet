@@ -122,7 +122,7 @@ emu_up() {
   why=$(echo "$out" | grep -E '^emu\.sh: |not booted' | tail -1 | sed 's/^emu\.sh: //')
   broken "no emulator on port $port: ${why:-emu.sh start exited $rc}"
 }
-emu_up 5576 "$STUDENT_AVD"
+EMU_PAIR=1 emu_up 5576 "$STUDENT_AVD"   # room for both guests, counted once, before the pair starts
 EMU_ALONGSIDE=emulator-5576 emu_up 5578 "$TEACHER_AVD"
 # The teacher is reset each run by removing the app (never by wiping the AVD); the student keeps everything.
 adb -s emulator-5578 uninstall "$BID" >/dev/null 2>&1
