@@ -595,6 +595,34 @@ async function revokeEarlierTutors(phone) {
   }
 }
 
+/**
+ * A read, not a row: the DID this phone writes as ("Writing as" → RoomIdentityDid) and the DID its own post's author
+ * shows (RoomPostAuthor → RoomIdentityDid; drawn only when the post is not taken as "mine"). Logged as OWN_POST_IDS with
+ * each DID's method and last 24 characters, and how they compare: equal, the same SCID in two forms, or different.
+ * The teacher's own post showed "Member …" on her phone (runs 6 and 14); this says which case it is.
+ */
+async function ownPostIdentities(phone) {
+  const d = phone.d;
+  const readSheet = async () => {
+    await waitForTestId(d, "RoomIdentityDid", 15000);
+    const did = ((await said(d, "RoomIdentityDid")) ?? "").trim();
+    await tapTestId(d, "RoomIdentityClose", 10000).catch(() => d.back());
+    return did;
+  };
+  await tapTestId(d, "RoomComposerPostingAsButton", 15000);
+  const actingAs = await readSheet();
+  let author = null;
+  if (await existsTestId(d, "RoomPostAuthor", 5000)) {
+    await tapTestId(d, "RoomPostAuthor", 10000);
+    author = await readSheet();
+  }
+  const scid = (x) => /^did:webvh:([^:]+):/.exec(x ?? "")?.[1] ?? /^did:scid:vh:1:([^?:]+)/.exec(x ?? "")?.[1] ?? null;
+  const cmp = author === null ? "no author label (taken as mine)" : author === actingAs ? "equal" : scid(author) && scid(author) === scid(actingAs) ? "same SCID, two forms" : "different";
+  const short = (x) => (x ? `${x.split(":").slice(0, 2).join(":")}…${x.slice(-24)}` : "none");
+  console.log(`OWN_POST_IDS ${phone.role} actingAs=${short(actingAs)} author=${short(author)} · ${cmp}`);
+  log(`${phone.role}: own post identities: ${cmp}`);
+}
+
 /** Tutor's private chat: AI agents → its row → Message. */
 async function openTutorChat(phone) {
   const d = phone.d;
@@ -1117,6 +1145,7 @@ async function main() {
       await openRoom(phones.student, ROOM_NAME);
       const other = await waitPosts(phones.student, HOMEWORK, { ms: 180000, t0 });
       const notSent = (await page(phones.teacher)).includes("RoomPostNotSent");
+      await ownPostIdentities(phones.teacher).catch((e) => log(`teacher: own-post identities not read: ${firstLine(e)}`));
       return { ok: own.seconds !== null && other.seconds !== null && !notSent, detail: `on the teacher ${own.seconds ?? "never"} s · on the student ${other.seconds ?? "never"} s${notSent ? " · RoomPostNotSent" : ""}` };
     });
     await row("mention-picked", async () => {
