@@ -1,0 +1,156 @@
+#!/bin/bash
+# The classroom leg: the demo video's flow on two Android emulators, STUDENT (emulator-5576) and TEACHER
+# (emulator-5578), each linked to a Farm runner VTA of its own (the student's serves HCP), both in the lab community C,
+# then what vta-agent-memory v0.8.4-fork.14 adds beyond the video. e2e/classroom/README.md says what it proves, its
+# setup, and why the student phone keeps its link between runs. Rows: link-student and link-teacher here; the rest in
+# run-classroom.mjs (e2e/classroom/plan.mjs ROWS).
+#
+# Every write on the two classroom runners needs Alberto's yes until he lists them as lab agents (README).
+. "$(dirname "$0")/../lib.sh"; gate_env
+# The community admin's credential file (C_ADMIN_CRED_FILE, the shape vtc-admin.mjs holderFromCredential reads), as
+# c_admin passes C_ADMIN_CRED.
+C_ADMIN_CRED=${C_ADMIN_CRED_FILE:-${C_ADMIN_CRED:-}}
+need STUDENT_SLUG STUDENT_DID STUDENT_URL STUDENT_PNM_HOME TEACHER_SLUG TEACHER_DID TEACHER_URL TEACHER_PNM_HOME \
+  C_DID C_NAME C_REST C_ADMIN_CRED PNM_BIN TUTOR_BIN TUTOR_HOME CLASSROOM_SITE_MEDIATOR_DID
+APK=${APK_ON:-}; [ -f "$APK" ] || APK=$APK_OFF
+leg_begin classroom "$(shasum -a 256 "$APK" | cut -c1-12)" "$APK"
+T0=$(stamp)
+STUDENT_AVD=${CLASSROOM_STUDENT_AVD:-Classroom_Student_API_33}
+TEACHER_AVD=${CLASSROOM_TEACHER_AVD:-Classroom_Teacher_API_33}
+CLASS_HOME=$GATE_HOME/classroom
+TEACHER_EMU_STATE=$CLASS_HOME/emu-teacher
+# What the student phone's link is: its VTA and its own admin DID, kept between runs (README).
+PHONE_STATE=$CLASS_HOME/student-phone.json
+TUTOR_RUN_HOME=$TUTOR_HOME/run-$(date -u +%Y%m%dT%H%M%S)
+SITE_PIDS=""
+mkdir -p "$CLASS_HOME" "$TUTOR_RUN_HOME"
+# pnm on each runner, with that runner's own home (its admin identity lives there).
+spnm() { PNM_HOME=$STUDENT_PNM_HOME VTI_SECURE_STORE=file pnm "$STUDENT_SLUG" "$@"; }
+tpnm() { PNM_HOME=$TEACHER_PNM_HOME VTI_SECURE_STORE=file pnm "$TEACHER_SLUG" "$@"; }
+# The community's admin, with the step-up approver when the env names one (room create, members/add).
+cadmin() { VTC_STEPUP_APPROVER_SEED=${CLASSROOM_STEPUP_APPROVER_SEED:-} c_admin "$@"; }
+
+# The student phone's admin DID, from the state file; empty when there is none.
+phone_did() { [ -f "$PHONE_STATE" ] && python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j.get("phoneDid","") if j.get("vtaDid")==sys.argv[2] else "")' "$PHONE_STATE" "$STUDENT_DID" 2>/dev/null; }
+# Whether the student phone is still linked to this VTA: the app installed, and its admin key still on the runner.
+student_linked() {
+  local did; did=$(phone_did)
+  [ -n "$did" ] || return 1
+  adb -s emulator-5576 shell pm list packages "$BID" 2>/dev/null | tr -d '\r' | grep -qx "package:$BID" || return 1
+  spnm acl list --json | node "$E2E/classroom/acl.mjs" has "$did"
+}
+# Every entry made on the student runner since T0 but the phone's own admin key: the Tutor, the schools' readers, a
+# temporary key. Never the phone's key: its link is kept (README). Not keys_since: that takes only phone-labelled keys,
+# and would take the phone's own on a run that linked it.
+student_made_since() {
+  local keep k r i list
+  keep=$(phone_did)
+  [ -n "$keep" ] || { echo "  student keys: NOT cleaned: no phone key on record, so nothing can be told apart from it"; return 1; }
+  list=$(spnm acl list --json | node "$E2E/classroom/acl.mjs" made-since "$T0" "$keep") || { echo "CLEANUP-FAILED $STUDENT_SLUG keys: the ACL list could not be read"; return 1; }
+  for k in $list; do
+    for i in 1 2 3; do r=$(spnm acl delete "$k" | tail -1); echo "$r" | grep -qiE 'deleted|not found' && break; sleep 10; done
+    echo "  $STUDENT_SLUG key ${k:0:28}…: $(echo "$r" | cut -c1-40)"; sleep 2
+  done
+}
+
+fin() {
+  echo "== cleanup $(utc)"
+  local p room did out
+  # The Tutor's processes, if the driver was stopped before its own cleanup (it writes their pids).
+  [ -f "$LEG_DIR/tutor.pids" ] && while read -r p; do [ -n "$p" ] && kill "$p" 2>/dev/null; done < "$LEG_DIR/tutor.pids"
+  for p in $SITE_PIDS; do kill "$p" 2>/dev/null; done
+  # Curator grants (room members/add with curate) taken back, then the class room removed at once.
+  while read -r room did; do
+    echo "  curator …${did: -16} off room …${room: -12}: $(cadmin room-member-remove "$room" "$did" "classroom gate cleanup" | grep -oE -- '-> [0-9]+' | tail -1)"
+  done < <(grep -hE '^CURATOR_GRANT ' "$LEG_DIR/classroom.out" 2>/dev/null | awk '{print $2, $3}' | sort -u)
+  for room in $(grep -hE '^CLASSROOM_ROOM ' "$LEG_DIR/classroom.out" 2>/dev/null | awk '{print $2}' | sort -u); do
+    echo "  room …${room: -12} removed: $(cadmin room-remove "$room" 0 "classroom gate cleanup" | grep -oE -- '-> [0-9]+' | tail -1)"
+  done
+  # Both personas off C.
+  c_members_remove "classroom gate cleanup" "$LEG_DIR/classroom.out"
+  # Keys: the teacher's phone keys as every leg's; on the student runner, all made since T0 but the phone's own.
+  PNM_HOME=$TEACHER_PNM_HOME VTI_SECURE_STORE=file keys_since "$TEACHER_SLUG" "$T0"
+  student_made_since
+  # The teacher's install goes; the student's stays linked (README). Neither screen lock is cleared: each AVD keeps its
+  # PIN and enrolled fingerprint, which clearing the lock would delete.
+  adb -s emulator-5578 uninstall "$BID" >/dev/null 2>&1
+  if ! is_ci; then
+    out=$(EMU_STATE_DIR=$TEACHER_EMU_STATE "$EMU_SH" stop 2>&1 | tail -1); echo "  teacher emulator: $out"
+  fi
+  emu_stop
+}
+LEG_CLEANUP=fin
+
+# ---- the two emulators: the student's by emu.sh as every leg's; the teacher's beside it (EMU_ALONGSIDE)
+AVD=$STUDENT_AVD emu_start 5576
+export EMU_STATE_DIR=$TEACHER_EMU_STATE EMU_ALONGSIDE=emulator-5576
+AVD=$TEACHER_AVD emu_start 5578
+unset EMU_STATE_DIR EMU_ALONGSIDE
+adb -s emulator-5578 uninstall "$BID" >/dev/null 2>&1
+cd "$E2E"
+
+# ---- link-student: once, then kept (README); link-teacher: every run, as the other legs
+link() { # <role> <serial> <avd> <slug> <did> <url> <pnm home> <appium port> <system port> <enrol port>
+  RUNNER_VTA=$4 RUNNER_VTA_DID=$5 RUNNER_VTA_URL=$6 PNM_HOME=$7 VTI_SECURE_STORE=file E2E_APP_ID=$BID PLATFORM=android \
+    ANDROID_APK=$APK ANDROID_UDID=$2 ANDROID_SERIAL=$2 ANDROID_AVD=$3 UDID=$2 APPIUM_PORT=$8 ANDROID_SYSTEM_PORT=$9 \
+    ENROL_PORT=${10} E2E_RELEASE=1 LINK_MODE=manual PNM_BIN=$PNM_BIN E2E_KEEP_APP=1 \
+    galarm 1800 node run-vta-link.js > "$LEG_DIR/link-$1.out" 2>&1
+}
+t=$(date +%s)
+if student_linked; then
+  # Kept linked: the new build goes over it in place (adb install -r keeps the app's data, so its link).
+  adb -s emulator-5576 install -r "$APK" >/dev/null 2>&1 && LS=PASS || LS=FAIL
+  row link-student $LS "already linked to this VTA (its admin key …$(phone_did | tail -c 13) is on the runner); build $( [ $LS = PASS ] && echo "updated in place" || echo "NOT updated: adb install -r failed") · $(( $(date +%s) - t ))s"
+else
+  LINK_T0=$(stamp)
+  adb -s emulator-5576 uninstall "$BID" >/dev/null 2>&1
+  if link student emulator-5576 "$STUDENT_AVD" "$STUDENT_SLUG" "$STUDENT_DID" "$STUDENT_URL" "$STUDENT_PNM_HOME" 4766 8276 8296; then
+    did=$(spnm acl list --json | node "$E2E/classroom/acl.mjs" phone-key "$LINK_T0")
+    if [ -n "$did" ]; then
+      python3 -c 'import json,sys; json.dump({"vtaDid":sys.argv[1],"phoneDid":sys.argv[2],"linkedAt":sys.argv[3]}, open(sys.argv[4],"w"))' "$STUDENT_DID" "$did" "$LINK_T0" "$PHONE_STATE"
+      LS=PASS; row link-student PASS "linked (its admin key …${did: -12}, kept from now on) · $(( $(date +%s) - t ))s"
+    else
+      LS=FAIL; row link-student FAIL "linked, but no phone key since $LINK_T0 on the runner's ACL · $(( $(date +%s) - t ))s"
+    fi
+  else
+    LS=FAIL; row link-student FAIL "$(grep -E '✅|❌' "$LEG_DIR/link-student.out" | tail -1 | cut -c1-140) · $(( $(date +%s) - t ))s"
+  fi
+fi
+t=$(date +%s)
+if link teacher emulator-5578 "$TEACHER_AVD" "$TEACHER_SLUG" "$TEACHER_DID" "$TEACHER_URL" "$TEACHER_PNM_HOME" 4768 8278 8298; then
+  LT=PASS; row link-teacher PASS "$(( $(date +%s) - t ))s"
+else
+  LT=FAIL; row link-teacher FAIL "$(grep -E '✅|❌' "$LEG_DIR/link-teacher.out" | tail -1 | cut -c1-140) · $(( $(date +%s) - t ))s"
+fi
+PHONE_DID=$(phone_did)
+
+# ---- the two school sites (e2e/lab-agent-connect/hcp-site), each one scan, each its own name and time
+start_site() { # <port> <name> <expires-in seconds>
+  mkdir -p "$LEG_DIR/sites/$1"
+  HCP_SITE_PLUGIN=${HCP_SITE_PLUGIN:-$TUTOR_BIN} HCP_SITE_HOME=$LEG_DIR/sites/$1 HCP_SITE_MEDIATOR_DID=$CLASSROOM_SITE_MEDIATOR_DID \
+    HCP_SITE_PORT=$1 HCP_SITE_NAME=$2 HCP_SITE_EXPIRES_IN=$3 node "$E2E/lab-agent-connect/hcp-site/server.mjs" > "$LEG_DIR/site-$1.log" 2>&1 &
+  SITE_PIDS="$SITE_PIDS $!"
+  local i; for i in $(seq 1 20); do curl -fsS "http://127.0.0.1:$1/state.json" >/dev/null 2>&1 && return 0; sleep 1; done
+  echo "site $2 on :$1 did not answer"; return 1
+}
+# Each run's names are its own (a run stamp after the school's), because the student phone keeps earlier runs' readers,
+# revoked, on Your profile, and a reader is found there by its name (hcpAndroid.mjs openAgent).
+RUN_TAG=$(date -u +%m%d-%H%M)
+SCHOOL_A_NAME=${SCHOOL_A_NAME:-Lincoln High School $RUN_TAG}; SCHOOL_B_NAME=${SCHOOL_B_NAME:-Riverside STEM Academy $RUN_TAG}
+SCHOOL_A_EXPIRES_IN=${SCHOOL_A_EXPIRES_IN:-7200}; SCHOOL_B_EXPIRES_IN=${SCHOOL_B_EXPIRES_IN:-3600}
+start_site 8788 "$SCHOOL_A_NAME" "$SCHOOL_A_EXPIRES_IN" || broken "the Lincoln site did not start (site-8788.log)"
+start_site 8789 "$SCHOOL_B_NAME" "$SCHOOL_B_EXPIRES_IN" || broken "the Riverside site did not start (site-8789.log)"
+
+# ---- the driver: every other row
+CLASSROOM_LEG_ROWS="link-student=$LS,link-teacher=$LT" STUDENT_SERIAL=emulator-5576 TEACHER_SERIAL=emulator-5578 \
+  STUDENT_SYSTEM_PORT=8276 TEACHER_SYSTEM_PORT=8278 APPIUM_PORT=4766 PAIR_APPIUM_PORT=4768 PAIR_SYSTEM_PORT=8286 FINGER=1 \
+  E2E_APP_ID=$BID E2E_RELEASE=1 E2E_KEEP_APP=1 E2E_RUN_DIR=$LEG_DIR STUDENT_DID=$STUDENT_DID STUDENT_AVD=$STUDENT_AVD \
+  C_DID=$C_DID C_NAME=$C_NAME C_ADMIN="$C_REST $C_DID $C_ADMIN_CRED" VTC_STEPUP_APPROVER_SEED=${CLASSROOM_STEPUP_APPROVER_SEED:-} \
+  TUTOR_BIN=$TUTOR_BIN TUTOR_HOME=$TUTOR_RUN_HOME GRANTER_DID=$PHONE_DID PHONE_ADMIN_DID=$PHONE_DID \
+  SCHOOL_A_URL=http://127.0.0.1:8788/ SCHOOL_A_NAME="$SCHOOL_A_NAME" SCHOOL_A_EXPIRES_IN=$SCHOOL_A_EXPIRES_IN \
+  SCHOOL_B_URL=http://127.0.0.1:8789/ SCHOOL_B_NAME="$SCHOOL_B_NAME" SCHOOL_B_EXPIRES_IN=$SCHOOL_B_EXPIRES_IN \
+  galarm 7200 node run-classroom.mjs > "$LEG_DIR/classroom.out" 2>&1; drc=$?
+grep -E '^\[e2e\] [0-9:.]+Z == |^FINDING|^MANAGEMENT_CLIENT_NEEDED |^WARN |^CLEANUP ' "$LEG_DIR/classroom.out" | cut -c1-200
+grep -E '^METRIC ' "$LEG_DIR/classroom.out"
+take_rows "$LEG_DIR/classroom.out"
+driver_rc classroom-driver "$drc" "$LEG_DIR/classroom.out"

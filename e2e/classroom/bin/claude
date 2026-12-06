@@ -1,0 +1,4 @@
+#!/bin/sh
+# The classroom leg's stand-in for `claude` (../fake-claude.mjs): put first on PATH, by absolute path, for the Tutor's
+# `vta-agent-memory serve` only (e2e/gate/legs/classroom.sh). Never installed anywhere.
+exec node "$(dirname "$0")/../fake-claude.mjs" "$@"
