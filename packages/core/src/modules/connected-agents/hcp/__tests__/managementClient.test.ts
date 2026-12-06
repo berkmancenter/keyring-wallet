@@ -14,6 +14,7 @@ import {
   managementClientSetPayload,
   MC_ERRORS,
   readManagementClient,
+  removalHours,
   setManagementClient,
 } from '../managementClient'
 import { HCP_MANAGEMENT_CLIENT_GET, HCP_MANAGEMENT_CLIENT_SET } from '../types'
@@ -243,6 +244,35 @@ describe('set', () => {
   it('an answer that is not a store list is unreadable', async () => {
     const { port } = fakePort({ [HCP_MANAGEMENT_CLIENT_SET]: setAnswer({ source: 'config' }) })
     expect(await setManagementClient({ port, session: session() }, 'set')).toEqual({ ok: false, unreadable: true })
+  })
+})
+
+describe('every action', () => {
+  it.each([
+    ['add', { did: PHONE_2 }, { did: PHONE_2, action: 'add' }],
+    ['remove', { did: PHONE_2 }, { did: PHONE_2, action: 'remove' }],
+    ['remove', { did: PHONE_2, compromised: true }, { did: PHONE_2, action: 'remove', compromised: true }],
+    ['primary', { did: PHONE_2 }, { did: PHONE_2, action: 'primary' }],
+    ['cancelRemoval', { did: PHONE_2 }, { did: PHONE_2, action: 'cancelRemoval' }],
+    ['remove', {}, { did: PHONE, action: 'remove' }],
+  ] as const)('%s sends exactly its members, valid against the spec', async (action, options, sent) => {
+    const { port, sent: log } = fakePort({
+      [HCP_MANAGEMENT_CLIENT_SET]: setAnswer({ keys: [key(PHONE, PHONE), key(PHONE_2, PHONE)] }),
+    })
+    const result = await setManagementClient({ port, session: session() }, action, options)
+    expect(result.ok).toBe(true)
+    expect(log[0].payload).toEqual(sent)
+    expect(setRequest(log[0].payload)).toBe(true)
+  })
+  it('a compromised mark is never sent with another action', () => {
+    expect(managementClientSetPayload({ action: 'add', did: PHONE_2, compromised: true })).toEqual({
+      did: PHONE_2,
+      action: 'add',
+    })
+  })
+  it('the wait is shown in whole hours, at least one', () => {
+    expect(removalHours({ removalDelaySeconds: 86400 })).toBe(24)
+    expect(removalHours({ removalDelaySeconds: 60 })).toBe(1)
   })
 })
 

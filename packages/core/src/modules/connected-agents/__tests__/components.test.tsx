@@ -540,6 +540,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/YourProfileScreen.tsx -> components/ManagementClientCard',
       'screens/agents/YourProfileScreen.tsx -> components/MemoryAccessRow',
       'screens/agents/YourProfileScreen.tsx -> hcp/hooks',
+      'screens/agents/YourProfileScreen.tsx -> hcp/managementClient',
       'screens/agents/YourProfileScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/YourProfileScreen.tsx -> hcp/screens/useHcpCopy',
       'screens/agents/YourProfileScreen.tsx -> hcp/status',

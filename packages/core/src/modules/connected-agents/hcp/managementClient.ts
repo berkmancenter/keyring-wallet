@@ -13,6 +13,7 @@
  *
  * @module connected-agents/hcp/managementClient
  */
+import type { AgentDevice } from '../../trust-tasks/module/vtaDevices'
 import type { VtaSession } from '../services'
 
 import { HCP_MANAGEMENT_CLIENT_GET, HCP_MANAGEMENT_CLIENT_SET } from './types'
@@ -286,3 +287,25 @@ export async function ensureManagementClient(deps: McDeps, options: { firstSet?:
     },
   }
 }
+
+/** A phone the person can add: an unrestricted administrator of the agent that is not on the list (`set` and `add` refuse any other). */
+export interface McCandidate {
+  did: string
+  /** What to call it: its device name, the access list's label, or none (the caller shortens the DID). */
+  name?: string
+}
+
+/**
+ * The ACL admins (`listAgentDevices`) that can be added: full administrators, not revoked, not this phone, not
+ * already listed. A removal that waits does not hide a key: it is still listed.
+ */
+export function addCandidates(devices: readonly AgentDevice[], keys: readonly McKey[], phone?: string): McCandidate[] {
+  const listed = new Set(keys.map((key) => key.did))
+  return devices
+    .filter((d) => !d.limitedAccess && !d.accessRevoked && !d.isThisPhone && d.did !== phone && !listed.has(d.did))
+    .map((d) => ({ did: d.did, ...(d.displayName || d.label ? { name: d.displayName ?? d.label } : {}) }))
+}
+
+/** The removal delay in whole hours, at least 1, for the sentence "stays for N hours". */
+export const removalHours = (state: Pick<McState, 'removalDelaySeconds'>): number =>
+  Math.max(1, Math.round(state.removalDelaySeconds / 3600))

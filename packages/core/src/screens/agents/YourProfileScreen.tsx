@@ -30,6 +30,7 @@
  * Registered only when `isHcpEnabled()`, which is also when `ConnectedAgentsRoot` mounts the HCP ports, and opened only
  * where the VTA serves HCP (the AI agents' row and My VTA's).
  */
+import { useAgent } from '@bifold/react-hooks'
 import { useIsFocused } from '@react-navigation/native'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
@@ -41,6 +42,7 @@ import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks
 import MemoryAccessRow from '../../modules/connected-agents/components/MemoryAccessRow'
 import ManagementClientCard from '../../modules/connected-agents/components/ManagementClientCard'
 import { useHcpActions, useHcpConnections, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
+import { type McCandidate, addCandidates } from '../../modules/connected-agents/hcp/managementClient'
 import { useManagementClient } from '../../modules/connected-agents/hcp/useManagementClient'
 import HcpRevokeSheet from '../../modules/connected-agents/hcp/screens/HcpRevokeSheet'
 import { useHcpCopy } from '../../modules/connected-agents/hcp/screens/useHcpCopy'
@@ -52,6 +54,7 @@ import { belongsToOtherVta } from '../../modules/connected-agents/revoke'
 import ProfileNoteDeleteSheet from '../../modules/connected-agents/screens/ProfileNoteDeleteSheet'
 import YourProfileView, { type ProfileNote } from '../../modules/connected-agents/screens/YourProfileView'
 import type { AgentConnection } from '../../modules/connected-agents/types'
+import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 
 import { formatAgentTime } from './AgentDetailsScreen'
@@ -179,6 +182,18 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
   // The keys that answer for the person; asked here too (the AI agents tab asks first), and again on each pull.
   const mc = useManagementClient()
   const { session: mcSession } = useHcpPorts()
+  const { agent } = useAgent()
+  const mcLive = useLive()
+  // The phones that can be added: the agent's full administrators not on the list (read when "Add a phone" opens).
+  const [mcCandidates, setMcCandidates] = useState<McCandidate[] | 'failed' | undefined>()
+  const mcState = mc.view.phase === 'done' && 'state' in mc.view.result ? mc.view.result.state : undefined
+  const openAdd = useCallback(async () => {
+    setMcCandidates(undefined)
+    const devices = agent ? await vtaAgent.agentDevices(agent).catch(() => undefined) : undefined
+    if (!mcLive.current) return
+    const phone = mcSession?.getState?.().managerDid
+    setMcCandidates(devices ? addCandidates(devices, mcState?.keys ?? [], phone) : 'failed')
+  }, [agent, mcSession, mcState, mcLive])
   const hcpWords = useHcpCopy()
   const notes = useProfileNotes()
   const deletes = useProfileNoteDelete(notes.management, notes.deleted)
@@ -295,6 +310,13 @@ const YourProfileScreen: React.FC<YourProfileScreenProps> = ({ navigation }) => 
             failure={mc.failure}
             onNamePhone={() => void mc.nameThisPhone()}
             onTryAgain={() => void mc.refresh()}
+            busy={mc.busy}
+            candidates={mcCandidates}
+            onOpenAdd={() => void openAdd()}
+            onAdd={(did) => void mc.change('add', did)}
+            onRemove={(did, options) => void mc.change('remove', did, options)}
+            onMakeMain={(did) => void mc.change('primary', did)}
+            onCancelRemoval={(did) => void mc.change('cancelRemoval', did)}
             formatTime={(iso) => formatAgentTime(Date.parse(iso))}
           />
         }

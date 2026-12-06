@@ -387,7 +387,7 @@ const LaneChecking: React.FC = () => {
 const HcpLaneList: React.FC<AiAgentsScreenProps> = (props) => {
   const { navigation } = props
   const pairCommand = usePairCommand()
-  // Where the VTA names no Management Client, this phone is named (once per VTA per run); nothing is drawn from it here.
+  // Asks for the Management Client once per VTA; nothing is sent by it and nothing is drawn from it here (the card on Your profile offers naming this phone).
   useManagementClient()
   const [scanning, setScanning] = useState(false)
   useHoldsAgentCode(scanning)

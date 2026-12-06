@@ -1,38 +1,56 @@
 /**
- * The Management Client as the screens draw it: asked once when the HCP lane is shown (`ensureManagementClient`, which
- * names this phone where the VTA names none), read again on request. The first `set` is tried once per VTA per run: a
- * refusal is shown with its reason, and the person's "Make this phone answer for you" tries again, never a loop.
+ * The Management Client as the screens draw it: asked when the HCP lane is shown (`ensureManagementClient` with
+ * `firstSet: false`, which never sends a `set` by itself), read again on request. Naming this phone is the person's own
+ * tap on "Make this phone answer for you" (`nameThisPhone`); add, remove, make main and cancel removal are `change`.
+ * One ask per VTA is shared by every screen.
  *
  * @module connected-agents/hcp/useManagementClient
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { type McEnsure, ensureManagementClient, setManagementClient, type McSetResult } from './managementClient'
 import { useHcpPorts } from './hooks'
+import {
+  type McAction,
+  type McChange,
+  type McEnsure,
+  type McSetResult,
+  ensureManagementClient,
+  setManagementClient,
+} from './managementClient'
 
-/** The VTAs whose first set was tried in this run, and the asks in flight (one per VTA, shared by every screen). */
-const tried = new Set<string>()
+/** The asks in flight (one per VTA, shared by every screen). */
 const inFlight = new Map<string, Promise<McEnsure>>()
 
-/** For tests: forget what this run tried. */
+/** For tests: forget what is in flight. */
 export function resetManagementClientRun(): void {
-  tried.clear()
   inFlight.clear()
 }
 
 export type McView = { phase: 'checking' } | { phase: 'done'; result: McEnsure }
+type Failure = Exclude<McSetResult, { ok: true }>
 
 export function useManagementClient(enabled = true): {
   view: McView
-  failure: Exclude<McSetResult, { ok: true }> | undefined
+  failure: Failure | undefined
+  /** A `set` is on its way: the card offers no second tap. */
+  busy: boolean
   refresh: () => Promise<void>
   /** "Make this phone answer for you": one `set`, then asked again. */
   nameThisPhone: () => Promise<McSetResult | undefined>
+  /** One change to the list (`add`, `remove`, `primary`, `cancelRemoval`); the list shown is the answer's. */
+  change: (
+    action: Exclude<McAction, 'set'>,
+    did: string,
+    options?: Pick<McChange, 'compromised'>
+  ) => Promise<McSetResult | undefined>
 } {
   const { port, session, vtaDid } = useHcpPorts()
   const [view, setView] = useState<McView>({ phase: 'checking' })
-  // Why the person's own "Make this phone answer for you" was refused, kept until the next try.
-  const [failure, setFailure] = useState<Exclude<McSetResult, { ok: true }> | undefined>()
+  // Why the person's own tap was refused, kept until the next try.
+  const [failure, setFailure] = useState<Failure | undefined>()
+  const [busy, setBusy] = useState(false)
+  // A ref as well: two taps in one frame must send one `set`.
+  const sending = useRef(false)
   const live = useRef(true)
   useEffect(() => {
     live.current = true
@@ -43,13 +61,7 @@ export function useManagementClient(enabled = true): {
   const key = vtaDid ?? ''
   const ask = useCallback(async (): Promise<void> => {
     const running = inFlight.get(key)
-    const run =
-      running ??
-      (async () => {
-        const firstSet = !tried.has(key)
-        tried.add(key)
-        return ensureManagementClient({ port, session }, { firstSet })
-      })()
+    const run = running ?? ensureManagementClient({ port, session }, { firstSet: false })
     if (!running) {
       inFlight.set(key, run)
       void run.then(
@@ -63,11 +75,29 @@ export function useManagementClient(enabled = true): {
   useEffect(() => {
     if (enabled) void ask()
   }, [enabled, ask])
-  const nameThisPhone = useCallback(async () => {
-    const result = await setManagementClient({ port, session }, 'set').catch(() => undefined)
-    if (live.current) setFailure(result && !result.ok ? result : undefined)
-    await ask()
-    return result
-  }, [port, session, ask])
-  return { view, failure, refresh: ask, nameThisPhone }
+  const send = useCallback(
+    async (action: McAction, options: Partial<Omit<McChange, 'action'>> = {}) => {
+      if (sending.current) return undefined
+      sending.current = true
+      setBusy(true)
+      const result = await setManagementClient({ port, session }, action, options).catch(() => undefined)
+      if (live.current) {
+        setFailure(result && !result.ok ? result : undefined)
+      }
+      // The list is read again after every try, so what is drawn is the VTA's, not a guess.
+      inFlight.delete(key)
+      await ask()
+      sending.current = false
+      if (live.current) setBusy(false)
+      return result
+    },
+    [port, session, ask, key]
+  )
+  const nameThisPhone = useCallback(() => send('set'), [send])
+  const change = useCallback(
+    (action: Exclude<McAction, 'set'>, did: string, options: Pick<McChange, 'compromised'> = {}) =>
+      send(action, { did, ...options }),
+    [send]
+  )
+  return { view, failure, busy, refresh: ask, nameThisPhone, change }
 }
