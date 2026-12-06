@@ -20,8 +20,10 @@
  *
  * Environment: VTA_DID (the lab VTA), PAIR_BIN (the plugin's built binary), PAIR_HOME (a home of its own for the
  * plugin: its config and session store), ANDROID_UDID (the lab's emulator), FINGER (the enrolled finger, default 1),
- * AGENT_NAME (default "Lab agent"), GRANTER_DID or ADMIN_SEED_FILE and VTA_BASE_URL (the granter, above), and the
- * harness's usual ones (APPIUM_PORT, E2E_RUN_DIR, E2E_APP_ID).
+ * AGENT_NAME (default "Lab agent"), GRANTER_DID or ADMIN_SEED_FILE and VTA_BASE_URL (the granter, above), DEVICE_PIN
+ * with USE_PIN_AT ("x,y": the system prompt's Use PIN button, lib/fingerprint.mjs pinCommands) to answer the prompt
+ * with the device PIN first and touch the fingerprint only if it stays up (lab.config.json emulator.promptAnswer), and
+ * the harness's usual ones (APPIUM_PORT, E2E_RUN_DIR, E2E_APP_ID).
  *
  * Output: `LAB-PAIR <json>` on its last line and pair-result.json in the run directory, with the terminal's text in
  * pair-terminal.txt. Exit 0 paired; 3 when the pairing waits on the local lab community (the phone holds no persona,
@@ -36,7 +38,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { GRANTER_DEVIATION, granterArgs, granterFromTerminal, granterSource, pluginEnv, readPhoneAdmin } from "./lab-agent-connect/lib/chat.mjs";
-import { attendedOnly, authWindowIn, touchCommands } from "./lab-agent-connect/lib/fingerprint.mjs";
+import { attendedOnly, authWindowIn, pinCommands, touchCommands } from "./lab-agent-connect/lib/fingerprint.mjs";
 import { linkFrom, nextAfterLink, readPairOutput } from "./lab-agent-connect/lib/pairOutput.mjs";
 import { printFailure, printSuccess } from "./lib/banner.js";
 import { androidCaps } from "./lib/config.js";
@@ -51,6 +53,8 @@ const PAIR_HOME = process.env.PAIR_HOME;
 const SERIAL = process.env.ANDROID_UDID || "";
 const FINGER = process.env.FINGER || "1";
 const AGENT_NAME = process.env.AGENT_NAME || "Lab agent";
+const DEVICE_PIN = process.env.DEVICE_PIN || "";
+const USE_PIN_AT = process.env.USE_PIN_AT ? process.env.USE_PIN_AT.split(",").map(Number) : null;
 const GRANTER = { given: process.env.GRANTER_DID || "", adminSeedFile: process.env.ADMIN_SEED_FILE || "", baseUrl: process.env.VTA_BASE_URL || "" };
 
 const result = { outcome: "failed", numberAsked: null, numberTyped: null, flow: null, granterDid: null, granterSource: null, notes: [] };
@@ -153,6 +157,18 @@ async function approveWithFingerprint(d) {
     const win = authWindowIn(adb("shell", "dumpsys", "window", "windows"));
     if (win) {
       await sleep(2500);
+      if (DEVICE_PIN && USE_PIN_AT) {
+        // The device PIN first (its gatekeeper token always matches the owner-confirm key); the finger only if it stays.
+        for (const c of pinCommands(SERIAL, DEVICE_PIN, USE_PIN_AT)) {
+          execFileSync("adb", c, { timeout: 30000 });
+          await sleep(1500);
+        }
+        await sleep(2000);
+        if (!authWindowIn(adb("shell", "dumpsys", "window", "windows"))) {
+          touched++;
+          continue;
+        }
+      }
       const [touch, lift] = touchCommands(SERIAL, FINGER);
       execFileSync("adb", touch, { timeout: 30000 });
       await sleep(1000);
