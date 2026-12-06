@@ -20,8 +20,10 @@
  *
  * Environment: VTA_DID (the lab VTA), PAIR_BIN (the plugin's built binary), PAIR_HOME (a home of its own for the
  * plugin: its config and session store), ANDROID_UDID (the lab's emulator), FINGER (the enrolled finger, default 1),
- * AGENT_NAME (default "Lab agent"), GRANTER_DID or ADMIN_SEED_FILE and VTA_BASE_URL (the granter, above), and the
- * harness's usual ones (APPIUM_PORT, E2E_RUN_DIR, E2E_APP_ID).
+ * AGENT_NAME (default "Lab agent"), GRANTER_DID or ADMIN_SEED_FILE and VTA_BASE_URL (the granter, above), DEVICE_PIN
+ * with USE_PIN_AT ("x,y": the system prompt's Use PIN button, lib/fingerprint.mjs pinCommands) to answer the prompt
+ * with the device PIN first and touch the fingerprint only if it stays up (lab.config.json emulator.promptAnswer), and
+ * the harness's usual ones (APPIUM_PORT, E2E_RUN_DIR, E2E_APP_ID).
  *
  * Output: `LAB-PAIR <json>` on its last line and pair-result.json in the run directory, with the terminal's text in
  * pair-terminal.txt. Exit 0 paired; 3 when the pairing waits on the local lab community (the phone holds no persona,
@@ -36,7 +38,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { GRANTER_DEVIATION, granterArgs, granterFromTerminal, granterSource, pluginEnv, readPhoneAdmin } from "./lab-agent-connect/lib/chat.mjs";
-import { attendedOnly, authWindowIn, touchCommands } from "./lab-agent-connect/lib/fingerprint.mjs";
+import { attendedOnly, authWindowIn, pinCommands, touchCommands } from "./lab-agent-connect/lib/fingerprint.mjs";
 import { linkFrom, nextAfterLink, readPairOutput } from "./lab-agent-connect/lib/pairOutput.mjs";
 import { printFailure, printSuccess } from "./lib/banner.js";
 import { androidCaps } from "./lib/config.js";
@@ -51,6 +53,8 @@ const PAIR_HOME = process.env.PAIR_HOME;
 const SERIAL = process.env.ANDROID_UDID || "";
 const FINGER = process.env.FINGER || "1";
 const AGENT_NAME = process.env.AGENT_NAME || "Lab agent";
+const DEVICE_PIN = process.env.DEVICE_PIN || "";
+const USE_PIN_AT = process.env.USE_PIN_AT ? process.env.USE_PIN_AT.split(",").map(Number) : null;
 const GRANTER = { given: process.env.GRANTER_DID || "", adminSeedFile: process.env.ADMIN_SEED_FILE || "", baseUrl: process.env.VTA_BASE_URL || "" };
 
 const result = { outcome: "failed", numberAsked: null, numberTyped: null, flow: null, granterDid: null, granterSource: null, notes: [] };
@@ -72,6 +76,9 @@ async function connectScreen(d) {
     if (await existsTestId(d, "AgentNoPersona", 500)) return "noPersona";
     if (await existsTestId(d, "AgentNoVta", 500)) return "noVta";
     if (await existsTestId(d, "AgentPersonasUnread", 500)) return "personasUnread";
+    // On a VTA serving HCP, "Connect an agent" opens one scanner first and the code decides the path (AiAgentsScreen's
+    // HcpLaneList, openConnectFor): a pairing link then opens "Connect an agent" with the link, whose form asks the name.
+    if (await existsTestId(d, "ConnectScan", 500)) return "scan";
   }
   return "checking";
 }
@@ -153,6 +160,18 @@ async function approveWithFingerprint(d) {
     const win = authWindowIn(adb("shell", "dumpsys", "window", "windows"));
     if (win) {
       await sleep(2500);
+      if (DEVICE_PIN && USE_PIN_AT) {
+        // The device PIN first (its gatekeeper token always matches the owner-confirm key); the finger only if it stays.
+        for (const c of pinCommands(SERIAL, DEVICE_PIN, USE_PIN_AT)) {
+          execFileSync("adb", c, { timeout: 30000 });
+          await sleep(1500);
+        }
+        await sleep(2000);
+        if (!authWindowIn(adb("shell", "dumpsys", "window", "windows"))) {
+          touched++;
+          continue;
+        }
+      }
       const [touch, lift] = touchCommands(SERIAL, FINGER);
       execFileSync("adb", touch, { timeout: 30000 });
       await sleep(1000);
@@ -174,7 +193,11 @@ try {
   if (process.env.E2E_KEEP_STATE !== "1") throw new Error("driver: E2E_KEEP_STATE=1 is required: the install is the linked one from the link step");
 
   await ensureAppium();
-  d = await createSession("android", { ...androidCaps(), "appium:fullReset": false, "appium:noReset": true, "appium:enforceAppInstall": false });
+  // The install is the linked one (E2E_KEEP_STATE=1): attach to it, with no `app` capability, so no APK path is needed
+  // or checked (lib/config.js's default is a debug build's path, absent on a gate Mac: the classroom leg's run 6).
+  const caps = { ...androidCaps(), "appium:fullReset": false, "appium:noReset": true, "appium:enforceAppInstall": false };
+  delete caps["appium:app"];
+  d = await createSession("android", caps);
   await waitForTestId(d, "EnterPIN", 120000).catch(() => undefined);
   await unlockIfLocked(d);
   // Agent connect is on in every build (2026-12-02): no Developer switch to turn on.
@@ -191,10 +214,13 @@ try {
     result.why = "waits on the local lab community: the phone holds no persona, and a phone gets one only by joining a community (companion 2026-11-28-al-2, finding 8)";
     throw Object.assign(new Error(result.why), { waits: true });
   }
-  if (screen !== "form") throw new Error(`"Connect an agent" shows ${screen}, not the form`);
-  await typeInto(d, "ConnectAgentName", AGENT_NAME);
-  await tapTestId(d, "ConnectAgentContinue", 30000);
-  await waitForTestId(d, "ConnectScan", 60000);
+  if (screen !== "form" && screen !== "scan") throw new Error(`"Connect an agent" shows ${screen}, not the form or the scanner`);
+  result.order = screen === "scan" ? "scanner, then name (HCP lane)" : "name, then scanner";
+  if (screen === "form") {
+    await typeInto(d, "ConnectAgentName", AGENT_NAME);
+    await tapTestId(d, "ConnectAgentContinue", 30000);
+    await waitForTestId(d, "ConnectScan", 60000);
+  }
 
   // 2. The owner runs the command in their terminal; it prints the link (and, on the deviceEnrol path, the number).
   const granterDid = await findGranter();
@@ -217,6 +243,11 @@ try {
   await tapTestId(d, "ConnectScanPaste", 30000);
   await typeInto(d, "ConnectScanLink", printed.link);
   await tapTestId(d, "ConnectScanLinkContinue", 30000);
+  // HCP lane: the link came first, so the name is asked now; Continue then uses the given link (no second scanner).
+  if (screen === "scan") {
+    await typeInto(d, "ConnectAgentName", AGENT_NAME);
+    await tapTestId(d, "ConnectAgentContinue", 30000);
+  }
 
   // 4. The number: typed from the terminal when the phone asks for it, and never otherwise.
   const after = await afterLinkScreen(d);

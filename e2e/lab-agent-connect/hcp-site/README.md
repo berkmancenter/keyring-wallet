@@ -45,6 +45,27 @@ The site has no VTA of its own: each visit uses the address the phone names, or 
 the environment only, never in this repository. Each visit gets a new home folder under `HCP_SITE_HOME`. One visit runs at a time, because only one CLI process can connect as the
 site's HCP identity.
 
+## As a made-up school (the demo video's site)
+
+Set any `SCHOOL_*` and the site becomes a fictional school's enrollment form (`school.mjs`):
+
+1. **Fill with Keyring** starts the one scan.
+2. Once the person approves, the form fills from what the site read of their profile. Each field shows the note it came from.
+3. **Submit application** (`POST /submit`) is accepted only while access lasts, and only when every field has a value. Nothing is sent anywhere.
+
+`/state.json` gives the form as `fields` (`{ name, label, value, source }`) and the last Submit as `submitted` (`{ accepted, at, why?, fields }`). The page still says "Test site, not OAuth" and that its data is made up.
+
+| Setting | What |
+| --- | --- |
+| `SCHOOL_NAME` | the school's name; the same as `HCP_SITE_NAME`, which wins when both are set |
+| `SCHOOL_EXPIRES` | how long it asks to read, in seconds; the same as `HCP_SITE_EXPIRES_IN`, which wins when both are set |
+| `SCHOOL_PURPOSE_TEXT` | the purpose words the phone shows (`--purpose-description`) |
+| `SCHOOL_FIELDS` | the form's fields: name, grade, courses, activities, awards (default name,grade,courses) |
+| `SCHOOL_PROGRAM`, `SCHOOL_INITIALS`, `SCHOOL_COLOR`, `SCHOOL_ACCENT`, `SCHOOL_TOWN` | its look |
+| `HCP_SITE_FROM_SITE=1` | the code carries the site marker (`--from-site`) |
+
+e2e/gate/legs/classroom.sh starts two schools this way, with the video's settings.
+
 ## How it reads the CLI
 
 - **One scan's code:** its `link` line on stderr, before any event. The phone's answer: on yes, `link-shown` with the

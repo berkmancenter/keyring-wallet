@@ -1,0 +1,282 @@
+#!/usr/bin/env node
+/**
+ * The classroom leg's stand-in for `claude`: the Tutor agent's model, for a gate run that must not bill a model account
+ * or depend on one. The plugin (vta-agent-memory v0.8.4-fork.14, tag object 59d342e0, commit 2ea79e7c) runs `claude`
+ * from PATH in two places, and this answers both through the same MCP server the real model would use, nothing else.
+ *
+ * 1. A headless ROOM turn of `serve` (src/room_turns.rs `TurnRunner { program: "claude" }`, src/room_server.rs
+ *    `room_turn_command_with`):
+ *
+ *      claude --strict-mcp-config --mcp-config <room-session/mcp.json> --tools "" --disable-slash-commands
+ *             --settings <room-session/settings.json>
+ *             --allowedTools mcp__vta-memory-room__room_inbox,mcp__vta-memory-room__room_reply
+ *             --output-format text -p "New room events are waiting. Call room_inbox, then answer each …"
+ *
+ *    with its environment cleared down to PATH, HOME, USER, … (room_server.rs PASSED_ENV). The config names one server,
+ *    `vta-memory-room` (`<plugin> serve --room --config <c> --no-channel`). This calls `room_inbox` (no arguments: a
+ *    text block holding a JSON array of `{ seq, id, kind, content, senderRole? }`, channel.rs `event_view`), then
+ *    `room_reply { mention: <the event's id>, text: ROOM_ANSWER }` once per event (room_server.rs `RoomReplyParams`:
+ *    exactly `mention` and `text`, deny_unknown_fields). The id "room-other:unreadable" cannot be answered and is passed
+ *    over.
+ *
+ * 2. A private CHAT turn of `daemon --provider claude` (src/daemon.rs `CommandHost`, src/provider.rs `PROVIDERS`):
+ *
+ *      claude -p --output-format text --strict-mcp-config --allowedTools=mcp__vta-memory --mcp-config <daemon-turn/mcp.json>
+ *
+ *    with the event as a plain prompt on stdin (daemon.rs `turn_prompt`: the instructions, then `kind:`, `senderRole:`
+ *    and `fromDid:` lines, then the fenced message) and its stdout sent to the owner's Keyring as the reply (only for
+ *    the owner's chat). The config names `vta-memory` (`<plugin> memory-bridge --config <c>`, the daemon's own memory
+ *    tools, src/turn_memory.rs). A message about the homework calls `memory_recall { query: "homework", sources:
+ *    ["rooms"] }` (server.rs `RecallParams`) and writes what it returned to the log, so the driver can see what recall
+ *    over the offered room gave (PR #116); any other message calls `suggest_note { text: SUGGESTION }` (server.rs
+ *    `SuggestNoteParams`), which sends the phone an "Add to my profile?" card. A control event (kind not chat) gets
+ *    no tool call and no answer.
+ *
+ * A server that cannot be started or lacks the tools it needs ends the turn with exit 1, so the plugin logs it as a turn
+ * that did not answer, as it would a real failure; otherwise exit 0.
+ *
+ * What it did goes to stdout and is appended to $HOME/classroom-fake-claude.log ($HOME is passed through in both cases
+ * and is the Tutor's plugin home), where the driver reads it. It answers fixed texts whatever was asked: the leg proves
+ * the paths (mention → plugin → turn → reply on both phones; chat → suggestion → Add), not a model.
+ *
+ * @module e2e/classroom/fake-claude
+ */
+import { appendFileSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { resultText, startMcpServer } from "./mcpStdio.mjs";
+
+/** The room reply the stand-in posts. The driver looks for exactly this text on both phones. */
+export const ROOM_ANSWER = "Stand-in Tutor: the homework is chapter 3, questions 1-5, due Friday.";
+/** The profile note the stand-in suggests in the private chat (CH2). The driver looks for it on the phone. */
+export const SUGGESTION = "Grade: 10th grade. Activities: violin in the school orchestra.";
+/** The private chat answer after suggesting the note. */
+export const CHAT_ANSWER = "Stand-in Tutor: thanks! I suggested a note for your profile.";
+/** The start of the private chat answer to the homework question (PR #116); what recall found follows it. */
+export const RECALL_ANSWER = "Stand-in Tutor: from your rooms:";
+/** The room server's name in the plugin's room-turn configuration (room_server.rs ROOM_SERVER). */
+export const ROOM_SERVER = "vta-memory-room";
+/** The memory server's name in a daemon turn's configuration (turn_memory.rs SERVER). */
+export const MEMORY_SERVER = "vta-memory";
+/** The room server's two tools (room_server.rs ROOM_TOOLS). */
+export const ROOM_TOOLS = Object.freeze(["room_inbox", "room_reply"]);
+/** An event id the room server shows for another member's line it cannot vouch for: never answerable. */
+export const UNREADABLE = "room-other:unreadable";
+
+/** Flags of `claude` that take a value (as the plugin passes them); `-p`/`--print` takes none. */
+const VALUE_FLAGS = new Set(["--mcp-config", "--tools", "--settings", "--allowedTools", "--output-format", "--model"]);
+
+/**
+ * What a `claude` argv says: the MCP config file, the allowed tools, and the prompt (the positional argument after the
+ * flags; none when it comes on stdin, as a daemon turn's does). `--flag=value` and `--flag value` are both read.
+ */
+export function parseArgs(argv) {
+  const out = { mcpConfig: null, prompt: null, allowedTools: [], strict: false, print: false };
+  const take = (flag, value) => {
+    if (flag === "--mcp-config") out.mcpConfig = value ?? null;
+    else if (flag === "--allowedTools") out.allowedTools.push(...String(value ?? "").split(",").filter(Boolean));
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const eq = a.startsWith("--") ? a.indexOf("=") : -1;
+    if (eq > 0) take(a.slice(0, eq), a.slice(eq + 1));
+    else if (VALUE_FLAGS.has(a)) take(a, argv[++i]);
+    else if (a === "-p" || a === "--print") out.print = true;
+    else if (a === "--strict-mcp-config") out.strict = true;
+    else if (!a.startsWith("-") && out.prompt === null) out.prompt = a;
+  }
+  return out;
+}
+
+/** The server an MCP configuration names: `want` when there, else the only one; or throws. */
+export function pickServer(config, want = ROOM_SERVER) {
+  const servers = config?.mcpServers ?? {};
+  const names = Object.keys(servers);
+  const name = servers[want] ? want : names.length === 1 ? names[0] : null;
+  if (!name) throw new Error(`the MCP configuration names no ${want} server (it names: ${names.join(", ") || "none"})`);
+  const s = servers[name];
+  if (typeof s?.command !== "string" || !s.command) throw new Error(`the ${name} server has no command`);
+  return { name, command: s.command, args: Array.isArray(s.args) ? s.args.map(String) : [], env: s.env ?? {} };
+}
+
+/** Which turn this is, from its MCP configuration: "room" (`vta-memory-room`) or "chat" (`vta-memory`). */
+export function turnKind(config) {
+  const names = Object.keys(config?.mcpServers ?? {});
+  if (names.includes(ROOM_SERVER)) return "room";
+  if (names.includes(MEMORY_SERVER)) return "chat";
+  throw new Error(`the MCP configuration names neither ${ROOM_SERVER} nor ${MEMORY_SERVER} (it names: ${names.join(", ") || "none"})`);
+}
+
+/** The events `room_inbox` answered (its text block: a JSON array), or throws naming what came back instead. */
+export function inboxEvents(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`room_inbox did not answer a JSON list: ${String(text).slice(0, 200)}`);
+  }
+  if (!Array.isArray(parsed)) throw new Error(`room_inbox did not answer a list: ${String(text).slice(0, 200)}`);
+  return parsed;
+}
+
+/** The events a reply can name: an id the room server will take (never the unreadable stand-in). */
+export const answerable = (events) => events.filter((e) => typeof e?.id === "string" && e.id && e.id !== UNREADABLE);
+
+/**
+ * A daemon turn's prompt (daemon.rs `turn_prompt`) read back: its `kind:`, `senderRole:` and `fromDid:` header lines
+ * and the message under them.
+ */
+export function readPrompt(prompt) {
+  const text = String(prompt ?? "");
+  const header = (k) => text.match(new RegExp(`^${k}: (.*)$`, "m"))?.[1]?.trim() ?? null;
+  const at = text.search(/^fromDid: .*$/m);
+  const message = at < 0 ? text : text.slice(at).split("\n").slice(1).join("\n").trim();
+  return { kind: header("kind"), senderRole: header("senderRole"), fromDid: header("fromDid"), message };
+}
+
+/** What a chat turn does with a message: "recall" for the homework question (PR #116), "suggest" for anything else. */
+export const chatAction = (message) => (/homework/i.test(String(message)) ? "recall" : "suggest");
+
+/** The texts recall returned that hold `needle`, from its JSON text (any depth); [] when none or unreadable. */
+export function recallTexts(text, needle = "") {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const out = [];
+  const walk = (v) => {
+    if (typeof v === "string") {
+      if (!needle || v.toLowerCase().includes(needle.toLowerCase())) out.push(v);
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(parsed);
+  return out;
+}
+
+async function withServer({ server, env, spawn, timeoutMs, say }, fn) {
+  say(`${server.name}: ${server.command} ${server.args.join(" ")}`);
+  const mcp = startMcpServer({ command: server.command, args: server.args, env: { ...env, ...server.env }, spawn, timeoutMs });
+  try {
+    await mcp.initialize("classroom-fake-claude");
+    const listed = await mcp.request("tools/list", {});
+    return await fn(mcp, (listed?.tools ?? []).map((t) => t.name));
+  } finally {
+    await mcp.close();
+  }
+}
+
+const need = (names, wanted, server) => {
+  const missing = wanted.filter((t) => !names.includes(t));
+  if (missing.length) throw new Error(`the ${server} server offers no ${missing.join(" or ")} (it offers: ${names.join(", ") || "nothing"})`);
+};
+
+/** A room turn: read the inbox, reply once to each event it can answer. Resolves to `{ kind, events, replies }`. */
+async function roomTurn(io) {
+  return withServer(io, async (mcp, names) => {
+    need(names, ROOM_TOOLS, ROOM_SERVER);
+    const inbox = await mcp.request("tools/call", { name: "room_inbox", arguments: {} });
+    const events = inboxEvents(resultText(inbox));
+    io.say(`room_inbox: ${events.length} event(s)${events.length ? `: ${events.map((e) => `${e.id} "${String(e.content ?? "").slice(0, 80)}"`).join("; ")}` : ""}`);
+    const replies = [];
+    for (const e of answerable(events)) {
+      try {
+        const r = await mcp.request("tools/call", { name: "room_reply", arguments: { mention: e.id, text: ROOM_ANSWER } });
+        const said = resultText(r);
+        const ok = r?.isError !== true;
+        replies.push({ mention: e.id, ok, said });
+        io.say(`room_reply ${e.id}: ${ok ? "queued" : "refused"} ${said.replace(/\s+/g, " ").slice(0, 160)}`);
+      } catch (err) {
+        replies.push({ mention: e.id, ok: false, said: String(err.message) });
+        io.say(`room_reply ${e.id}: refused: ${err.message}`);
+      }
+    }
+    io.say(`turn done: ${replies.filter((r) => r.ok).length} repl${replies.length === 1 ? "y" : "ies"} queued of ${replies.length}`);
+    return { kind: "room", events, replies, answer: "" };
+  });
+}
+
+/** A daemon chat turn: suggest a note, or recall the rooms; resolves to `{ kind, action, toolText, answer }`. */
+async function chatTurn(io, prompt) {
+  const p = readPrompt(prompt);
+  io.say(`chat event: kind ${p.kind} · senderRole ${p.senderRole} · "${p.message.replace(/\s+/g, " ").slice(0, 120)}"`);
+  if (!/chat/.test(p.kind ?? "")) {
+    io.say("a control event: nothing to do, nothing written");
+    return { kind: "chat", action: "none", toolText: "", answer: "" };
+  }
+  const action = chatAction(p.message);
+  return withServer(io, async (mcp, names) => {
+    if (action === "recall") {
+      need(names, ["memory_recall"], MEMORY_SERVER);
+      const r = await mcp.request("tools/call", { name: "memory_recall", arguments: { query: "homework", sources: ["rooms"] } });
+      const toolText = resultText(r);
+      io.say(`memory_recall result: ${toolText.replace(/\s+/g, " ").slice(0, 4000)}`);
+      const found = recallTexts(toolText, "homework");
+      return { kind: "chat", action, toolText, answer: `${RECALL_ANSWER} ${found.length ? found[0] : "nothing about homework found."}` };
+    }
+    need(names, ["suggest_note"], MEMORY_SERVER);
+    const r = await mcp.request("tools/call", { name: "suggest_note", arguments: { text: SUGGESTION } });
+    const toolText = resultText(r);
+    io.say(`suggest_note result: ${toolText.replace(/\s+/g, " ").slice(0, 400)}`);
+    return { kind: "chat", action, toolText, answer: CHAT_ANSWER };
+  });
+}
+
+/**
+ * One turn, whichever kind the MCP configuration says. `stdin` is read only when the argv carries no prompt (a daemon
+ * turn's comes on stdin). `say(line)` records what it did. Throws when a server or its tools are not there.
+ */
+export async function runTurn({ argv, env = process.env, say = () => undefined, readFile = readFileSync, readStdin = async () => "", spawn, timeoutMs = 60000 }) {
+  const args = parseArgs(argv);
+  if (!args.mcpConfig) throw new Error("no --mcp-config: this is not one of the plugin's turns");
+  const config = JSON.parse(readFile(args.mcpConfig, "utf8"));
+  const kind = turnKind(config);
+  const io = { server: pickServer(config, kind === "room" ? ROOM_SERVER : MEMORY_SERVER), env, spawn, timeoutMs, say };
+  return kind === "room" ? roomTurn(io) : chatTurn(io, args.prompt ?? (await readStdin()));
+}
+
+const readAllStdin = () =>
+  new Promise((resolve) => {
+    if (process.stdin.isTTY) return resolve("");
+    let text = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (d) => (text += d));
+    process.stdin.on("end", () => resolve(text));
+    process.stdin.on("error", () => resolve(text));
+  });
+
+async function main() {
+  const logFile = process.env.HOME ? path.join(process.env.HOME, "classroom-fake-claude.log") : null;
+  // A daemon chat turn's stdout IS the reply sent to the phone: what it did goes only to the log there (stderr too).
+  let quiet = false;
+  const say = (line) => {
+    const l = `[fake-claude] ${new Date().toISOString()} ${line}`;
+    if (quiet) process.stderr.write(`${l}\n`);
+    else console.log(l);
+    if (logFile) {
+      try {
+        appendFileSync(logFile, `${l}\n`);
+      } catch {
+        /* the log is evidence only */
+      }
+    }
+  };
+  try {
+    const argv = process.argv.slice(2);
+    quiet = parseArgs(argv).prompt === null;
+    const r = await runTurn({ argv, say, readStdin: readAllStdin });
+    if (r.answer) {
+      say(`answer: ${r.answer}`);
+      process.stdout.write(`${r.answer}\n`);
+    }
+    process.exit(0);
+  } catch (err) {
+    say(`turn failed: ${err.message}`);
+    process.exit(1);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
