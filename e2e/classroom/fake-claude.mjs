@@ -262,6 +262,23 @@ export async function chatTurn(io, prompt) {
       io.say(`memory_recall result: ${toolText.replace(/\s+/g, " ").slice(0, 4000)}`);
       io.say(`memory_recall context: ${contextOf(toolText) ?? "none"}`);
       const found = recallTexts(toolText, "homework");
+      // Recall lists a room's records without their text (key, author, source.roomId). As a model would, open each room
+      // item with `memory_get {key, room}` (server.rs's room path; `memory` is for personal memories only) and search
+      // what it answers.
+      if (!found.length) {
+        const items = (jsonIn(toolText)?.memories ?? []).filter((m) => m?.source?.kind === "room" && m.key && m.source.roomId);
+        for (const m of items.slice(0, 8)) {
+          try {
+            const g = await mcp.request("tools/call", { name: "memory_get", arguments: { key: m.key, room: m.source.roomId } });
+            const text = resultText(g);
+            const hits = recallTexts(text, "homework");
+            io.say(`memory_get room item ${String(m.key).slice(0, 8)}: ${g?.isError === true ? "error" : `${hits.length} homework line(s)`} ${text.replace(/\s+/g, " ").slice(0, 300)}`);
+            found.push(...hits);
+          } catch (err) {
+            io.say(`memory_get room item ${String(m.key).slice(0, 8)} failed: ${String(err.rpc?.message ?? err.message).slice(0, 200)}`);
+          }
+        }
+      }
       return { kind: "chat", action, toolText, answer: `${RECALL_ANSWER} ${found.length ? found[0] : "nothing about homework found."}` };
     }
     if (action === "outside") {
