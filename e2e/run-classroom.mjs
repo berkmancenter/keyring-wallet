@@ -655,6 +655,21 @@ async function cleanProfileNotes(phone) {
   }
 }
 
+/** Your profile → Add a note: `text`, saved with the owner check if one is asked. Resolves to `{ label, outcome }`. */
+async function addNoteByHand(phone, text) {
+  const d = phone.d;
+  await openYourProfile(phone);
+  await tapTestId(d, "YourProfileAddNote", 15000);
+  await typeExact(byTestId(d, "HcpNewMemoryField"), text);
+  await tapTestId(d, "HcpNewMemorySave", 15000);
+  const gone = async () => !(await existsTestId(d, "HcpNewMemoryField", 300));
+  await phone.hcp.ownerCheck(async () => (await existsTestId(d, "HcpNewMemoryOutcome", 300)) || gone(), 90000, false);
+  const outcome = (await gone()) ? null : await said(d, "HcpNewMemoryOutcome");
+  if (outcome) await d.back().catch(() => undefined);
+  await openYourProfile(phone);
+  return { label: await profileHas(phone, text), outcome };
+}
+
 /** Whether Your profile lists a note holding `text` (each note's Delete is labelled "<Delete>, <note text>"). */
 async function profileHas(phone, text, ms = 60000) {
   const d = phone.d;
@@ -901,17 +916,15 @@ async function main() {
       return { ok: Boolean(label), detail: label ? `listed: "${label.slice(0, 100)}"` : "not on Your profile" };
     });
     await row("profile-note-direct", async () => {
-      await openYourProfile(phones.student);
-      await tapTestId(phones.student.d, "YourProfileAddNote", 15000);
-      await typeExact(byTestId(phones.student.d, "HcpNewMemoryField"), DIRECT_NOTE);
-      await tapTestId(phones.student.d, "HcpNewMemorySave", 15000);
-      const gone = async () => !(await existsTestId(phones.student.d, "HcpNewMemoryField", 300));
-      await phones.student.hcp.ownerCheck(async () => (await existsTestId(phones.student.d, "HcpNewMemoryOutcome", 300)) || gone(), 90000, false);
-      const outcome = (await gone()) ? null : await said(phones.student.d, "HcpNewMemoryOutcome");
-      if (outcome) await phones.student.d.back().catch(() => undefined);
-      await openYourProfile(phones.student);
-      const label = await profileHas(phones.student, DIRECT_NOTE);
-      return { ok: Boolean(label), detail: label ? `listed: "${label.slice(0, 100)}"` : `not listed${outcome ? ` · "${outcome}"` : ""}` };
+      const r = await addNoteByHand(phones.student, DIRECT_NOTE);
+      // When Tutor's suggestion never arrived (the plugin refuses suggest_note in a daemon turn), the person adds the
+      // same words by hand, so the schools' forms are still filled from both notes; the detail says so.
+      let byHand = "";
+      if (rows.outcome("profile-note-listed") !== "PASS") {
+        const s = await addNoteByHand(phones.student, SUGGESTION);
+        byHand = ` · the suggested note added by hand (no suggestion arrived): ${s.label ? "listed" : `not listed${s.outcome ? ` "${s.outcome}"` : ""}`}`;
+      }
+      return { ok: Boolean(r.label), detail: `${r.label ? `listed: "${r.label.slice(0, 100)}"` : `not listed${r.outcome ? ` · "${r.outcome}"` : ""}`}${byHand}` };
     });
     await stopDaemon();
   });
