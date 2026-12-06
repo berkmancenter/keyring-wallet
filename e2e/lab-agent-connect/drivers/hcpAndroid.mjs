@@ -23,9 +23,14 @@ const PREFIX = "com.ariesbifold:id/";
  * `{ serial, finger, pin, usePinAt }`: the emulator and its enrolled finger; with `pin` and `usePinAt`, the system's
  * prompt is answered with the device PIN first (lib/fingerprint.mjs, pinCommands), the finger only if it stays up.
  * The app id is E2E_APP_ID (lib/config.js), a `.dev` id.
+ *
+ * `session`: an Appium session already open on that emulator (e2e/run-classroom.mjs drives the same phone through
+ * rooms too, and one device takes one session); then `prepare()` is not called, and `close()` leaves the session to
+ * its owner. `ownerCheck(done, ms, needTouch)` is the biometric answer Approve uses, for another act that asks for the
+ * owner (joining a room, adding an agent to one).
  */
-export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinAt = null }) {
-  let d;
+export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinAt = null, session = null }) {
+  let d = session ?? undefined;
   const adb = (...args) => execFileSync("adb", ["-s", serial, ...args], { encoding: "utf8", timeout: 30000 });
 
   /** The visible text under the element with testID `key` (its own, else its descendants' joined), or null. */
@@ -283,7 +288,12 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       }
     },
 
+    ownerCheck(done, ms = 90000, needTouch = true) {
+      return answerBiometric(done, ms, needTouch);
+    },
+
     async close() {
+      if (session) return;
       await d?.deleteSession().catch(() => undefined);
     },
   };
