@@ -12,6 +12,13 @@
 C_ADMIN_CRED=${C_ADMIN_CRED_FILE:-${C_ADMIN_CRED:-}}
 need STUDENT_SLUG STUDENT_DID STUDENT_URL STUDENT_PNM_HOME TEACHER_SLUG TEACHER_DID TEACHER_URL TEACHER_PNM_HOME \
   C_DID C_NAME C_REST C_ADMIN_CRED PNM_BIN TUTOR_BIN TUTOR_HOME CLASSROOM_SITE_MEDIATOR_DID
+# The two runners are lab agents made for this leg. A person's own agent is never one of them, on CI or not (the same
+# refused set as lib.sh's CI_REFUSED_SLUGS), by slug or by any label of its DID or URL.
+for v in STUDENT_SLUG STUDENT_DID STUDENT_URL TEACHER_SLUG TEACHER_DID TEACHER_URL; do
+  for s in $CI_REFUSED_SLUGS; do
+    case ":${!v}:" in *[:./-]"$s"[:./-]*|":$s:") die "$v names $s, a person's own agent: the classroom leg runs only on its lab runners" ;; esac
+  done
+done
 # The community admin's step-up approver: the PATH of a file holding its 32-byte hex seed (vtc-admin.mjs approver-redeem
 # writes one). One name for it, the one vtc-admin.mjs reads: VTC_STEPUP_APPROVER_SEED. CLASSROOM_STEPUP_APPROVER_SEED is
 # taken as the same, and two different files under the two names stop the leg. The room calls take the bound step-up.
