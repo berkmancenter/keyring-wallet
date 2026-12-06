@@ -391,10 +391,7 @@ export async function readJoinState(
   }
   if (!submission) return { kind: 'none' }
 
-  // A request whose identity the community removed is over: nothing to ask.
-  const open =
-    !submission.removal &&
-    (!submission.acknowledgedAt || submission.status === 'pending' || submission.status === 'deferred')
+  const open = !submission.acknowledgedAt || submission.status === 'pending' || submission.status === 'deferred'
   if (open && options.poll !== false && !options.local) {
     const poll = options.status ?? statusPollOf(agent, options)
     try {
@@ -517,8 +514,10 @@ export async function askForCardIfOwed(
 
 /** A submission as a join state, from what the community last said about it. */
 export function stateOfSubmission(submission: JoinSubmission): CommunityJoinState {
-  // Removed before its card came: the community answers it as approved, but it will send no card.
-  if (submission.removal) return { kind: 'removed', at: submission.removal.decidedAt }
+  // Approved, then removed before its card came: the community answers it as approved, but it will send no card.
+  // Only an approved request is ended this way; any other reads as its status says.
+  if (submission.removal && submission.status === 'approved' && !submission.lostAt)
+    return { kind: 'removed', at: submission.removal.decidedAt }
   if (submission.lostAt) return { kind: 'none', lost: true }
   if (!submission.acknowledgedAt) return { kind: 'sent', submission }
   switch (submission.status) {

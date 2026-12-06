@@ -85,6 +85,36 @@ describe('joining again after a removal', () => {
     expect(saved).toBeUndefined()
   })
 
+  // Known gap, pinned as it stands: the card is kept as a membership, and the
+  // request's removal is not carried onto it, so the phone reads it as a member.
+  it('known gap: a card arriving after its approved request was ended is kept, without the removal', async () => {
+    const stored: Record<string, unknown>[] = []
+    const ended = {
+      communityDid: COMMUNITY,
+      personaDid: membership.personaDid,
+      sentAt: '2026-09-29T17:00:00Z',
+      acknowledgedAt: '2026-09-29T17:00:05Z',
+      status: 'approved',
+      withInvitation: false,
+      via: 'join',
+      removal,
+    }
+    const store = {
+      getMembership: async () => undefined,
+      saveMembership: async (m: Record<string, unknown>) => void stored.push(m),
+      saveHeldCredential: async () => undefined,
+      getSubmission: async () => ended,
+    }
+    await receiveIssue(
+      store as never,
+      membership.personaDid,
+      message as never,
+      { checkCard: async () => undefined } as never
+    )
+    expect(stored[0]).toMatchObject({ communityDid: COMMUNITY, personaDid: membership.personaDid, vmc: card })
+    expect(stored[0]).not.toHaveProperty('removal')
+  })
+
   it('a current membership keeps its role when its card is renewed, as before', async () => {
     const saved = await deliver({ ...membership, role: 'admin', via: 'invitation' })
     expect(saved).toMatchObject({ role: 'admin', via: 'invitation', roleVec: membership.roleVec })
