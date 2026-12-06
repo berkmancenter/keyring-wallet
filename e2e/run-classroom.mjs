@@ -634,6 +634,22 @@ async function ownPostIdentities(phone) {
   log(`${phone.role}: own post identities: ${cmp}`);
 }
 
+/**
+ * The phone's own "rooms: … record members <how>: lists …" lines (agentRoomsService recordFeaturesIn), read from logcat
+ * after Tutor is added: they say whether the room profile was read, cached or absent when the offer took its list
+ * (the teacher saw Tutor as "Member …" while the offer carried recordMembers []). Logged as RECORD_MEMBERS lines.
+ */
+async function recordMembersLines(phone) {
+  try {
+    const out = adbOf(phone)("logcat", "-d", "-e", "record members");
+    const lines = out.split("\n").filter((l) => /record members/.test(l)).slice(-6);
+    for (const l of lines) console.log(`RECORD_MEMBERS ${phone.role} ${l.slice(l.indexOf("rooms:")).slice(0, 200)}`);
+    if (!lines.length) console.log(`RECORD_MEMBERS ${phone.role} no line in logcat`);
+  } catch (e) {
+    console.log(`RECORD_MEMBERS ${phone.role} logcat not read: ${firstLine(e)}`);
+  }
+}
+
 /** Tutor's private chat: AI agents → its row → Message. */
 async function openTutorChat(phone) {
   const d = phone.d;
@@ -1127,6 +1143,7 @@ async function main() {
       if (at === "WhatItRemembers") await tapTestId(d, "WhatItRemembersDone", 15000).catch(() => undefined);
       return { ok: at === "WhatItRemembers" && touches > 0, detail: `fingerprint ${touches} · ${at ?? "nothing"}${outcome ? ` "${outcome}"` : ""}${setting ? ` · setting "${setting}"` : ""}` };
     });
+    await recordMembersLines(phones.student);
     await row("tutor-listed", async () => {
       const d = phones.student.d;
       // Already on Room info when Tutor was added from there (no "+" in this room, run 14).
