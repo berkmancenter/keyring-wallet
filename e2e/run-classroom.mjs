@@ -6,6 +6,12 @@
  * (e2e/classroom/plan.mjs ROWS, with what each needs):
  *
  *   setup  join-student, join-teacher: both ask to join the lab community C; C's admin approves (JOIN_MEMBER lines)
+ *   MC     only with CLASSROOM_MC_CARD=1 (else each row SKIPs): PR #1749's Management Client card on the student's Your
+ *          profile, for a VTA 0.97+ with no [hcp] management_client line. mc-card-shown, mc-none-before (nobody named,
+ *          twice, before any tap), mc-set-main ("Make this phone answer for you" or "Make main", the owner check if
+ *          asked; the config line FAILs it), mc-get-after (out and back in: still main), mc-did-is-acl (the DID named
+ *          is PHONE_ADMIN_DID), mc-source-phone (store, not config), mc-remove-dialog (this phone's Remove opened, read,
+ *          cancelled; never confirmed), mc-teacher-control (the teacher's 0.95 draws no card and offers no change)
  *   CH1    tutor-pair (`vta-agent-memory pair`, the link pasted, the number typed, Approve with the fingerprint:
  *          run-agent-connect-pair.mjs), tutor-connected (AI agents shows Tutor, Connected)
  *   CH2    chat-daemon-up (`daemon --provider claude`, the stand-in claude first on PATH), chat-reply, chat-suggestion
@@ -54,7 +60,8 @@
  *   CLASSROOM_ROOM_RECORD_MEMBERS                  the room profile's record members (plan.mjs ROOM_RECORD_MEMBERS)
  *   TUTOR_BIN, TUTOR_HOME, TUTOR_NAME (Tutor), GRANTER_DID   the plugin, its home for this run, the phone's admin DID
  *   SCHOOL_{A,B}_URL, _NAME, _EXPIRES_IN, _FIELDS, _PURPOSE  the two schools as the leg started them
- *   PHONE_ADMIN_DID                                the student phone's admin DID (MANAGEMENT_CLIENT_NEEDED)
+ *   PHONE_ADMIN_DID                                the student phone's admin DID (MANAGEMENT_CLIENT_NEEDED, mc-did-is-acl)
+ *   CLASSROOM_MC_CARD (off), CLASSROOM_PHONE_STATE the MC chapter's switch; student-phone.json (its linkedAt is recorded)
  *   CLASSROOM_LEG_ROWS                             "link-student=PASS,link-teacher=PASS": the leg's own rows
  *   REVOKE_LIMIT_S (240), STRICT_TIMING, CLASSROOM_BUDGET_*_S, CLASSROOM_SAMPLE_MS, E2E_ONLY_ROWS
  *
@@ -82,6 +89,20 @@ import {
   HOMEWORK,
   legBlock,
   legOutcomes,
+  MC_OFF,
+  MC_ROWS,
+  mcCardOf,
+  mcDidVerdict,
+  mcGetAfterVerdict,
+  mcNoneBeforeVerdict,
+  mcOn,
+  mcRemoveDialogVerdict,
+  mcRemovePanelOf,
+  mcSetTap,
+  mcSetVerdict,
+  mcShownVerdict,
+  mcSourceVerdict,
+  mcTeacherVerdict,
   MENTION_QUESTION,
   metricLines,
   NEEDS,
@@ -161,7 +182,7 @@ const secs = (t0, t1 = Date.now()) => Math.round((t1 - t0) / 100) / 10;
 
 // ---------------------------------------------------------------- rows, timed, and metrics
 
-const metrics = { leg: "classroom", startedAt: new Date().toISOString(), budgets: BUDGET, strictTiming: STRICT, rows: [], spans: [], chapters: [], notes: [] };
+const metrics = { leg: "classroom", startedAt: new Date().toISOString(), budgets: BUDGET, strictTiming: STRICT, rows: [], steps: [], spans: [], chapters: [], notes: [] };
 const rows = createRows({ label: "classroom", needs: NEEDS });
 const legRows = legOutcomes(E.CLASSROOM_LEG_ROWS);
 
@@ -743,6 +764,177 @@ async function profileHas(phone, text, ms = 60000) {
   return null;
 }
 
+// ---------------------------------------------------------------- MC: the Management Client card (PR #1749)
+
+/**
+ * Your profile scrolled to its end, where the card is drawn (YourProfileView's footer, ManagementClientCard): the card
+ * scrolled into view, then its last line (Add a phone, Try again, the name-this-phone button or its line).
+ */
+async function toMcCard(d) {
+  const scroll = (sel) => d.$(`android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(${sel})`).catch(() => undefined);
+  await scroll(`new UiSelector().resourceId(${JSON.stringify(`${P}MgmtClientCard`)})`);
+  await scroll(`new UiSelector().resourceIdMatches(${JSON.stringify(".*:id/MgmtClient(Add|TryAgain|NamePhone|Line)")})`);
+}
+
+/** The card on the phone's Your profile (opened if it is not), read until it is drawn or `ms` pass. */
+async function readMcCard(phone, ms = 45000) {
+  await openYourProfile(phone);
+  let card = mcCardOf("");
+  for (const until = Date.now() + ms; Date.now() < until; await sleep(1500)) {
+    await toMcCard(phone.d);
+    card = mcCardOf(await page(phone));
+    if (card.shown) break;
+  }
+  log(`${phone.role}: Management Client card ${card.shown ? `${card.state} · "${card.words.join(" | ").slice(0, 160)}"` : "not drawn"}`);
+  return card;
+}
+
+/** Out of Your profile and back in: the screen mounts again and asks the VTA again (useManagementClient). */
+async function reopenMcCard(phone, ms) {
+  if (await existsTestId(phone.d, "YourProfile", 1000)) await phone.d.back().catch(() => undefined);
+  await sleep(1000);
+  return readMcCard(phone, ms);
+}
+
+/** Read the card until `test(card)` or `ms` pass; the last read. */
+async function waitMcCard(phone, test, ms) {
+  let card = mcCardOf("");
+  for (const until = Date.now() + ms; Date.now() < until; await sleep(1500)) {
+    await toMcCard(phone.d);
+    card = mcCardOf(await page(phone));
+    if (test(card)) break;
+  }
+  return card;
+}
+
+/** One of the card's buttons scrolled into view, to be tapped (tapTestId, so check-testids reads its id). */
+async function mcInView(d, id) {
+  const sel = `new UiSelector().resourceId(${JSON.stringify(P + id)})`;
+  await d.$(`android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(${sel})`).catch(() => undefined);
+}
+
+/** CH3's hcp-management-client detail: what the MC chapter did, said, never judged there. */
+function mcNote() {
+  if (!mcOn(E)) return "MC chapter off (CLASSROOM_MC_CARD is not 1)";
+  const set = ctx.mc.set;
+  const outcome = rows.outcome("mc-set-main") ?? "not run";
+  if (set?.tapped && outcome === "PASS") return `the MC chapter set it: this phone made main on the card (${set.seconds} s)`;
+  if (set && !set.tapped && outcome === "PASS") return "the MC chapter found this phone main already (no tap)";
+  return `the MC chapter did not set it (mc-set-main ${outcome}${set?.state ? `, card ${set.state}` : ""})`;
+}
+
+/** A row's verdict with the MC chapter's note after its detail. */
+function withMcNote(fn) {
+  const r = fn();
+  return { ...r, detail: `${r.detail} · ${mcNote()}` };
+}
+
+/** The MC chapter's rows (CLASSROOM_MC_CARD=1), on the student phone, then the teacher's control. */
+async function mcChapter() {
+  const phone = phones.student;
+  const d = phone.d;
+  rows.setDriver(d);
+  await row("mc-card-shown", async () => {
+    const t0 = Date.now();
+    ctx.mc.first = await readMcCard(phone);
+    metrics.steps.push({ name: "mc-card-open", seconds: secs(t0) });
+    return mcShownVerdict(ctx.mc.first);
+  });
+  await row("mc-none-before", async () => {
+    // A re-read once the card has drawn: out and back in, with no tap between.
+    ctx.mc.again = await reopenMcCard(phone);
+    return mcNoneBeforeVerdict(ctx.mc.first, ctx.mc.again);
+  });
+  await row("mc-set-main", async () => {
+    let before = ctx.mc.again?.shown ? ctx.mc.again : await readMcCard(phone);
+    if (before.state === "getFailed") {
+      // The VTA did not answer the get: Try again once (a read, never a set), then judge what it shows.
+      await mcInView(d, "MgmtClientTryAgain");
+      await tapTestId(d, "MgmtClientTryAgain", 15000);
+      before = await waitMcCard(phone, (c) => c.shown && c.state !== "getFailed", 30000);
+    }
+    const tap = mcSetTap(before);
+    ctx.mc.set = { tapped: false, state: before.state, seconds: null };
+    if (before.state === "config" || before.state === "main" || !tap) return mcSetVerdict(before, null, { tap });
+    await mcInView(d, tap);
+    const t0 = Date.now();
+    await tapTestId(d, tap, 15000);
+    // When the card first shows this phone main, from the tap: read in the owner check's wait as well, so the seconds
+    // are the VTA's answer, not the wait's.
+    let mainAt = null;
+    const seen = (c) => {
+      if (c.state === "main" && mainAt === null) mainAt = Date.now();
+      return c.state === "main" || c.state === "config";
+    };
+    // The owner check, if this build asks one for the set (#1749 at 4fd736bcc asks none): answered when it shows.
+    const touches = await phone.hcp.ownerCheck(async () => seen(mcCardOf(await page(phone))) || Date.now() - t0 > 8000, 60000, false);
+    let after = await waitMcCard(phone, seen, 90000);
+    if (after.state !== "main") {
+      after = await reopenMcCard(phone, 20000);
+      seen(after);
+    }
+    const seconds = after.state === "main" && mainAt !== null ? secs(t0, mainAt) : null;
+    ctx.mc.set = { tapped: true, state: after.state, seconds, touches };
+    metrics.steps.push({ name: "mc-set-tap-to-main", seconds });
+    return mcSetVerdict(before, after, { tap, seconds, touches });
+  });
+  await row("mc-get-after", async () => {
+    const t0 = Date.now();
+    ctx.mc.after = await reopenMcCard(phone);
+    metrics.steps.push({ name: "mc-reread", seconds: secs(t0) });
+    return mcGetAfterVerdict(ctx.mc.after);
+  });
+  await row("mc-did-is-acl", async () => {
+    const card = ctx.mc.after ?? (await readMcCard(phone));
+    let linked = null;
+    try {
+      if (E.CLASSROOM_PHONE_STATE) linked = JSON.parse(readFileSync(E.CLASSROOM_PHONE_STATE, "utf8")).linkedAt ?? null;
+    } catch {
+      linked = null;
+    }
+    const v = mcDidVerdict(card, E.PHONE_ADMIN_DID);
+    // The app shows no link stage on Your profile; the leg's own record says when this link was made.
+    return { ...v, detail: `${v.detail} · link stage: not shown by the app; linked ${linked ?? "(no student-phone.json)"}` };
+  });
+  await row("mc-source-phone", async () => mcSourceVerdict(ctx.mc.after ?? (await readMcCard(phone))));
+  await row("mc-remove-dialog", async () => {
+    // Display only: this phone's own Remove opened, read, and Cancel. Never Remove, never "It's lost or stolen": a
+    // removal that waits would sit on the lab runner for a day.
+    const card = await readMcCard(phone);
+    if (!card.myDid) return { ok: false, detail: `this phone is not on the card's list (state ${card.state})` };
+    await mcInView(d, `MgmtClientRemove-${card.myDid}`);
+    await tapTestId(d, `MgmtClientRemove-${card.myDid}`, 15000);
+    let panel = { shown: false, words: [], options: [] };
+    let closed = false;
+    try {
+      await waitForTestId(d, "MgmtClientRemovePanel", 15000);
+      await toMcCard(d);
+      panel = mcRemovePanelOf(await page(phone));
+      await mcInView(d, "MgmtClientRemoveCancel");
+      await tapTestId(d, "MgmtClientRemoveCancel", 15000);
+      closed = !(await existsTestId(d, "MgmtClientRemovePanel", 2000));
+    } finally {
+      // Leaving the screen drops the panel (it is the card's own state), with nothing sent.
+      if (!closed) await phone.d.back().catch(() => undefined);
+    }
+    const after = closed ? await waitMcCard(phone, (c) => c.shown, 15000) : await readMcCard(phone);
+    return mcRemoveDialogVerdict(panel, closed, after);
+  });
+  await phone.d.back().catch(() => undefined);
+  await row("mc-teacher-control", async () => {
+    const t = phones.teacher;
+    rows.setDriver(t.d);
+    // Your profile is offered only where the VTA serves HCP: its row is looked for, never waited on long.
+    await tapTestId(t.d, "MyAgent", 30000);
+    const reached = (await firstShown(t.d, ["AiAgentsYourProfile"], 30000)) !== null;
+    const card = reached ? await readMcCard(t, 30000) : mcCardOf("");
+    if (reached) await t.d.back().catch(() => undefined);
+    rows.setDriver(d);
+    return mcTeacherVerdict(card, reached);
+  });
+  rows.setDriver(d);
+}
+
 /**
  * One school's visit, as the person does it: Connect on the site (its one-scan code), the code pasted on the phone,
  * "Let “<school>” send you a request?" answered Yes, the school's name kept, the number typed, the Approve screen read,
@@ -890,7 +1082,7 @@ async function waitPosts(phone, body, { name, count = 1, ms, t0 = Date.now() }) 
 
 // ---------------------------------------------------------------- the run
 
-const ctx = { memberDid: {}, roomId: null, agentDid: null, handle: null, schools: {}, replies: {} };
+const ctx = { memberDid: {}, roomId: null, agentDid: null, handle: null, schools: {}, replies: {}, mc: {} };
 
 async function main() {
   for (const k of ["C_DID", "C_NAME", "C_ADMIN", "TUTOR_BIN", "TUTOR_HOME", "STUDENT_DID"]) if (!E[k]) throw new Error(`${k} is required`);
@@ -913,6 +1105,10 @@ async function main() {
     }
     rows.setDriver(phones.student.d);
   });
+
+  // ---- MC The Management Client card (PR #1749): on VTA 0.97+ the phone names itself, before CH3's requests
+  if (mcOn(E)) await chapter("MC", ["student", "teacher"], mcChapter);
+  else for (const name of MC_ROWS) await row(name, () => ({ ok: true }), { skip: MC_OFF });
 
   // ---- CH1 Connect an agent (Tutor)
   await chapter("CH1", ["student"], async () => {
@@ -1011,19 +1207,22 @@ async function main() {
         detail: v.error ?? `code ${isAsking(v.asking?.state) ? "shown" : siteSummary(v.asking?.state)} · "${v.askTitle ?? v.askShown}" · "${v.onlyAddress ?? ""}" · after Yes: ${v.nameStep ?? "-"}${v.labelTitle ? ` "${v.labelTitle}"` : ""} · site ${siteSummary(v.waiting?.state)}`,
       }));
       if (k === "lincoln")
-        await row("hcp-management-client", () => {
-          if (v.unavailable) {
-            console.log(`MANAGEMENT_CLIENT_NEEDED ${E.PHONE_ADMIN_DID || "(the phone's admin DID: see the leg's link-student row)"}`);
-            return { ok: false, detail: `the VTA answered "unavailable": set [hcp] management_client to the student phone's admin DID (README) · ${siteSummary(v.waiting?.state)}` };
-          }
-          // The site waiting says only that the VTA held the request; that it went to THIS phone is the number showing
-          // here (run 11: the site waited, but management_client still named the phone before a relink).
-          if (isWaiting(v.waiting?.state) && v.number?.asked !== true) {
-            console.log(`MANAGEMENT_CLIENT_NEEDED ${E.PHONE_ADMIN_DID || "(the phone's admin DID: see the leg's link-student row)"}`);
-            return { ok: false, detail: `the VTA held the request, but this phone never showed it: [hcp] management_client may name another phone (it must be this link's admin DID) · ${siteSummary(v.waiting?.state)}` };
-          }
-          return { ok: isWaiting(v.waiting?.state), detail: `the VTA sent the request to this phone (it asked for the number) · ${siteSummary(v.waiting?.state)}` };
-        });
+        // The verdict is the request's route alone; what the MC chapter did is said beside it (mcNote).
+        await row("hcp-management-client", () =>
+          withMcNote(() => {
+            if (v.unavailable) {
+              console.log(`MANAGEMENT_CLIENT_NEEDED ${E.PHONE_ADMIN_DID || "(the phone's admin DID: see the leg's link-student row)"}`);
+              return { ok: false, detail: `the VTA answered "unavailable": set [hcp] management_client to the student phone's admin DID (README) · ${siteSummary(v.waiting?.state)}` };
+            }
+            // The site waiting says only that the VTA held the request; that it went to THIS phone is the number showing
+            // here (run 11: the site waited, but management_client still named the phone before a relink).
+            if (isWaiting(v.waiting?.state) && v.number?.asked !== true) {
+              console.log(`MANAGEMENT_CLIENT_NEEDED ${E.PHONE_ADMIN_DID || "(the phone's admin DID: see the leg's link-student row)"}`);
+              return { ok: false, detail: `the VTA held the request, but this phone never showed it: [hcp] management_client may name another phone (it must be this link's admin DID) · ${siteSummary(v.waiting?.state)}` };
+            }
+            return { ok: isWaiting(v.waiting?.state), detail: `the VTA sent the request to this phone (it asked for the number) · ${siteSummary(v.waiting?.state)}` };
+          }),
+        );
       await row(`${k}-number`, () => ({ ok: v.number?.asked === true && isWaiting(v.waiting?.state), detail: `asked ${v.number?.asked ?? "-"} · typed ${v.typed ?? "-"}${v.number?.at ? ` · at ${v.number.at}` : ""}` }));
       await row(`${k}-approve-screen`, () => {
         // What this build's screen shows (HcpApproveView.tsx): the school's name in the title and in "says it wants:",

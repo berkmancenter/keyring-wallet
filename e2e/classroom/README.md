@@ -23,6 +23,27 @@ pass.
 | `link-teacher` | The teacher phone is linked fresh every run, as in the other legs. |
 | `join-student`, `join-teacher` | Each phone asks to join C, and C's admin approves. |
 
+### MC The Management Client card (`CLASSROOM_MC_CARD=1`)
+
+PR #1749's card, "Phones that answer for you", at the end of the student's Your profile. On VTA 0.97 or later the
+phone names itself the HCP Management Client there, so the VTA has no `[hcp] management_client` line. The chapter
+runs only with `CLASSROOM_MC_CARD=1`. Without it, each row SKIPs with that reason, so a build without #1749 is
+unaffected. Each read scrolls the card into view and reads the page source (`plan.mjs` `mcCardOf`). It runs before
+CH1, so a school's request in CH3 goes to a phone that has named itself.
+
+| Row | What it proves |
+| --- | --- |
+| `mc-card-shown` | The card is drawn. Its state and words are recorded. |
+| `mc-none-before` | Before any tap, the card says "No phone answers for you yet." twice: when it first draws, and again after going out of Your profile and back in. A kept runner keeps an earlier run's set, so after the first run this row fails with "already set before this run". The rows below don't need it. |
+| `mc-set-main` | If this phone isn't the main one, the driver taps "Make this phone answer for you" (or "Make main" on this phone's row) and answers the owner check if one is asked. The row passes when the card shows this phone as main, and records the seconds from the tap. If this phone is already main, nothing is tapped and the row passes. The config line ("Your agent's setup already names who answers for you…") fails the row with "VTA still has the config line: remove it on 0.97+". |
+| `mc-get-after` | Out of Your profile and back in, the card still shows this phone as main, with no removal waiting for it. |
+| `mc-did-is-acl` | The DID the card shows as main, on this phone's row, is `PHONE_ADMIN_DID`: the phone's permanent access-list entry from `student-phone.json`, not the link screen's temporary did:key. The app shows no link stage, so the row records the link's `linkedAt` instead. |
+| `mc-source-phone` | After the set, the source is `store` (the phone's own set), not `config`. The card draws no source word, so the row reads `store` from what it shows: this phone listed, changes offered (the card offers them only where the source isn't `config`), and no config line. |
+| `mc-remove-dialog` | This phone's Remove opens its panel. The row records the panel's words and every option, then taps Cancel. It passes when the panel closes and the card still shows this phone as main, with nothing waiting. It never taps Remove or "It's lost or stolen". |
+| `mc-teacher-control` | The teacher's runner stays on VTA 0.95, which doesn't serve the two tasks. The row passes when the teacher's Your profile isn't offered, draws no card, or shows only the config line, and the card offers no change. |
+
+CH3's `hcp-management-client` row says in its detail whether the MC chapter set it. Its verdict is unchanged.
+
 ### CH1 Connect an agent
 
 | Row | What it proves |
@@ -125,7 +146,7 @@ Nothing is faked:
 
 ## Metrics
 
-Every row records its seconds. `span-*` rows are timed spans with budgets, set by `CLASSROOM_BUDGET_<OFFER|JOIN|REPLY|APPROVE|REVOKE|TOLD>_S`. A span over its budget prints `WARN` and still passes, unless `STRICT_TIMING=1` makes it fail.
+Every row records its seconds. The MC chapter also records its steps (`metrics.steps`, `METRIC step` lines): the card's first open, the set from the tap to this phone shown as main, and the re-read. `span-*` rows are timed spans with budgets, set by `CLASSROOM_BUDGET_<OFFER|JOIN|REPLY|APPROVE|REVOKE|TOLD>_S`. A span over its budget prints `WARN` and still passes, unless `STRICT_TIMING=1` makes it fail.
 
 For each phone in each chapter:
 
@@ -187,6 +208,7 @@ The two schools are started as in the demo video (its `schools-start.sh`), with 
 
 The two notes the run adds hold every field either form asks for. Their data is made up.
 | `REVOKE_LIMIT_S`, `STRICT_TIMING`, `CLASSROOM_BUDGET_*_S`, `CLASSROOM_SAMPLE_MS` | see Metrics |
+| `CLASSROOM_MC_CARD` | `1` runs the MC chapter (the build must have PR #1749, and the student's runner must be VTA 0.97 or later with no `[hcp] management_client` line); anything else SKIPs its rows. Off by default |
 
 Ports:
 
@@ -200,6 +222,7 @@ Ports:
 1. **Two runners**, provisioned by Alberto in the Farm console on the VTA 0.95 image, with HCP on for the student's. Give each its own pnm home.
 2. **Every write on the two new runners needs Alberto's yes until he lists them as lab agents.** That covers links, grants, approvals and cleanup deletes. Until then, the leg is not run against them.
 3. **The student runner's `[hcp] management_client`.** A school's request goes to the VTA's `[hcp] management_client` (VTI vta-service-v0.95.0, `vta-service/src/trust_tasks/hcp.rs`, `management_client()`). Without it, the request goes to the VTA's one unrestricted admin, and with several admins it is answered `unavailable`. The runner has a pnm admin, so once the phone links there are two. Set `management_client` to the student phone's admin DID in the Farm console, by hand, once: pnm can't set it. The leg prints `MANAGEMENT_CLIENT_NEEDED <did>` on the `hcp-management-client` row when the VTA answered `unavailable`.
+   On VTA 0.97 or later there is no such line: the phone names itself on its Management Client card (PR #1749), and the MC chapter does that with `CLASSROOM_MC_CARD=1`.
 4. **Two AVDs**, `Classroom_Student_API_33` and `Classroom_Teacher_API_33` (API 33, Pixel 6). Each needs a screen-lock PIN of 1234 and fingerprint 1 enrolled. They stay set: clearing the lock deletes the fingerprint, so the leg never clears it. The AVDs persist, and the student's keeps the app.
 5. **Two emulators at once.** `scripts/emu.sh` refuses a second emulator unless it is started with `EMU_ALONGSIDE=<the first's serial>`, which the leg does for the teacher. It keeps the 10-01 guards:
    - the first emulator must be emu.sh's own and still accounted for;
@@ -235,4 +258,4 @@ The student phone is linked once, and later runs reuse that link:
 node --test e2e/classroom/*.test.mjs
 ```
 
-The tests use Node built-ins only. They cover the stand-in `claude` and the stand-in `codex` against a stand-in room server and a stand-in memory server, with the plugin's argv and tool argument names (the codex argv is copied from provider.rs's and turn_memory.rs's own tests), plus the rows and needs, the handle, page reading, spans, gfxinfo, the samples, the site's verdicts and the ACL reads.
+The tests use Node built-ins only. They cover the stand-in `claude` and the stand-in `codex` against a stand-in room server and a stand-in memory server, with the plugin's argv and tool argument names (the codex argv is copied from provider.rs's and turn_memory.rs's own tests), plus the rows and needs, the Management Client card's states and verdicts, the handle, page reading, spans, gfxinfo, the samples, the site's verdicts and the ACL reads.

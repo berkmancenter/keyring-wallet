@@ -42,6 +42,16 @@ export const ROWS = Object.freeze([
   // Setup: both join C; the student's VTA must route a school's request to the phone.
   ["join-student", ["link-student"]],
   ["join-teacher", ["link-teacher"]],
+  // MC The HCP Management Client card on Your profile (PR #1749), only with CLASSROOM_MC_CARD=1 (MC_ROWS): on a VTA
+  // 0.97 or later the phone names itself, so a school's request (CH3, CH4) comes to it; the teacher's 0.95 is the control.
+  ["mc-card-shown", ["link-student"]],
+  ["mc-none-before", ["mc-card-shown"]],
+  ["mc-set-main", ["mc-card-shown"]],
+  ["mc-get-after", ["mc-set-main"]],
+  ["mc-did-is-acl", ["mc-set-main"]],
+  ["mc-source-phone", ["mc-set-main"]],
+  ["mc-remove-dialog", ["mc-set-main"]],
+  ["mc-teacher-control", ["link-teacher", "mc-card-shown"]],
   // CH1 Connect an agent (Tutor).
   ["tutor-pair", ["join-student"]],
   ["tutor-connected", ["tutor-pair"]],
@@ -116,6 +126,9 @@ export const ROWS = Object.freeze([
 ]);
 
 export const ROW_NAMES = Object.freeze(ROWS.map(([n]) => n));
+
+/** The MC chapter's rows: run only with CLASSROOM_MC_CARD=1, SKIPped with {@link MC_OFF} otherwise. */
+export const MC_ROWS = Object.freeze(ROW_NAMES.filter((n) => n.startsWith("mc-")));
 
 /** The `needs` map for lib/rows.js: the driver's own rows only (the leg's rows are judged by `legBlock`). */
 export const NEEDS = Object.freeze(Object.fromEntries(ROWS.map(([n, needs]) => [n, needs.filter((x) => !LEG_ROWS.includes(x))])));
@@ -299,6 +312,175 @@ export function approveScreenOf(xml) {
 /** The agent chat's messages (AgentChatMessage: content-desc "<text>, <time>[, <delivery>]") on a page. */
 export const chatMessagesIn = (xml) => elementsOf(xml).filter((e) => e.id === "AgentChatMessage").map((e) => e.desc);
 
+// ---------------------------------------------------------------- the Management Client card (MC, PR #1749)
+
+/** Off unless CLASSROOM_MC_CARD=1: a build without PR #1749 has no card, and its MC rows SKIP with this. */
+export const MC_OFF = "not run: CLASSROOM_MC_CARD is not 1 (the Management Client card is PR #1749's; a build without it is unaffected)";
+export const mcOn = (env = process.env) => env.CLASSROOM_MC_CARD === "1";
+
+/**
+ * The card's words, as PR #1749 writes them (packages/core en.json, ConnectedAgents.MgmtClient*). `config` and `other`
+ * are the start of their lines.
+ */
+export const MC_WORDS = Object.freeze({
+  title: "Phones that answer for you",
+  thisPhone: "This phone",
+  main: "Main",
+  none: "No phone answers for you yet.",
+  config: "Your agent's setup already names who answers for you",
+  other: "Who answers for you is already set",
+  unreachable: "Couldn't reach your agent. Try again.",
+});
+
+/** The changes the card offers (each a `set`): none of them may show on a phone that is not on the list. */
+const MC_CHANGES = /^MgmtClient(NamePhone|Add|MakeMain-.+|Remove-.+|CancelRemoval-.+)$/;
+
+/**
+ * The Management Client card read from one page source (ManagementClientCard.tsx): `{ shown, state, line, keys, myDid,
+ * mainDid, pending, actions, words }`. Each key row is `MgmtClientKey-<did>` and reads "This phone" for the phone's own
+ * DID (the VTA session's managerDid), else the DID shortened; " · Main" follows the primary only where there are
+ * several, so a sole key is the main one. `state`, from what is drawn, is one of the PR's `McEnsure` kinds as the card
+ * shows them:
+ *   absent     nothing drawn (`notServed`: the VTA does not list the two tasks; or the ask has not answered yet)
+ *   config     the config line ("Your agent's setup already names…"): the VTA's `[hcp] management_client` is set
+ *   none       "No phone answers for you yet." with "Make this phone answer for you"
+ *   setFailed  "Make this phone answer for you" under a refusal's line
+ *   other      "Who answers for you is already set…": keys are named, this phone is not one
+ *   getFailed  "Couldn't reach your agent." with Try again
+ *   main       this phone is listed and is the main one
+ *   listed     this phone is listed, another is main ("Make main" on this phone's row)
+ */
+export function mcCardOf(xml) {
+  const els = elementsOf(xml);
+  const shown = els.some((e) => e.id === "MgmtClientCard");
+  const ids = new Set(els.map((e) => e.id));
+  const textOf = (e) => plain(e.text || e.desc);
+  const keys = els
+    .filter((e) => e.id.startsWith("MgmtClientKey-"))
+    .map((e) => {
+      const text = textOf(e);
+      return { did: e.id.slice("MgmtClientKey-".length), text, mine: text.startsWith(MC_WORDS.thisPhone), marked: text.endsWith(` · ${MC_WORDS.main}`) };
+    });
+  const lineEl = els.find((e) => e.id === "MgmtClientLine");
+  const line = lineEl ? textOf(lineEl) : "";
+  const me = keys.find((k) => k.mine);
+  const main = keys.length === 1 ? keys[0] : keys.find((k) => k.marked);
+  const pending = els.filter((e) => e.id.startsWith("MgmtClientRemoving-")).map((e) => ({ did: e.id.slice("MgmtClientRemoving-".length), text: textOf(e) }));
+  const actions = [...ids].filter((id) => /^MgmtClient(NamePhone|Add|TryAgain|MakeMain-.+|Remove-.+|CancelRemoval-.+)$/.test(id)).sort();
+  const card = subtrees(xml, (id) => id === "MgmtClientCard")[0];
+  // The card's own texts where the source nests them under it, else every MgmtClient* element's.
+  const words = (card?.texts.length ? card.texts : els.filter((e) => e.id.startsWith("MgmtClient")).map(textOf)).map(plain).filter(Boolean);
+  let state;
+  if (!shown) state = "absent";
+  else if (line.startsWith(MC_WORDS.config)) state = "config";
+  else if (ids.has("MgmtClientTryAgain") || (line === MC_WORDS.unreachable && !keys.length)) state = "getFailed";
+  else if (line.startsWith(MC_WORDS.other)) state = "other";
+  else if (ids.has("MgmtClientNamePhone")) state = line === MC_WORDS.none ? "none" : "setFailed";
+  else if (me) state = main && main.did === me.did ? "main" : "listed";
+  else state = keys.length ? "other" : "unknown";
+  return { shown, state, line, keys, myDid: me?.did ?? null, mainDid: main?.did ?? null, pending, actions, words };
+}
+
+/**
+ * The source of the list, in PR #1749's words (`McSource`: config, store, soleAdmin, none), as far as the card shows
+ * it. The card draws no source word: "config" is its config line; "none" its "No phone answers for you yet."; a list
+ * holding this phone with changes offered (Add a phone, Remove) is "store", because the card offers changes only where
+ * the source is not config (`changeable`), and a list the phone's own `set` made is stored (`readManagementClientSet`
+ * takes only `source: "store"`). A VTA's sole-admin answer (`soleAdmin`) is drawn the same way, so the row's detail
+ * says what it was read from.
+ */
+export function mcSourceOf(card) {
+  if (!card?.shown) return null;
+  if (card.state === "config") return "config";
+  if (card.state === "none" || card.state === "setFailed") return "none";
+  const changes = card.actions.some((a) => a === "MgmtClientAdd" || a === `MgmtClientRemove-${card.myDid}`);
+  if ((card.state === "main" || card.state === "listed") && changes) return "store";
+  return null;
+}
+
+const tail = (did) => (did ? `…${String(did).slice(-12)}` : "-");
+const cardWords = (card) => `"${(card?.words ?? []).join(" | ").slice(0, 240)}"`;
+
+/** mc-card-shown: the card is drawn on the student's Your profile. */
+export const mcShownVerdict = (card) => ({ ok: Boolean(card?.shown), detail: card?.shown ? `state ${card.state} · ${cardWords(card)}` : "no card on Your profile (the VTA does not serve the Management Client tasks, or the build has no #1749)" });
+
+/** mc-none-before: the first read and a re-read (out and back in) both show nobody named, before any tap. */
+export function mcNoneBeforeVerdict(first, again) {
+  const ok = first?.state === "none" && again?.state === "none" && !first.keys.length && !again.keys.length;
+  return { ok, detail: `first read ${first?.state ?? "-"} · re-read ${again?.state ?? "-"}${ok ? "" : ` · ${cardWords(again ?? first)}`}${first?.state === "main" || again?.state === "main" ? " · already set before this run (a kept runner keeps an earlier run's set)" : ""}` };
+}
+
+/**
+ * What mc-set-main taps on the card it read: "Make this phone answer for you" where nobody is named (or a first set
+ * failed), "Make main" on this phone's row where it is listed but not main; nothing where it is main already, and
+ * nothing it may tap otherwise (config, other).
+ */
+export function mcSetTap(card) {
+  if (card?.state === "none" || card?.state === "setFailed") return "MgmtClientNamePhone";
+  if (card?.state === "listed" && card.actions.includes(`MgmtClientMakeMain-${card.myDid}`)) return `MgmtClientMakeMain-${card.myDid}`;
+  return null;
+}
+
+/**
+ * mc-set-main: this phone main after the tap (or already). The config line is a FAIL of its own: on 0.97+ the phone
+ * sets the Management Client, and a configured one wins over it.
+ */
+export function mcSetVerdict(before, after, { tap = null, seconds = null, touches = 0 } = {}) {
+  if (before?.state === "config" || after?.state === "config") return { ok: false, detail: `VTA still has the config line: remove it on 0.97+ · ${cardWords(after ?? before)}` };
+  if (before?.state === "main") return { ok: true, detail: `already main, no tap · this phone ${tail(before.myDid)} · ${cardWords(before)}` };
+  if (!tap) return { ok: false, detail: `nothing to tap: state ${before?.state ?? "-"} · ${cardWords(before)}` };
+  const ok = after?.state === "main";
+  return { ok, detail: `${before.state} → ${after?.state ?? "-"} · tapped ${tap.replace(/-did:.*$/, "-<this phone>")} · owner check ${touches ? `answered (${touches})` : "not asked"} · ${ok ? `main after ${seconds} s` : "not main"} · ${cardWords(after)}` };
+}
+
+/** mc-get-after: read again (out and back in), this phone is still the main one, with no removal waiting for it. */
+export function mcGetAfterVerdict(card) {
+  const waiting = card?.pending.some((p) => p.did === card.myDid);
+  return { ok: card?.state === "main" && !waiting, detail: `state ${card?.state ?? "-"} · this phone ${tail(card?.myDid)}${waiting ? " · a removal waits for it" : ""} · ${cardWords(card)}` };
+}
+
+const kind = (did) => (did ? String(did).split(":").slice(0, 2).join(":") : "-");
+
+/**
+ * mc-did-is-acl: the DID the VTA names as main is this phone's, and it is the phone's PERMANENT access-list entry (the
+ * leg's PHONE_ADMIN_DID, student-phone.json `phoneDid`), not the link screen's temporary did:key.
+ */
+export function mcDidVerdict(card, aclDid) {
+  if (!aclDid) return { ok: false, detail: "no PHONE_ADMIN_DID: the leg's link-student row names it" };
+  const ok = card?.state === "main" && card.myDid === aclDid && card.mainDid === aclDid;
+  return { ok, detail: `main ${tail(card?.mainDid)} (${kind(card?.mainDid)}) · this phone ${tail(card?.myDid)} · ACL ${tail(aclDid)} (${kind(aclDid)}) · ${ok ? "the same" : "NOT the ACL entry"}` };
+}
+
+/** mc-source-phone: read again after the set, the source is the phone's own set ("store"), not config. */
+export function mcSourceVerdict(card) {
+  const source = mcSourceOf(card);
+  return { ok: card?.state === "main" && source === "store", detail: `source ${source ?? "unknown"} (read from the card: ${card?.state === "main" ? "this phone main" : `state ${card?.state ?? "-"}`}, ${card?.line ? `line "${card.line}"` : "no config line"}, changes ${card?.actions.filter((a) => MC_CHANGES.test(a)).map((a) => a.replace(/-did:.*$/, "")).join(",") || "none"})` };
+}
+
+/** The Remove panel read from one page source: its words, and each option's id and label. */
+export function mcRemovePanelOf(xml) {
+  const panel = subtrees(xml, (id) => id === "MgmtClientRemovePanel")[0];
+  const options = subtrees(xml, (id) => /^MgmtClientRemove(Confirm|Cancel|Lost)$/.test(id)).map((o) => ({ id: o.id, label: plain(o.texts.join(" ") || o.desc) }));
+  return { shown: Boolean(panel), words: (panel?.texts ?? []).map(plain).filter(Boolean), options };
+}
+
+/** mc-remove-dialog: the panel opened with its options, was cancelled, and the card still shows this phone main, nothing waiting. */
+export function mcRemoveDialogVerdict(panel, closed, after) {
+  const waiting = after?.pending.some((p) => p.did === after.myDid);
+  const ok = Boolean(panel?.shown) && panel.options.some((o) => o.id === "MgmtClientRemoveCancel") && closed && after?.state === "main" && !waiting;
+  return { ok, detail: `panel ${panel?.shown ? `"${panel.words.join(" | ").slice(0, 200)}"` : "not opened"} · options ${panel?.options.map((o) => `${o.id.replace("MgmtClientRemove", "")} "${o.label}"`).join(", ") || "none"} · cancelled ${closed ? "and closed" : "NOT closed"} · after: ${after?.state ?? "-"}${waiting ? ", a removal waits" : ""}` };
+}
+
+/**
+ * mc-teacher-control: the teacher's VTA (0.95, no Management Client tasks) draws no card, or only its config line, and
+ * offers no change. `reached`: whether Your profile opened there (it is offered only where the VTA serves HCP).
+ */
+export function mcTeacherVerdict(card, reached) {
+  const offered = (card?.actions ?? []).filter((a) => MC_CHANGES.test(a));
+  const ok = (!card?.shown || card.state === "config") && offered.length === 0;
+  return { ok, detail: `${reached ? "Your profile opened" : "Your profile not offered (no HCP on the teacher's VTA)"} · card ${card?.shown ? `${card.state} ${cardWords(card)}` : "not drawn"}${offered.length ? ` · offers ${offered.join(",")}` : ""}` };
+}
+
 // ---------------------------------------------------------------- the stand-in models' logs
 
 /**
@@ -452,6 +634,7 @@ export function foldSamples(samples) {
 export function metricLines(metrics) {
   const lines = [];
   for (const r of metrics.rows ?? []) lines.push(`METRIC row ${r.name} ${r.outcome} ${r.seconds.toFixed(1)}s`);
+  for (const s of metrics.steps ?? []) lines.push(`METRIC step ${s.name} ${s.seconds === null ? "unmeasured" : `${s.seconds.toFixed(1)}s`}`);
   for (const s of metrics.spans ?? [])
     lines.push(`METRIC span ${s.name} ${s.seconds === null ? "unmeasured" : `${s.seconds.toFixed(1)}s`} budget=${s.budget}s${s.warn ? " WARN" : ""}`);
   for (const c of metrics.chapters ?? [])

@@ -19,6 +19,22 @@ import {
   LEG_ROWS,
   legBlock,
   legOutcomes,
+  MC_OFF,
+  MC_ROWS,
+  MC_WORDS,
+  mcCardOf,
+  mcDidVerdict,
+  mcGetAfterVerdict,
+  mcNoneBeforeVerdict,
+  mcOn,
+  mcRemoveDialogVerdict,
+  mcRemovePanelOf,
+  mcSetTap,
+  mcSetVerdict,
+  mcShownVerdict,
+  mcSourceOf,
+  mcSourceVerdict,
+  mcTeacherVerdict,
   metricLines,
   NEEDS,
   plain,
@@ -393,4 +409,160 @@ test("the class room's profile lists what Tutor's name record needs; CLASSROOM_R
   // CONTROL: set empty, no flag: the room the leg made before (create/0.5, a profile listing none).
   assert.deepEqual(roomCreateArgs("Class 12-06", "r", { CLASSROOM_ROOM_RECORD_MEMBERS: "" }), ["Class 12-06", "open", "r"]);
   assert.deepEqual(roomCreateArgs("C", "r", { CLASSROOM_ROOM_RECORD_MEMBERS: "kind, memberProfile" }), ["--record-members", "kind,memberProfile", "C", "open", "r"]);
+});
+
+// ---------------------------------------------------------------- MC: the Management Client card (PR #1749)
+
+test("MC rows: one chapter after setup's joins and before CH3, each needing what it reads", () => {
+  assert.deepEqual(MC_ROWS, ["mc-card-shown", "mc-none-before", "mc-set-main", "mc-get-after", "mc-did-is-acl", "mc-source-phone", "mc-remove-dialog", "mc-teacher-control"]);
+  const at = (n) => ROW_NAMES.indexOf(n);
+  assert.deepEqual(ROW_NAMES.slice(at(MC_ROWS[0]), at(MC_ROWS[0]) + MC_ROWS.length), MC_ROWS, "contiguous");
+  for (const n of MC_ROWS) {
+    assert.ok(at("join-teacher") < at(n) && at("join-student") < at(n), `${n} after the joins`);
+    assert.ok(at(n) < at("lincoln-ask") && at(n) < at("hcp-management-client"), `${n} before CH3`);
+  }
+  assert.deepEqual(NEEDS["mc-card-shown"], [], "the leg's link-student only (judged by legBlock)");
+  assert.deepEqual(NEEDS["mc-none-before"], ["mc-card-shown"]);
+  assert.deepEqual(NEEDS["mc-set-main"], ["mc-card-shown"]);
+  for (const n of ["mc-get-after", "mc-did-is-acl", "mc-source-phone", "mc-remove-dialog"]) assert.deepEqual(NEEDS[n], ["mc-set-main"], n);
+  assert.deepEqual(NEEDS["mc-teacher-control"], ["mc-card-shown"]);
+  // CONTROL: a kept runner where an earlier run already set it fails mc-none-before; that must not SKIP the set and
+  // what reads after it.
+  for (const n of MC_ROWS) assert.ok(!NEEDS[n].includes("mc-none-before"), `${n} does not need mc-none-before`);
+  // CH3's row keeps its own needs: the MC chapter is said in its detail, never needed by it.
+  assert.deepEqual(NEEDS["hcp-management-client"], ["lincoln-ask"]);
+  // The student's link failing SKIPs the chapter; the teacher's alone SKIPs only the control.
+  for (const n of MC_ROWS) assert.match(legBlock(n, legOutcomes("link-student=FAIL,link-teacher=PASS")), /link-student/, n);
+  const teacherDown = legOutcomes("link-student=PASS,link-teacher=FAIL");
+  assert.match(legBlock("mc-teacher-control", teacherDown), /link-teacher/);
+  for (const n of MC_ROWS.slice(0, -1)) assert.equal(legBlock(n, teacherDown), null, n);
+});
+
+test("MC is off unless CLASSROOM_MC_CARD=1", () => {
+  assert.equal(mcOn({ CLASSROOM_MC_CARD: "1" }), true);
+  // CONTROL: unset, 0, or any other value is off.
+  for (const env of [{}, { CLASSROOM_MC_CARD: "0" }, { CLASSROOM_MC_CARD: "true" }, { CLASSROOM_MC_CARD: "" }]) assert.equal(mcOn(env), false, JSON.stringify(env));
+  assert.match(MC_OFF, /CLASSROOM_MC_CARD/);
+});
+
+// A page as UiAutomator2 draws the card (ManagementClientCard.tsx): the card's View, its title, a row per key, the line
+// and the buttons (a TouchableOpacity holding its label).
+const ME = "did:peer:2.Ez6LSphoneLongTermKey.Vz6MkphoneSigningKey";
+const OTHER = "did:key:z6MkotherPhoneOnTheList";
+const TEMP = "did:key:z6MklinkScreenTemporaryKey";
+const tv = (id, text) => `<android.widget.TextView index="0" text="${text}" resource-id="${id ? P + id : ""}" content-desc=""/>`;
+const btn = (id, label) => `<android.view.ViewGroup index="0" text="" resource-id="${P}${id}" content-desc="${label}">${tv("", label)}</android.view.ViewGroup>`;
+const card = (...kids) =>
+  `<?xml version="1.0" encoding="UTF-8"?><hierarchy><android.widget.ScrollView resource-id="${P}YourProfile"><android.view.ViewGroup resource-id="${P}MgmtClientCard" text="" content-desc="">${tv("", MC_WORDS.title)}${kids.join("")}</android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
+const keyRow = (did, text) => tv(`MgmtClientKey-${did}`, text);
+const LINE = (text) => tv("MgmtClientLine", text);
+const CONFIG = "Your agent's setup already names who answers for you, so this phone can't be set here. Ask whoever runs the agent to remove that setting.";
+
+test("mcCardOf reads each state the card draws, in PR #1749's words", () => {
+  assert.deepEqual(mcCardOf('<hierarchy><x resource-id="com.ariesbifold:id/YourProfile"/></hierarchy>'), { shown: false, state: "absent", line: "", keys: [], myDid: null, mainDid: null, pending: [], actions: [], words: [] });
+  const none = mcCardOf(card(LINE(MC_WORDS.none), btn("MgmtClientNamePhone", "Make this phone answer for you")));
+  assert.equal(none.state, "none");
+  assert.deepEqual(none.words, [MC_WORDS.title, MC_WORDS.none, "Make this phone answer for you"]);
+  assert.equal(mcSetTap(none), "MgmtClientNamePhone");
+  assert.equal(mcCardOf(card(LINE("This phone isn't a full administrator of the agent, so it can't answer for you."), btn("MgmtClientNamePhone", "Make this phone answer for you"))).state, "setFailed");
+  assert.equal(mcCardOf(card(keyRow(OTHER, "did:key:z6Mkot…OnTheList"), LINE(CONFIG))).state, "config");
+  // The configured key IS this phone: still the config state (fixed by the VTA's setup, no change offered).
+  assert.equal(mcCardOf(card(keyRow(ME, "This phone"), LINE(CONFIG))).state, "config");
+  assert.equal(mcCardOf(card(keyRow(OTHER, "did:key:z6Mkot…OnTheList"), LINE("Who answers for you is already set, and only a phone on the list can change it. Ask one of them to add this phone."))).state, "other");
+  assert.equal(mcCardOf(card(LINE(MC_WORDS.unreachable), btn("MgmtClientTryAgain", "Try again"))).state, "getFailed");
+  // A sole key is the main one, with no " · Main" (drawn only where there are several).
+  const sole = mcCardOf(card(keyRow(ME, "This phone"), btn(`MgmtClientRemove-${ME}`, "Remove this phone"), btn("MgmtClientAdd", "Add a phone")));
+  assert.equal(sole.state, "main");
+  assert.equal(sole.myDid, ME);
+  assert.equal(sole.mainDid, ME);
+  assert.equal(mcSetTap(sole), null, "nothing to tap: main already");
+  const two = mcCardOf(card(keyRow(ME, "This phone · Main"), keyRow(OTHER, "did:key:z6Mkot…OnTheList"), btn(`MgmtClientMakeMain-${OTHER}`, "Make main")));
+  assert.equal(two.state, "main");
+  // CONTROL: another phone main, this one listed: "listed", and the tap is "Make main" on THIS phone's row.
+  const second = mcCardOf(card(keyRow(ME, "This phone"), btn(`MgmtClientMakeMain-${ME}`, "Make main"), keyRow(OTHER, "did:key:z6Mkot…OnTheList · Main")));
+  assert.equal(second.state, "listed");
+  assert.equal(second.mainDid, OTHER);
+  assert.equal(mcSetTap(second), `MgmtClientMakeMain-${ME}`);
+  // CONTROL: "Make main" on the other phone's row is never this phone's set.
+  assert.equal(mcSetTap({ ...second, actions: [`MgmtClientMakeMain-${OTHER}`] }), null);
+  // A removal that waits, with its date.
+  const pending = mcCardOf(card(keyRow(ME, "This phone · Main"), keyRow(OTHER, "did:key:z6Mkot…OnTheList"), tv(`MgmtClientRemoving-${OTHER}`, "did:key:z6Mkot…OnTheList will be removed on Dec 7."), btn(`MgmtClientCancelRemoval-${OTHER}`, "Cancel removal")));
+  assert.deepEqual(pending.pending, [{ did: OTHER, text: "did:key:z6Mkot…OnTheList will be removed on Dec 7." }]);
+  assert.equal(mcGetAfterVerdict(pending).ok, true, "a removal of ANOTHER phone does not fail it");
+  // CONTROL: a removal waiting for this phone does.
+  assert.equal(mcGetAfterVerdict({ ...pending, pending: [{ did: ME, text: "" }] }).ok, false);
+});
+
+test("MC verdicts: shown, nobody named before, set, source, and the DID against the ACL entry", () => {
+  const none = mcCardOf(card(LINE(MC_WORDS.none), btn("MgmtClientNamePhone", "Make this phone answer for you")));
+  const main = mcCardOf(card(keyRow(ME, "This phone"), btn(`MgmtClientRemove-${ME}`, "Remove this phone"), btn("MgmtClientAdd", "Add a phone")));
+  const config = mcCardOf(card(keyRow(OTHER, "did:key:z6Mkot…OnTheList"), LINE(CONFIG)));
+  const absent = mcCardOf("<hierarchy/>");
+  assert.equal(mcShownVerdict(none).ok, true);
+  assert.equal(mcShownVerdict(absent).ok, false);
+  assert.equal(mcNoneBeforeVerdict(none, none).ok, true);
+  // CONTROL: set already on either read fails it, and says why.
+  assert.equal(mcNoneBeforeVerdict(none, main).ok, false);
+  assert.match(mcNoneBeforeVerdict(main, main).detail, /already set before this run/);
+  // The set: none → main after the tap.
+  const set = mcSetVerdict(none, main, { tap: "MgmtClientNamePhone", seconds: 4.2, touches: 0 });
+  assert.equal(set.ok, true);
+  assert.match(set.detail, /none → main .* owner check not asked · main after 4\.2 s/);
+  assert.equal(mcSetVerdict(main, null, { tap: null }).ok, true, "already main: no tap, a PASS");
+  // The config line (0.95's setup on a 0.97) FAILs with its own words, before or after the tap.
+  for (const v of [mcSetVerdict(config, null, { tap: null }), mcSetVerdict(none, config, { tap: "MgmtClientNamePhone" })]) {
+    assert.equal(v.ok, false);
+    assert.match(v.detail, /^VTA still has the config line: remove it on 0\.97\+/);
+  }
+  // CONTROL: tapped, still none (the set refused): a FAIL.
+  assert.equal(mcSetVerdict(none, none, { tap: "MgmtClientNamePhone" }).ok, false);
+  // Source, in the PR's words: store where this phone is listed with changes offered.
+  assert.equal(mcSourceOf(main), "store");
+  assert.equal(mcSourceVerdict(main).ok, true);
+  assert.equal(mcSourceOf(config), "config");
+  assert.equal(mcSourceOf(none), "none");
+  // CONTROL: main but no change offered (as drawn while a set is on its way): not read as store.
+  assert.equal(mcSourceVerdict({ ...main, actions: [] }).ok, false);
+  assert.equal(mcSourceVerdict(config).ok, false);
+  // The DID named: the ACL's permanent entry.
+  assert.equal(mcDidVerdict(main, ME).ok, true);
+  assert.match(mcDidVerdict(main, ME).detail, /\(did:peer\) .* the same$/);
+  // CONTROL: the link screen's temporary did:key as the ACL entry, or none given, fails.
+  assert.equal(mcDidVerdict(main, TEMP).ok, false);
+  assert.match(mcDidVerdict(main, TEMP).detail, /NOT the ACL entry/);
+  assert.equal(mcDidVerdict(main, undefined).ok, false);
+  // CONTROL: listed but another phone is main: the DID the VTA names is not this phone's.
+  const second = mcCardOf(card(keyRow(ME, "This phone"), keyRow(OTHER, "did:key:z6Mkot…OnTheList · Main")));
+  assert.equal(mcDidVerdict(second, ME).ok, false);
+});
+
+test("MC remove dialog: read, cancelled, nothing waiting; the teacher's 0.95 control", () => {
+  const xml = card(
+    keyRow(ME, "This phone"),
+    `<android.view.ViewGroup resource-id="${P}MgmtClientRemovePanel" text="" content-desc="">${tv("", "Remove This phone?")}${tv("", "This phone stops answering for you at once.")}${btn("MgmtClientRemoveConfirm", "Remove")}${btn("MgmtClientRemoveCancel", "Cancel")}</android.view.ViewGroup>`,
+  );
+  const panel = mcRemovePanelOf(xml);
+  assert.equal(panel.shown, true);
+  assert.deepEqual(panel.words, ["Remove This phone?", "This phone stops answering for you at once.", "Remove", "Cancel"]);
+  assert.deepEqual(panel.options, [
+    { id: "MgmtClientRemoveConfirm", label: "Remove" },
+    { id: "MgmtClientRemoveCancel", label: "Cancel" },
+  ]);
+  const main = mcCardOf(card(keyRow(ME, "This phone"), btn(`MgmtClientRemove-${ME}`, "Remove this phone")));
+  assert.equal(mcRemoveDialogVerdict(panel, true, main).ok, true);
+  // CONTROL: not closed, not opened, or a removal now waiting for this phone: each a FAIL.
+  assert.equal(mcRemoveDialogVerdict(panel, false, main).ok, false);
+  assert.equal(mcRemoveDialogVerdict(mcRemovePanelOf(card()), true, main).ok, false);
+  assert.equal(mcRemoveDialogVerdict(panel, true, { ...main, pending: [{ did: ME, text: "" }] }).ok, false);
+  // The teacher: no card, or the config line, and no change offered.
+  assert.equal(mcTeacherVerdict(mcCardOf("<hierarchy/>"), false).ok, true);
+  assert.equal(mcTeacherVerdict(mcCardOf("<hierarchy/>"), true).ok, true);
+  assert.equal(mcTeacherVerdict(mcCardOf(card(keyRow(OTHER, "did:key:z6Mkot…"), LINE(CONFIG))), true).ok, true);
+  // CONTROL: a card offering to name the phone, or a change, fails the control.
+  assert.equal(mcTeacherVerdict(mcCardOf(card(LINE(MC_WORDS.none), btn("MgmtClientNamePhone", "Make this phone answer for you"))), true).ok, false);
+  assert.equal(mcTeacherVerdict(mcCardOf(card(keyRow(ME, "This phone"), btn("MgmtClientAdd", "Add a phone"))), true).ok, false);
+});
+
+test("metricLines prints the MC steps' seconds", () => {
+  assert.deepEqual(metricLines({ steps: [{ name: "mc-set-tap-to-main", seconds: 4.24 }, { name: "mc-card-open", seconds: null }] }), ["METRIC step mc-set-tap-to-main 4.2s", "METRIC step mc-card-open unmeasured"]);
 });
