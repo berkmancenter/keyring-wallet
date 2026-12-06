@@ -84,7 +84,8 @@ export const disclosedUnder = (manifest: {
  * Record a request as sent, before the send. Replaces any earlier record for
  * the community: this is now the request that matters. The removal notices
  * already applied to the same identity's earlier request go with it, so a
- * notice already seen is ignored (vtiCommunityNotices).
+ * notice already seen is ignored (vtiCommunityNotices). When that earlier
+ * request cannot be read, this throws and writes nothing.
  */
 export async function recordSent(
   store: VtiCommunityStore,
@@ -94,12 +95,8 @@ export async function recordSent(
   >,
   now = new Date()
 ): Promise<void> {
-  let earlier: JoinSubmission | undefined
-  try {
-    earlier = await store.getSubmission?.(sent.communityDid, sent.personaDid)
-  } catch {
-    earlier = undefined
-  }
+  // A failed read keeps the notices already seen: it is thrown, and nothing is written over the earlier record.
+  const earlier = await store.getSubmission?.(sent.communityDid, sent.personaDid)
   const seen = earlier?.personaDid === sent.personaDid ? removalNoticesOf(earlier) : []
   await store.saveSubmission?.({
     ...sent,

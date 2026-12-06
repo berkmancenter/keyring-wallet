@@ -22,8 +22,9 @@
  * after the person joined again changes nothing. openvtc keeps a set of seen
  * notice ids for the same purpose. An identity removed before its card reached
  * the phone holds no membership: the notice is applied to the approved request
- * it sent instead, decided after that request went, which ends it. A notice
- * already seen is ignored.
+ * it sent instead, which ends it. The notice names no request, and that request
+ * is matched without relying on the phone's clock: an approved request with no
+ * card, and a notice not already seen.
  *
  * @module trust-tasks/module/vtiCommunityNotices
  */
@@ -143,9 +144,11 @@ export async function receiveCommunityNotice(
     if (!removal) return log('malformed')
     if (doc.payload?.did !== personaDid) return log('about someone else')
     const membership = await store.getMembership(community, personaDid)
-    // No card held yet: the approved request this identity sent before the
-    // removal ends with it, so it is not read as approved and waiting for a
-    // card forever. Any other request is left as it is.
+    // No card held yet: the approved request this identity holds ends with the
+    // removal, so it is not read as approved and waiting for a card forever.
+    // Any other request is left as it is. Matched without relying on the
+    // phone's clock: the notice names no request, and the request's sentAt is
+    // the phone's own time.
     if (!membership || membership.personaDid !== personaDid) {
       const submission = await store.getSubmission?.(community, personaDid)
       if (!submission || submission.personaDid !== personaDid) return log('no membership for it')
@@ -153,7 +156,6 @@ export async function receiveCommunityNotice(
       if (removalNoticesOf(submission).includes(removal.noticeId)) return log('already seen')
       if (submission.removal) return log('already removed')
       if (submission.status !== 'approved' || submission.lostAt) return log('the request is not approved')
-      if (Date.parse(removal.decidedAt) < Date.parse(submission.sentAt)) return log('about an earlier request')
       await store.saveSubmission?.({ ...submission, removal })
       agent.config?.logger?.info?.(
         `[VTI] applied a removal notice from ${didPrefix(community)} to a request with no card (${removal.code})`

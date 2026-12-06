@@ -10,6 +10,7 @@ import en from '../../../localization/en/en.json'
 import { communityTarget } from '../module/vtiCommunityLink'
 import { recordSent, recordStatus } from '../module/joinSubmission'
 import { receiveCommunityNotice, REMOVAL_NOTICE, SUBMIT_RECEIPT } from '../module/vtiCommunityNotices'
+import { stateOfSubmission } from '../module/vtiJoin'
 import type { JoinSubmission, VtiCommunityStore, VtiMembership } from '../module/VtiCommunityStore'
 import { removedWords } from '../screens/removedNotice'
 
@@ -160,12 +161,25 @@ describe("a community's removal notice", () => {
       })
     })
 
-    it('changes nothing for a request sent after the removal, or one already ended', async () => {
-      const later = store({ submission: { ...request, sentAt: '2026-09-27T08:59:00Z' } })
+    // The phone's clock is its own: a request it dates after the community's
+    // decision is still the approved request the notice ends.
+    it('ends an approved request whatever the phone dated it; one not approved stays as it is', async () => {
+      const fast = { ...request, sentAt: '2026-09-27T08:59:00Z', acknowledgedAt: '2026-09-27T08:59:05Z' }
+      const approved = store({ submission: fast })
       await expect(
-        receiveCommunityNotice(agent, later.st, PERSONA, notice(), { now: NOW, verify: verified })
+        receiveCommunityNotice(agent, approved.st, PERSONA, notice(), { now: NOW, verify: verified })
+      ).resolves.toBe('removed')
+      expect(stateOfSubmission(approved.submission()!)).toEqual({ kind: 'removed', at: '2026-09-27T08:58:30Z' })
+      const waiting = { ...fast, status: 'pending' as const }
+      const pending = store({ submission: waiting })
+      await expect(
+        receiveCommunityNotice(agent, pending.st, PERSONA, notice(), { now: NOW, verify: verified })
       ).resolves.toBe('ignored')
-      expect(later.submission()?.removal).toBeUndefined()
+      expect(pending.submission()).toEqual(waiting)
+      expect(stateOfSubmission(pending.submission()!)).toMatchObject({ kind: 'pending' })
+    })
+
+    it('changes nothing for a request already ended', async () => {
       const removal = { ...notice().body.payload, noticeId: 'urn:uuid:earlier' } as never
       const ended = store({ submission: { ...request, removal } })
       await expect(
@@ -199,7 +213,7 @@ describe("a community's removal notice", () => {
       await recordSent(
         st,
         { communityDid: COMMUNITY, personaDid: PERSONA, withInvitation: false, via: 'join' },
-        new Date('2026-09-27T08:30:00Z')
+        new Date('2026-09-27T08:59:30Z')
       )
       await recordStatus(st, COMMUNITY, { requestId: 'r2', status: 'pending' })
       const pending = submission()

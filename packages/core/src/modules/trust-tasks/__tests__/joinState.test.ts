@@ -86,6 +86,41 @@ describe('recording a submission', () => {
     })
   })
 
+  // A failed read keeps the notices already seen.
+  it('carries the notices already seen to the next request; a failed read writes nothing over them', async () => {
+    const removal = {
+      code: 'adminRemoved' as const,
+      decidedBy: 'did:webvh:Qm:admin',
+      decidedAt: '2026-09-24T04:59:30Z',
+      disposition: 'tombstone' as const,
+      noticeId: 'urn:uuid:n3',
+    }
+    const ended = sent({ acknowledgedAt: 't', status: 'approved', removal, removalNoticesSeen: ['urn:uuid:n1'] })
+    const next = { communityDid: COMMUNITY, personaDid: PERSONA, withInvitation: false, via: 'join' as const }
+
+    const readable = memoryStore({ submission: ended })
+    await recordSent(readable.store, next, NOW)
+    expect(readable.current()).toEqual({
+      ...next,
+      sentAt: NOW.toISOString(),
+      removalNoticesSeen: ['urn:uuid:n1', 'urn:uuid:n3'],
+    })
+
+    const other = memoryStore({ submission: { ...ended, personaDid: 'did:webvh:Qm:vta.example:other' } })
+    await recordSent(other.store, next, NOW)
+    expect(other.current()).toEqual({ ...next, sentAt: NOW.toISOString() })
+
+    const saveSubmission = jest.fn(async () => undefined)
+    const unreadable = {
+      getSubmission: jest.fn(async () => {
+        throw new Error('storage unavailable')
+      }),
+      saveSubmission,
+    } as unknown as VtiCommunityStore
+    await expect(recordSent(unreadable, next, NOW)).rejects.toThrow('storage unavailable')
+    expect(saveSubmission).not.toHaveBeenCalled()
+  })
+
   it('counts a refusal as an answer, and no answer as none', async () => {
     const { store, current } = memoryStore({ submission: sent() })
     await recordAnswer(store, COMMUNITY, { refusal: new Error('vtiAgent: the community did not answer (submit)') })
