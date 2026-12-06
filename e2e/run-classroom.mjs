@@ -41,6 +41,7 @@
  * answers fixed texts through the plugin's own MCP tools.
  *
  * Environment (the leg sets it from the gate's private env file; nothing private is in the repository):
+ *   PROMPT_MODE (pin), DEVICE_PIN (1234), USE_PIN_AT (146,2242)   how the system's owner prompt is answered
  *   STUDENT_SERIAL, TEACHER_SERIAL (emulator-5576, emulator-5578), STUDENT_SYSTEM_PORT, TEACHER_SYSTEM_PORT,
  *   APPIUM_PORT (4766), PAIR_APPIUM_PORT (4774), FINGER (1), E2E_APP_ID, E2E_RUN_DIR
  *   STUDENT_DID, STUDENT_AVD                       the student's VTA (0.95, HCP on) and AVD
@@ -77,6 +78,7 @@ import {
   MENTION_QUESTION,
   metricLines,
   NEEDS,
+  approveScreenOf,
   postsIn,
   postsWith,
   readGfxinfo,
@@ -88,7 +90,7 @@ import { formFilled, formSources, formSubmitted, hasRead, isApproved, isAsking, 
 import { createAndroidHcpDriver } from "./lab-agent-connect/drivers/hcpAndroid.mjs";
 import { pluginEnv } from "./lab-agent-connect/lib/chat.mjs";
 import { TOLD } from "./lab-agent-connect/lib/hcpScript.mjs";
-import { APP_ID, androidCaps } from "./lib/config.js";
+import { APP_ID, APPIUM_PORT, androidCaps } from "./lib/config.js";
 import { byTestId, createSession, ensureAppium, existsTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
 import { pasteLinkFromHome } from "./lib/flows.js";
 import { unlockToHome } from "./lib/keyringRoles.js";
@@ -110,6 +112,13 @@ const REVOKE_LIMIT_S = Number(E.REVOKE_LIMIT_S || 240);
 const STRICT = E.STRICT_TIMING === "1";
 const BUDGET = budgets(E);
 const SAMPLE_MS = Number(E.CLASSROOM_SAMPLE_MS ?? 500);
+// The system's owner prompt (Keyring's "Authenticate…"), as the lab answers it (lab.config.json emulator.promptAnswer):
+// "pin" taps its Use PIN button at USE_PIN_AT (pixel_6, 1080x2400) and types DEVICE_PIN, touching the fingerprint only
+// if the prompt stays up; on a cold boot the emulator's fingerprint token can fail the owner-confirm key ("Keyring
+// couldn't confirm it's you"). "fingerprint" touches the finger only.
+const PROMPT_MODE = E.PROMPT_MODE || "pin";
+const DEVICE_PIN = E.DEVICE_PIN || "1234";
+const USE_PIN_AT = (E.USE_PIN_AT || "146,2242").split(",").map(Number);
 const C_ADMIN = String(E.C_ADMIN || "").split(" ").filter(Boolean);
 // The two schools, started by the leg with the demo video's settings (classroom.sh start_site): each its own form.
 const SCHOOLS = {
@@ -201,7 +210,12 @@ async function openPhone(phone) {
   delete caps["appium:avd"];
   delete caps["appium:app"];
   phone.d = await createSession("android", caps);
-  phone.hcp = createAndroidHcpDriver({ serial: phone.serial, finger: FINGER, session: phone.d });
+  phone.hcp = createAndroidHcpDriver({
+    serial: phone.serial,
+    finger: FINGER,
+    session: phone.d,
+    ...(PROMPT_MODE === "pin" ? { pin: DEVICE_PIN, usePinAt: USE_PIN_AT } : {}),
+  });
   await unlockToHome(phone.d);
   log(`${phone.role}: session on ${phone.serial}`);
   return phone;
@@ -229,7 +243,20 @@ async function firstShown(d, ids, ms) {
 /** The elements with testID `id` whose content-desc starts with `prefix`. */
 const byDesc = (d, id, prefix) => d.$$(`android=new UiSelector().resourceId(${JSON.stringify(P + id)}).descriptionStartsWith(${JSON.stringify(prefix)})`);
 
-const page = (phone) => phone.d.getPageSource().catch(() => "");
+/**
+ * The phone's page source, asked of Appium directly: webdriverio logs every command's result, and the sampler's sources
+ * through it filled classroom.out to 88 MB in five minutes (run 5). Nothing here is printed; a failing row's source goes
+ * to a file (rows.js captureFailure).
+ */
+async function page(phone) {
+  if (!phone.d?.sessionId) return "";
+  try {
+    const res = await fetch(`http://127.0.0.1:${APPIUM_PORT}/session/${phone.d.sessionId}/source`, { signal: AbortSignal.timeout(30000) });
+    return res.ok ? String((await res.json()).value ?? "") : "";
+  } catch {
+    return "";
+  }
+}
 
 // ---------------------------------------------------------------- smoothness, per phone per chapter
 
@@ -241,8 +268,8 @@ function startSampling(phone) {
     if (busy || !phone.d) return;
     busy = true;
     try {
-      const xml = await phone.d.getPageSource();
-      phone.samples.push(sampleOf(xml));
+      // Counts only: the source itself is dropped here (sampleOf keeps the loading and trouble ids).
+      phone.samples.push(sampleOf(await page(phone)));
     } catch {
       /* a sample missed is not a verdict */
     }
@@ -372,12 +399,33 @@ async function stopServe() {
 
 // ---------------------------------------------------------------- flows
 
+/**
+ * The identity step's Continue (JoinAsContinue, below the community's directory disclosure: VtiJoin.tsx step "as").
+ * join.ask taps it only when it shows within its own short wait; on the Farm's community the step came later (run 5:
+ * the request never went, "stuck at JoinAsContinue"). So: while the step shows, Continue is tapped and the owner check
+ * answered, at most twice; it resolves to how many taps that took.
+ */
+async function continueJoin(phone) {
+  const d = phone.d;
+  let taps = 0;
+  for (let i = 0; i < 2; i++) {
+    const at = await firstShown(d, ["JoinStanding", "JoinRequestSent", "JoinMemberCheck", "JoinAsContinue", "JoinError"], 90000);
+    if (at !== "JoinAsContinue") break;
+    await tapTestId(d, "JoinAsContinue", 15000);
+    taps++;
+    await phone.hcp.ownerCheck(async () => !(await existsTestId(d, "JoinAsContinue", 300)), 90000, false);
+  }
+  if (taps) log(`${phone.role}: Continue on the join's identity step tapped ${taps} time(s)`);
+  return taps;
+}
+
 /** Ask to join C on `phone`; C's admin approves it. Resolves to `{ memberDid, member }` or throws. */
 async function joinC(phone) {
   const d = phone.d;
   const before = new Set((admin("join-list").body?.items ?? []).map((r) => r.id));
   await join.openCommunity(d, { did: E.C_DID, name: E.C_NAME, via: "intent", udid: phone.serial });
   await join.ask(d, { owner: ownerOf(phone), tag: `${phone.role} joins C` });
+  await continueJoin(phone);
   await join.awaitSent(d, { timeoutMs: 240000 });
   let req;
   for (const until = Date.now() + 90000; Date.now() < until && !req; await sleep(3000)) req = (admin("join-list").body?.items ?? []).find((r) => !before.has(r.id));
@@ -410,6 +458,7 @@ function runPair() {
       ANDROID_SYSTEM_PORT: E.PAIR_SYSTEM_PORT || "8286",
       E2E_KEEP_STATE: "1",
       E2E_RUN_DIR: path.join(runDir, "pair"),
+      ...(PROMPT_MODE === "pin" ? { DEVICE_PIN, USE_PIN_AT: USE_PIN_AT.join(",") } : {}),
       ...(E.GRANTER_DID ? { GRANTER_DID: E.GRANTER_DID } : {}),
     };
     mkdirSync(env.E2E_RUN_DIR, { recursive: true });
@@ -547,20 +596,51 @@ async function visitSchool(school) {
   }
   v.number = await phone.hcp.typeNumber(v.waiting.state.matchNumber);
   v.typed = v.waiting.state.matchNumber;
-  v.approve = await phone.hcp.readApprove();
-  v.wants = await said(d, "HcpApproveWants");
-  v.reads = await said(d, "HcpApproveReads");
-  v.until = await said(d, "HcpApproveUntil");
-  await shot(d, `classroom-${school.key}-approve`);
-  if (!v.approve.shown) return v;
+  // The Approve screen, read from one page source and Approved at once: the code expires (about 5 min in run 5),
+  // so nothing slow comes between the number and the tap. Its lines are accessible Views: read by approveScreenOf.
+  v.approveAt = await firstShown(d, ["HcpApprove", "HcpConnectEnd", "ConnectFailure"], 90000);
+  const screen = approveScreenOf(v.approveAt === "HcpApprove" ? await page(phone) : "");
+  v.approve = { shown: screen.shown, text: screen.title };
+  v.wants = screen.wants;
+  v.reads = screen.reads;
+  v.until = screen.until;
+  if (!v.approve.shown) {
+    v.phoneEnd = (await said(d, "ConnectFailure")) ?? (await said(d, "HcpConnectEnd"));
+    return v;
+  }
   v.approveAt = Date.now();
   v.approved = await phone.hcp.approve();
+  await shot(d, `classroom-${school.key}-approved`);
   v.connected = await phone.hcp.waitConnected();
   v.siteApproved = await waitSite(school.url, isApproved, 240000);
   // Approve tapped → the site says approved (waitSite polls once a second).
   v.siteApprovedSeconds = isApproved(v.siteApproved.state) ? secs(v.approveAt) : null;
   v.read = await waitSite(school.url, (s) => hasRead(s) || s.phase === "ended", 240000);
   return v;
+}
+
+/**
+ * After a school's chapter, pass or fail: a clean start for the next (run 5: Lincoln's failed Connect and its OK dialog
+ * were still up, so Riverside's paste found no scanner). The system or app dialog is dismissed (its OK), the connect
+ * screens are backed out of, and the phone lands on AI agents, then the home tabs.
+ */
+async function cleanStart(phone) {
+  const d = phone.d;
+  if (!d) return;
+  for (let i = 0; i < 4; i++) {
+    const ok = await d.$('//*[@resource-id="android:id/button1"]');
+    if (await ok.isExisting().catch(() => false)) {
+      await ok.click().catch(() => undefined);
+      await sleep(1000);
+      continue;
+    }
+    const inFlow = await firstShown(d, ["HcpApprove", "ConnectNumber", "HcpConnectLabel", "HcpConnectName", "ConnectFailure", "HcpConnectEnd", "VtaAsk", "ConnectScan"], 1500);
+    if (!inFlow) break;
+    await d.back().catch(() => undefined);
+    await sleep(1000);
+  }
+  await tapTestId(d, "MyAgent", 15000).catch(() => undefined);
+  await tapTestId(d, "Contacts", 15000).catch(() => undefined);
 }
 
 /** Messages: the offer card for the room ("Look at the offer for <room>"); resolves to when it was first seen, or null. */
@@ -736,6 +816,8 @@ async function main() {
           v = await visitSchool(school);
         } catch (err) {
           v.error = firstLine(err);
+        } finally {
+          await cleanStart(phones.student).catch(() => undefined);
         }
       }
       ctx.schools[k] = v;
@@ -752,11 +834,18 @@ async function main() {
           return { ok: isWaiting(v.waiting?.state), detail: `the VTA sent the request to the phone · ${siteSummary(v.waiting?.state)}` };
         });
       await row(`${k}-number`, () => ({ ok: v.number?.asked === true && isWaiting(v.waiting?.state), detail: `asked ${v.number?.asked ?? "-"} · typed ${v.typed ?? "-"}${v.number?.at ? ` · at ${v.number.at}` : ""}` }));
-      await row(`${k}-approve-screen`, () => ({
-        // The school's own purpose words (SCHOOL_PURPOSE_TEXT, --purpose-description) are what the phone says it wants.
-        ok: Boolean(v.approve?.shown && v.wants && v.reads && v.until) && (!school.purpose || String(v.wants).includes(school.purpose.slice(0, 60))),
-        detail: `"${(v.approve?.text ?? "").slice(0, 60)}" · ${v.wants ?? "no purpose"} · ${v.reads ?? "no category"} · ${v.until ?? "no time"}`,
-      }));
+      await row(`${k}-approve-screen`, () => {
+        // What this build's screen shows (HcpApproveView.tsx): the school's name in the title and in "says it wants:",
+        // "Reads:" and "For:". Its "wants" words are the purpose's description from the VTA's [hcp.purposes]
+        // (approveRows.ts, the request's purpose detail), not the site's --purpose-description, which Keyring does not
+        // show: that is a FINDING line, never this row's failure.
+        if (school.purpose && v.wants && !v.wants.includes(school.purpose))
+          console.log(`FINDING classroom ${k}: the Approve screen does not show the school's own purpose words ("${school.purpose}"); it shows "${v.wants}" (the VTA's purpose description)`);
+        return {
+          ok: Boolean(v.approve?.shown) && v.approve.text.includes(school.name) && v.wants.includes(school.name) && /^Reads: /.test(v.reads) && /^For: \d+ hours?$/.test(v.until),
+          detail: `"${v.approve?.text ?? ""}" · "${v.wants ?? ""}" · "${v.reads ?? ""}" · "${v.until ?? ""}"${v.phoneEnd ? ` · phone: "${v.phoneEnd}"` : ""}`,
+        };
+      });
       if (k === "riverside")
         await row("riverside-time-limit", () => {
           const want = Math.round(school.expiresIn / 3600);

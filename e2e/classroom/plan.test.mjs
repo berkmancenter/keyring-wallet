@@ -26,6 +26,7 @@ import {
   ROW_NAMES,
   ROWS,
   sampleOf,
+  approveScreenOf,
   spanVerdict,
 } from "./plan.mjs";
 import { formFilled, formSources, formSubmitted, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, submitBody, waitSite } from "./site.mjs";
@@ -240,4 +241,38 @@ test("the school forms fill from this run's two notes alone (the site's own fill
   assert.equal(formSubmitted({ submitted: { accepted: true, at: "t", fields: [1, 2, 3] } }).ok, true);
   assert.match(formSubmitted({ submitted: { accepted: false, why: "Please fill in: Grade entering." } }).detail, /refused: Please fill in/);
   assert.equal(formSubmitted({ submitted: null }).ok, false);
+});
+
+test("approveScreenOf reads the Approve screen from one page source, in both shapes its accessible lines take", () => {
+  const row = (id, desc, text) =>
+    `<android.view.ViewGroup class="android.view.ViewGroup" resource-id="${P}${id}" text="" content-desc="${desc}">` +
+    (text ? `<android.widget.TextView class="android.widget.TextView" resource-id="" text="${text}" content-desc=""/>` : "") +
+    `</android.view.ViewGroup>`;
+  const screen = (rows) => `<hierarchy><android.view.ViewGroup class="android.view.ViewGroup" resource-id="${P}HcpApprove" text="" content-desc="">
+<android.widget.TextView class="android.widget.TextView" resource-id="" text="Let “Lincoln High School 1206-0756” read your profile?" content-desc=""/>
+${rows}
+<android.widget.Button class="android.widget.Button" resource-id="${P}HcpApproveButton" text="" content-desc="Approve with fingerprint"/>
+</android.view.ViewGroup></hierarchy>`;
+  const want = {
+    shown: true,
+    title: "Let “Lincoln High School 1206-0756” read your profile?",
+    wants: "“Lincoln High School 1206-0756” says it wants: Carry out a task you asked the agent to do",
+    reads: "Reads: general preferences",
+    until: "For: 2 hours",
+  };
+  // Run 5's shape: each accessible line's words are its content-desc (React Native's from its children), and getText of
+  // the View is "" (which is why the row read nothing).
+  const merged = screen([row("HcpApproveWants", want.wants), row("HcpApproveReads", want.reads), row("HcpApproveUntil", want.until)].join("\n"));
+  assert.deepEqual(approveScreenOf(merged), want);
+  // The other shape: no content-desc, the words in a child TextView.
+  const kids = screen([row("HcpApproveWants", "", want.wants), row("HcpApproveReads", "", want.reads), row("HcpApproveUntil", "", want.until)].join("\n"));
+  assert.deepEqual(approveScreenOf(kids), want);
+  // CONTROL: another screen (the failed confirm's dialog) is not the Approve screen.
+  assert.deepEqual(approveScreenOf(`<hierarchy><android.widget.TextView resource-id="android:id/message" text="Keyring couldn't confirm it's you." /></hierarchy>`), {
+    shown: false,
+    title: "",
+    wants: "",
+    reads: "",
+    until: "",
+  });
 });

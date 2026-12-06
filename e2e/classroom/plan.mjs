@@ -247,6 +247,27 @@ export function postsWith(posts, body, name) {
     });
 }
 
+/**
+ * The HCP Approve screen read from one page source, so Approve is tapped at once after it (the code expires): its
+ * title ("Let “<site>” read your profile?", the header text under HcpApprove), and its three lines. Each line is an
+ * accessible View (HcpApproveView.tsx), so its words are its content-desc (React Native's description from its
+ * children) or, failing that, the texts under it. `{ shown, title, wants, reads, until }`, "" for a line not drawn.
+ */
+export function approveScreenOf(xml) {
+  const lineOf = (id) => {
+    const t = subtrees(xml, (x) => x === id)[0];
+    return t ? (t.desc.trim() || t.texts.join(" ")).replace(/\s+/g, " ").trim() : "";
+  };
+  const root = subtrees(xml, (x) => x === "HcpApprove")[0];
+  return {
+    shown: Boolean(root),
+    title: (root?.texts ?? []).find((t) => /^Let /.test(t)) ?? "",
+    wants: lineOf("HcpApproveWants"),
+    reads: lineOf("HcpApproveReads"),
+    until: lineOf("HcpApproveUntil"),
+  };
+}
+
 /** The agent chat's messages (AgentChatMessage: content-desc "<text>, <time>[, <delivery>]") on a page. */
 export const chatMessagesIn = (xml) => elementsOf(xml).filter((e) => e.id === "AgentChatMessage").map((e) => e.desc);
 
