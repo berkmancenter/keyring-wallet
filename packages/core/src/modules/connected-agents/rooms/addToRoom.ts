@@ -80,6 +80,7 @@ import type { AgentConnection, AgentRoom } from '../types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcProofVerifier, type VdcSignPort } from '../vdc'
 import { type CommunityAgentsSetting, communityAgentsSetting } from './communitySetting'
 import type { RoomAddIntent, RoomAddIntentStore } from './roomIntent'
+import { offeredRoomIds, roomListHeld, syncRoomList } from './roomList'
 
 export type { CommunityAgentsSetting }
 
@@ -135,6 +136,12 @@ export type RoomAddPorts = {
    * none, and the agent reads it itself. An empty list is sent as none. Absent: none is ever sent.
    */
   recordMembersOf?(roomId: string): Promise<readonly string[] | undefined>
+  /**
+   * Keep the agent entry's room list equal to the offered rooms (step R5a, `roomList.ts`): before step 5, the list with
+   * this room, read back, so the offer goes only once the VTA holds the room. True only with `isRoomReadsEnabled()`;
+   * absent, no list is written and the add is as before.
+   */
+  writeRoomList?: boolean
 }
 
 /**
@@ -395,6 +402,22 @@ export async function addAgentToRoom(
  * the first room's new grant, the offer.
  */
 async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<AddToRoomResult> {
+  // R5a: the room list first, read back, then the record and the offer. A list the VTA refused, or that does not read
+  // back, stops the offer with nothing recorded, and the owner can add again; one the VTA did not answer keeps the intent
+  // for `settleRoomAdds`, as a write that may have landed does in step 3.
+  if (ports.writeRoomList) {
+    const current = await ports.connections.get(intent.agentId)
+    if (!current) {
+      await ports.intents.remove(intent.agentId, intent.roomId)
+      return fail('noRecord')
+    }
+    const list = await syncRoomList(ports, current, [...offeredRoomIds(current), intent.roomId])
+    if (!roomListHeld(list)) {
+      if (list === 'unreachable') return fail('unreachable')
+      await ports.intents.remove(intent.agentId, intent.roomId)
+      return fail(list === 'refused' ? 'refused' : 'notApplied')
+    }
+  }
   const addedAt = iso(ports.clock())
   let first = false
   const updated = await ports.connections.update(intent.agentId, (r) => {

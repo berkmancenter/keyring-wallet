@@ -17,6 +17,7 @@
  * @module connected-agents/carriage
  */
 
+import type { AclRoomItem } from '../trust-tasks/module/VtaClient'
 import { newThrowawayKey, type ThrowawayKey } from '../trust-tasks/module/oobSignIn'
 import {
   DEVICE_ENROL,
@@ -69,6 +70,8 @@ export type AccessEntry = {
   /** When the VTA made the entry and for whom: unchanged by `acl/swap-key`, so they find it under its new key. */
   createdAt?: string
   createdBy?: string
+  /** The entry's room list (`VtaClient`'s `VtaAclEntry.rooms`): absent is every room, `'unreadable'` never is. */
+  rooms?: AclRoomItem[] | 'unreadable'
 }
 
 /** The access-list calls of step 7.4, as `VtaClient` makes them. */
@@ -102,6 +105,8 @@ export interface AgentAccessPort {
      */
     keys?: readonly string[] | 'none'
     expiresAt?: string
+    /** The room list wanted, replacing the entry's with its end times (`VtaClient`'s `AgentAccessChange.rooms`). */
+    rooms?: readonly AclRoomItem[]
   }): Promise<unknown>
 }
 

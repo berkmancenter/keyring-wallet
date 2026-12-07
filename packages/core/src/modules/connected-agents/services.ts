@@ -19,6 +19,7 @@ import { GenericRecordsCommunityStore } from '../trust-tasks/module/VtiCommunity
 import { type AgentContextSweepPorts, removeRefusedAgentContext, sweepAgentContexts } from './agentContextSweep'
 import { AgentActions, type RevokeEntryPort } from './actions'
 import { isAgentRoomsEnabled } from './agentRoomsFlag'
+import { isRoomReadsEnabled } from './roomReadsFlag'
 import { type AnswersOthersPorts, setAnswersOthers } from './answersOthers'
 import { agentLabel } from './chat/agentLabel'
 import { ownerMediatorOf } from './chat/carrier'
@@ -77,6 +78,7 @@ import {
 import { deleteMemoryItem, listMemoryItems, type MemoryWritePort, newNoteKey, saveMemoryItem } from './memoryItems'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
+import { syncRoomLists } from './rooms/roomList'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
 import { DELEGATION_MEMBER, WEBVH_PREFIX } from './rooms/delegationRecord'
 import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
@@ -469,6 +471,8 @@ export function connectedAgentsServices(
     personaContextOf,
     vtaDid,
     recordMembersOf,
+    // R5a: the agent entry's room list, written before each offer, only with the room reads switch on.
+    ...(isRoomReadsEnabled() ? { writeRoomList: true } : {}),
   })
   const rooms: RoomAgentsPort = {
     add: (input) =>
@@ -678,6 +682,11 @@ export function connectedAgentsServices(
     // P1's steps run only with `isAgentRoomsEnabled()` (final review): nothing P1 is done with the switch off.
     const bound = control
     if (bound && isAgentRoomsEnabled()) await step(scope, 'roomAdds', (g) => settleRoomAdds(g(roomPorts(bound))))
+    // R5a's start-up pass (room reads proposal 2026-12-07-bam.md section 4.2): each active agent's room list on its
+    // entry from the rooms already offered, the backfill for agents paired before it and the retry for a withdrawal's
+    // list. Only with the room reads switch on (off in every build): with it off nothing is read or written.
+    if (isRoomReadsEnabled())
+      await step(scope, 'roomLists', (g) => syncRoomLists(g({ clock, access, vtaDid, connections })))
     // Each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent. Before
     // the resend, so a locale change is one send, not the old locale's resend and then the new one.
     if (bound) await step(scope, 'settings', (g) => syncSettings(g(bound), g))

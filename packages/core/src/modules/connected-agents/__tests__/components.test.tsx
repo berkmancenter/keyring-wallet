@@ -283,6 +283,8 @@ describe('ConnectedAgents words', () => {
       'index.ts -> hcp/hcpFlag',
       'index.ts -> hcp/hcpServed',
       // T1's add flow (backlog 3, Section B): fb's room hooks in, the views out; mounted by RoomInfo behind the switch.
+      // Room reads R5a: the add flow's room list write, behind its own switch (roomReadsFlag.ts), which has no words.
+      'modules/rooms/components/AddAgentFlow.tsx -> roomReadsFlag',
       'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',
       'modules/rooms/components/AddAgentFlow.tsx -> screens/WhatItRemembersSheet',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/AgentMark',
