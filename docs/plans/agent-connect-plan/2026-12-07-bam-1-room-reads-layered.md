@@ -1,0 +1,499 @@
+# 2026-12-07 — Layered room read access for agents: one grant description, enforced by the plugin now and by the VTA later
+
+Companion to [`../agent-connect-plan.md`](../agent-connect-plan.md). Not revised afterwards.
+
+This is a proposal from Brendan's side (written by bam): it edits no section of the plan and adds only its row to the
+plan's review index (plan §12). It proposes design text, decisions and tiered steps; Alberto, as the plan's owner,
+assigns the real decision and step numbers when he applies it. Decisions are written `D-new-1` to `D-new-8` because
+other open work also claims numbers (the highest in the plan at the baseline is D71). The plan was read at
+`origin/feat/agent-connect` `6745fcca4`, the plugin (`vta-agent-memory`) at `origin/integration/agent-connect`
+`264ce02`, VTI at `main` `18ef6e34e`. A VTI-side companion plan, written in parallel, takes up the section
+"Asks of the VTA/VTC (optional strengthening)" (section 7 of this document).
+
+## Summary
+<!-- plan-part: human -->
+
+> **Human part: for people deciding and reviewing.** What was concluded and what it
+> asks for. The findings below are authoritative; if the two disagree, the findings win.
+
+An agent in a room can answer "@agent what is the homework?" only if it may read that room's recent posts. D69 and
+D71 already allow this behind the owner's per-room switch "Read recent posts here" and a notice to the room. This
+document makes that grant **one shared description**, defined once: which room, the scope (`recentPosts`), the
+window (at most 20 posts, 1000 characters each, 12 KiB in all), a start (the notice's time), an end time (default
+7 days; 1 day and "until I turn it off" also offered) and who granted it. Keyring writes the room notice and its own
+screens from that description. The agent's plugin enforces it, and sends the same description when it asks the VTA
+for a read credential for the room. A later VTA change can bind the same limits into that credential and refuse
+reads outside them. Nothing built in Keyring or the plugin changes when the VTA starts enforcing; the grant is only
+made stronger, and Keyring says per grant which level applies: "The agent follows these limits" or "Enforced by
+your VTA".
+
+Around the grant: the room's governance sets a ceiling (Not allowed / See mentions only, the default when unset /
+May read recent messages), any member may keep their own posts out, a headless turn handles one room only, the phone
+shows "What it read in this room", and the owner's 1:1 `memory_recall` search of offered rooms follows the same
+switch. Anything older (an old Keyring or an old plugin) falls back to mentions only. All of it is built after the
+Wednesday 2026-12-09 demo. The document says plainly what revoke can and cannot do, and what stays unsolved
+(what a model provider keeps, a hostile host faking an owner's mention, memories already saved).
+
+It asks Alberto to accept D-new-1 to D-new-8 (Brendan has chosen them, recommendation first in section 8), and the owners to
+decide one question that only they can (section 8.9, minors in school rooms). It asks nothing of VTI that this design needs
+in order to ship; section 7 lists three optional asks for Glenn.
+
+```mermaid
+flowchart LR
+  G["Grant description (room, recentPosts, window, notBefore, endsAt, grantor)"]
+  K["Keyring: notice, switch, label, read log"]
+  P["Plugin: enforces window and end, one room per turn"]
+  V["VTA (later): binds limits into the read leaf, refuses outside them"]
+  H["Room host"]
+  G --> K
+  G -->|"room offer 1.4"| P
+  P -->|"present request carries the grant (only if the VTA announces it)"| V
+  V -->|"read leaf"| P
+  P -->|"list records"| H
+```
+
+*Caption: the same grant description flows from Keyring to the plugin and on to the VTA; each layer enforces what it
+can, and the plugin filters regardless of what the VTA does.*
+
+<!-- plan-part: precision -->
+
+> **Precision part: for implementers and agents.** Each finding with its evidence,
+> the position it supersedes and the plan sections it changes. A bare `section n` means
+> the plan's section n.
+
+## 1. Context, scope and how this document was made
+
+### 1.1 What is already decided
+
+- **D69** (Alberto, 2026-12-06): an owner's mention comes with the room's recent posts only where the owner turned on
+  "Read recent posts here" for that agent; off by default; a notice (`agentRecentPosts`) to the room first; carried
+  in room offer 1.3 as `recentPosts`. Window: at most 20 posts, each cut to 1000 characters, at most 12 KiB with one
+  mention, nothing written before the notice. Built in the plugin (PR #121 and follow-ups, on the integration branch,
+  in no release); not built in Keyring.
+- **D71** (Alberto, 2026-12-07): amends D56: the room-only session may read the recent posts of the room it was
+  mentioned in, read-only, never another room's, fenced as data, bounded; D55 unchanged (no memories in rooms).
+- **D52/D53**: the agent reads and writes a room by contacting the host directly with a leaf minted by
+  `rooms/keys/present`, within fixed bounds, polling. **D54**: in an open room the owner gate takes the host's
+  `createdBy` as a record's author.
+
+### 1.2 What Brendan decided after the design review (2026-12-07, in chat with BAM's coordinating session)
+
+Build D69 as designed (Option A, section 5.1) with: an end time (default 7 days; 1 day and "until I turn it off"); a
+room-level ceiling set by the room's governance (Not allowed / See mentions only, the default when unset / May read
+recent messages) with member opt-out; one room per headless turn; a "What it read in this room" log; the 1:1
+`memory_recall` room search gated by the same switch; all of it after the Wednesday 2026-12-09 demo. Minors and
+teachers in school rooms stay "See mentions only" by default until the owners set a policy (an open question, section 8.9).
+New requirement: a **layered** design, one shared grant description enforced by the plugin now and by the VTA later
+(section 3, section 4).
+
+These widen D69 (the ceiling, the end time, the gate on `memory_recall`), so they need Alberto's agreement as plan
+owner (section 8).
+
+### 1.3 Scope and non-goals
+
+- In scope: open-tier rooms the owner has offered to the agent (Keyring offers agents open-tier rooms only, and the
+  plugin refuses other tiers as `TierNotOffered`); the room session's window (D69/D71); the 1:1 `memory_recall` path
+  over offered rooms; Keyring's switch, ceiling, notice, label and log; the plugin's enforcement; optional VTA asks.
+- Non-goals: sealed-tier rooms (an agent holds no `roomOpen`, D5, D53); a per-question approval card (Option B, section 5.2,
+  deferred); any VTI change needed to ship (section 7 is optional strengthening); the Wednesday demo.
+- Non-claims: this design does not make a model provider forget, does not stop a modified agent that the VTA still
+  lets mint read leaves, and does not make other members' consent cryptographic. section 6 states what each layer enforces.
+
+### 1.4 Investigated vs assumed
+
+Investigated (code and docs at the commits above): the room session's tools (`ROOM_TOOLS = ["room_inbox",
+"room_reply"]`, `src/room_server.rs:43`); the window bound `MAX_RECENT = 20` (`src/connect/room_recent.rs:62`); the
+offer's `recentPosts` read strictly as boolean `true` (`src/connect/room_offer.rs:93`); the envelope rule "major 1,
+any minor; a higher minor may add members" (`src/connect/envelope.rs:13`) and heartbeat 1.1 (`:47`); the 1:1 recall
+bound `MAX_ROOM_RECORDS = 256` (`src/rooms.rs:66`); Keyring's strict reading of the room record's `agents` member,
+where anything but `allowed`/`notAllowed` is `notStated` and counts as no
+(`packages/core/src/modules/connected-agents/rooms/communitySetting.ts:15-23`), and that no field marks a room as the
+person's own (same file, header); VTI's `rooms/keys/present/0.2` request and leaf (section 2.3); the room host's checks on a
+read leaf (section 2.3); VTI's discovery task (section 2.3). The plugin facts were read by BAM's design review at
+`ea98b8f` and the cited lines re-read at `264ce02`.
+
+Assumed (each marked **Assumption:** where used, collected in section 9): the file name and placement of this document; the
+grant's signature; the ceiling's record member; the capability member in the heartbeat; the shape of the VTA-side
+announcement; that `present`'s optional `ext` cannot carry the grant today.
+
+Nothing was run live; no claim here is a lab measurement.
+
+## 2. Current state, restated from the design review
+
+### 2.1 What a room session gets
+
+`serve` polls each offered room's host with a `read` leaf from `rooms/keys/present` (D53); the first poll is a
+baseline that reads no bodies. Mentions of the agent are queued to `connect-room-inbox.jsonl`. The room-only session
+(D56), interactive or a headless `claude -p` turn started by `serve` (D70, at most 12 turns an hour, 180 s timeout),
+runs with only the room server, no other tools, no memory at start. For the **owner's** mention only, the room's
+window (posts kept since the room was turned on) is shown before it, each post fenced with its author and the host's
+time. Another member's mention never gets the window. The switch is read when the event is shown, so a room turned
+off after queuing shows the mention alone.
+
+Keyring sends room offer 1.2, which has no `recentPosts`, so today every room is "mentions only" in practice.
+
+### 2.2 Gaps the design review found
+
+1. **The 1:1 path reads whole rooms.** In the owner's chat session, `memory_recall` adds every offered room as a
+   source and lists up to 256 records from its host, ranked with personal memories; there is no switch and no
+   notice. The plan already says so (plan §3.13, "The agent already reads the whole room"). Members' consent is therefore
+   already engaged by that path, and a notice that says "can read recent posts" would understate it.
+2. **Several rooms in one turn.** In a headless turn `room_inbox` returns pending events from every room, each with
+   its own window, and the turn is told to answer each. `room_reply` routes to the right room, but only an
+   instruction keeps room A's posts out of the text written for room B. D71 asks that posts read for one room's
+   mention do not reach a reply in another; today that is an instruction, not a structure.
+
+### 2.3 What the VTA and the host do today (read in VTI at `18ef6e34e`)
+
+- `rooms/keys/present` is routed at version 0.2 only (`vta-service/src/trust_tasks/mod.rs:3125`). The request has
+  `roomId` and `action` (`read|write|curate|admin`) and an optional `ext`; its schema sets
+  `additionalProperties: false` (`vti-specs-rooms/trust-tasks/rooms/keys/present/0.2`). The handler passes only the
+  room and the action (`vta-service/src/trust_tasks/room_keys.rs:68-80`). It is gated by the `roomPresent`
+  capability (`room_keys.rs:64`) and the caller's ability to act as the persona.
+- The leaf confers one action, is bound to the authenticated caller's DID, and lives a fixed 4 hours
+  (`PRESENTATION_LIFETIME`, `vta-service/src/operations/room_oracle.rs:82`, `:378-396`). It carries no record range,
+  version floor or start time.
+- A `roomPresent` holder can mint for any room where a persona in a context it may act in holds credentials
+  (`room_oracle.rs:168-200`); the ACL entry has no room list (`vti-common/src/acl/mod.rs:895-1003`).
+- Withdrawal is by removing the ACL entry, which stops future mints (`docs/02-vta/data-rooms.md:1001-1004`); a
+  host's revocation list can refuse a subject (`vti-rooms/src/revocation.rs:87-141`, `data-rooms.md:914-919`).
+- The VTA lists the task Type URIs it serves through `trust-task-discovery/0.4`, derived from its dispatch table
+  (`vta-service/src/trust_tasks/discovery.rs:1-40`). A new task version is therefore visible to a client without a
+  new mechanism.
+
+**Assumption:** `ext` is an extension point that a 0.2 VTA neither binds nor checks, so it cannot carry an enforced
+grant today. Fallback (same tier): the plugin sends the grant only to a VTA that announces support (section 4.4), and never
+in a 0.2 request.
+
+## 3. The grant description (defined once)
+
+### 3.1 Shape
+
+A JSON object, `keyring/agent/room-read-grant/1.0`, carried inside the room offer and, later, the present request:
+
+```json
+{
+  "type": "keyring/agent/room-read-grant/1.0",
+  "grantId": "<uuid v4>",
+  "room": "<roomId>",
+  "agent": "<the agent's DID, K_a>",
+  "grantor": "<the owner's persona DID>",
+  "scope": "recentPosts",
+  "window": { "maxPosts": 20, "maxChars": 1000, "maxBytes": 12288 },
+  "notBefore": "<host time of the agentRecentPosts notice record>",
+  "notBeforeVersion": "<host version of that notice record>",
+  "endsAt": "<RFC 3339 time, or null for until-turned-off>",
+  "issuedAt": "<RFC 3339 time>",
+  "proof": "<signature by the grantor, see 3.3>"
+}
+```
+
+- `scope` has one value now, `recentPosts`. A reader that does not know a scope treats the grant as absent.
+- `window` values may be lower than D69's bounds, never higher; a reader caps each at D69's bound.
+- `notBefore`/`notBeforeVersion`: nothing the host stored before the notice enters the window. Where Keyring could
+  not write the notice (a room whose profile does not list `kind`, plan §11 Q16(b)), Keyring offers no switch.
+- `endsAt` is compared to the reader's own clock with no grace. `null` is allowed only when the owner chose "Until I
+  turn it off".
+- A changed grant (new end time, off) is a new `grantId`; the newest offer wins.
+
+### 3.2 Who uses it, and how
+
+| Layer | Uses the description to |
+|---|---|
+| Keyring | draw the confirm sheet, the room notice, the header badge, the Room info line, the label (section 4.5) and the read log; send it in room offer 1.4 |
+| Plugin | keep and show the window only within it; stop at `endsAt`; send it with the present request when the VTA announces support |
+| VTA (later, section 7) | bind `notBefore`, the window and `endsAt` into the read leaf, and refuse reads outside them |
+
+The notice record (`agentRecentPosts`) carries `{ agent, grantId, scope, window, endsAt, state }` from the same
+object, so what members read and what the agent enforces cannot drift. The plugin still never reads the notice to
+decide (D69, plan §11 Q16).
+
+### 3.3 Signature
+
+**Assumption:** the grant is signed by Keyring with the key of the administrator that created the agent's ACL entry
+(the same key that signs the chat identity introduction the agent already accepts, D51), over the JCS-canonical
+object without `proof`. Then the plugin can check it as it checks other control documents, and a VTA can check it
+against the entry's `createdBy` with no new state. Fallback (same tier): the grant is unsigned inside the
+proof-checked offer (the plugin's gate today) and the VTA-side binding uses the owner-registered form of ask 3 (section 7).
+
+## 4. The layers
+
+### 4.1 Layer 0: mentions only (today, and every fallback)
+
+The room session sees only mentions of the agent. This is what any combination without a valid grant does.
+
+### 4.2 Layer 1: Keyring and the plugin (shipped by this design)
+
+- Keyring sends room offer **1.4**, with `readGrant` (section 3.1) and `recentPosts: true`, **only to a plugin that
+  announced** `roomReadGrant` (section 4.4). To any other plugin it sends no `recentPosts`.
+- The new plugin turns the window on only for a valid `readGrant` (known scope, matching room and agent, valid
+  proof, `endsAt` not passed). `recentPosts: true` without a valid `readGrant` is off. This changes #121's reading of
+  offer 1.3, which no Keyring sends, so nothing in use changes.
+- It checks `endsAt` when an event is shown and when the window is kept, so an end time takes effect with the phone
+  offline.
+- One room per headless turn: a turn takes the first pending event's room, `room_inbox` in that turn returns only
+  that room's events, and the next room gets a fresh turn. The interactive session shows no windows.
+- Member opt-out (section 5.4): the plugin leaves out posts by members who opted out, and posts marked
+  `agents: "exclude"`, from the window and from 1:1 recall.
+- 1:1 `memory_recall` reads an offered room only while that room has a valid grant, and then only posts within the
+  grant's `notBefore` and the 256-record bound.
+- Read log: per shown mention `{ roomId, grantId, mentionKey, shownAt, records: [{ key, version, author }] }`
+  (no text) to an owner-only `connect-room-reads-log.jsonl`, and a batched `keyring/agent/room-read-report/1.0` to the
+  chat; the same for each `memory_recall` that read a room.
+
+### 4.3 Layer 2: the VTA binds the grant (optional, section 7)
+
+When the VTA announces support, the plugin sends the grant with its present request for that room. The VTA checks it
+(section 3.3), binds `notBefore`, the window and `endsAt` into the leaf (and caps the leaf's lifetime at `endsAt`), and the
+host refuses records outside them. Keyring and the plugin are unchanged; the plugin keeps filtering.
+
+### 4.4 Capability announcement, by optional fields
+
+As heartbeat 1.1 added an optional `host` claim (plugin #139; Keyring #1766, #1768), each layer announces by an
+optional member that an older reader ignores:
+
+- **Plugin to Keyring:** heartbeat 1.x carries `capabilities: ["roomReadGrant/1"]`. **Assumption:** this rides
+  heartbeat 1.2 as one more optional member, read as heartbeat 1.1's `host` is. Fallback (same tier): the
+  `keyring/agent/settings` acknowledgement carries it.
+- **Plugin to Keyring, about the VTA:** the same heartbeat carries `vtaEnforces: ["roomReadGrant/1"]` once the plugin
+  has seen the VTA's announcement and a leaf minted with a bound grant for that room.
+- **VTA to plugin:** a present task version that accepts the grant, listed by `trust-task-discovery/0.4` (section 2.3).
+  **Assumption:** that is a new `rooms/keys/present` minor version; the VTI companion plan may choose another form,
+  and the plugin reads whichever section 7's ask 2 settles.
+
+### 4.5 Labels per grant
+
+Keyring shows one of two lines on the grant, in the agent's sheet and in Room info:
+
+- "The agent follows these limits." Layer 1.
+- "Enforced by your VTA." Only when the plugin reports `vtaEnforces` for this grant **and** ask 3's registry (or an
+  equivalent) makes the VTA refuse a present without a matching grant for this agent. Without that, a different
+  client holding the agent's key could ask for an unbound leaf, so the stronger label would overstate.
+
+### 4.6 Fail-safe
+
+The plugin never relies on the VTA or host to filter. If a leaf bound to a grant still returns a record before
+`notBefore`, beyond the window, or after `endsAt`, the plugin drops it, logs an enforcement mismatch in the read
+report, and stops reporting `vtaEnforces` for that grant; Keyring then shows "The agent follows these limits" and a
+note "Your VTA did not apply these limits; the agent did."
+
+### 4.7 Compatibility matrix
+
+| Keyring | Plugin | VTA | Result |
+|---|---|---|---|
+| old (offer 1.2) | old | either | mentions only; the 1:1 recall path reads offered rooms as today (section 2.2 item 1) |
+| old | new | either | mentions only; the new plugin's 1:1 recall reads no offered room without a grant |
+| new | old (no `roomReadGrant`) | either | mentions only: Keyring sends no `recentPosts`, and says "Update the agent to let it read recent posts"; the old plugin's 1:1 recall is unchanged |
+| new | new | not enforcing | Layer 1: window and end time enforced by the plugin; label "The agent follows these limits" |
+| new | new | enforcing, no registry | Layer 1 plus a bound leaf; label stays "The agent follows these limits" (section 4.5) |
+| new | new | enforcing, with registry | Layer 2; label "Enforced by your VTA"; any mismatch falls back per section 4.6 |
+
+## 5. Rationale and alternatives
+
+### 5.1 Option A (chosen): the D69 switch with end time, ceiling, read log, one room per turn
+
+Pros: already decided (D69/D71) and half built; the owner's intent is explicit, per room and visible; members see it
+before it happens; the end time prevents forgotten grants; no VTI work needed to ship. Cons: enforcement is the
+plugin's until section 7; the read log needs a report message; the ceiling needs Keyring UI.
+
+### 5.2 Option B (not now): a per-question approval card
+
+The owner approves each read on the phone. Tightest intent and natural audit, but a round trip per question, new
+control messages both ways, headless turns must wait, and it does not change other members' consent. Kept for later,
+for rooms whose ceiling is "See mentions only" where the owner wants a one-off read.
+
+### 5.3 Option C (rejected): mentions only plus `memory_recall`
+
+Does not answer the room question in the room (D55 keeps memories out of room replies), and pushes room questions to
+the 1:1 path, which today reads more (whole room, no notice), so it is worse for members.
+
+### 5.4 Consent of other room members
+
+A member of an open room already accepts that the host stores their posts in cleartext and any member can read and
+copy them. New with an agent reading history: posts leave the membership for the owner's model provider, may be
+restated, may be saved in the owner's memories, and may be repeated elsewhere. HCP's consent is by the data's owner;
+in a room each post has its own owner, so the agent owner's switch alone is not consent for others' posts.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **R1. The room's governance sets a ceiling; the owner decides within it (chosen)** | matches how the room was set up; one visible rule; per-agent choice stays | a rule, not each member's yes; needs a field and UI |
+| R2. The owner alone (D69 as is) | simplest; built in the plugin | members are told, not asked |
+| R3. Each member opts in | strongest | one silent member blocks the room; offline members never answer |
+| **R4. Each member may opt out (chosen, with R1)** | respects individuals without blocking others | followed by well-behaved agents only; members must know it exists |
+
+**Ceiling.** A new room-record member `agentReads`: `"recentPosts"` allows "May read recent messages"; absent or any
+other value means "See mentions only". "Not allowed" stays the existing `agents: "notAllowed"`. **Assumption:** a
+separate member, not new values of `agents`, because Keyring reads `agents` strictly and an unknown value there means
+agents may not be added at all (`communitySetting.ts:15-23`), so extending it would lock older Keyrings out. This
+relates to VTI-Q31 (an `agents` room setting); fallback (same tier): a room profile member once VTI-Q31 is answered.
+One default for every room: no field tells a person's own room apart (`communitySetting.ts`, header), so the design
+review's per-room-type defaults are dropped.
+
+**Opt-out.** A member record "Keep my messages out of agents' context in this room", signed and visible; per post, an
+optional `agents: "exclude"`. Room info says: "Agents that follow this room's rules leave these messages out."
+
+**Visible state.** At on, the notice as a system line ("Sam's agent can now read the last 20 messages here when Sam
+asks it something, until 14 Dec."); while on, a header badge and a Room info line naming the agent, owner, end time
+and label; at off or end, "Sam's agent no longer reads messages here." If the phone is offline at `endsAt`, Keyring
+draws the badge as ended from `endsAt` and writes the line when next online. A member who joins later sees the badge
+and Room info line; their posts enter only from when they joined.
+
+## 6. Security posture, as design properties
+
+### 6.1 Who enforces what
+
+| Property | Enforced by | Strength |
+|---|---|---|
+| Whether the agent can read rooms at all | VTA (`roomPresent` in the agent's ACL entry; entry removal) | enforced |
+| Which rooms | plugin (offered rooms only, D52); later VTA (ask 3) | policy until ask 3 |
+| Window, `notBefore`, `endsAt` | plugin; later VTA and host (ask 1) | policy until ask 1 |
+| The ceiling | Keyring (never offers beyond it) | policy for other clients (VTI-Q31) |
+| Member opt-out | plugin | policy |
+| One room per turn, no memories in rooms | plugin structure (D56, section 4.2) | enforced by the unmodified plugin |
+| Posts fenced as data | plugin, and the model following it | policy |
+
+### 6.2 Threat model summary
+
+| Threat | Mitigation in this design |
+|---|---|
+| Members did not agree to an AI reading their posts | ceiling (R1), opt-out (R4), notice before, badge while on, 1:1 recall gated the same way |
+| "Recent" drifting into "everything" | window bounds, `notBefore`, end time |
+| Forgotten long-lived grant | end time, default 7 days |
+| Posts from one room reaching another room's reply | one room per headless turn; no windows in the interactive session |
+| Prompt injection from a post | fenced posts, no tools beyond the room server's, replies only to the mention's room; worst case is a bad reply in the same room, visible to all |
+| Room text kept in the owner's memories | room session has no memory tools; a memory saved from a room via 1:1 recall carries its source room and author and is listed in that room's log |
+| A member's mention asking for others' posts | only the owner's mention gets the window (kept) |
+| A plugin bug or a different client ignoring limits | label says who enforces; asks 1 and 3; the hard stop is the VTA ACL |
+| Model provider retention | stated in the owner's confirm sheet and the members' notice |
+
+### 6.3 What revoke can and cannot guarantee
+
+Turning the switch off, or `endsAt` passing:
+
+- **Guaranteed by the unmodified plugin:** the next mention is shown without posts; the window entry is dropped; no
+  further post is kept; 1:1 recall stops reading the room.
+- **Guaranteed by an enforcing VTA (Layer 2):** no new leaf for the grant after `endsAt`, and no record after it from
+  a leaf already issued. An early off can only stop new mints unless the host refuses the agent as a subject
+  (section 2.3); a leaf already issued for an early-revoked grant lives at most 4 hours.
+- **Not guaranteed:** a turn already running keeps what it was shown (at most 180 s); posts already sent to the
+  model provider stay under its retention; memories the owner's 1:1 chat already saved stay until deleted.
+
+Owner's wording at off: "It won't get this room's posts with your mentions from now on. Posts it already got stay
+with the AI service that answered."
+
+### 6.4 What stays unsolved
+
+- **Provider retention:** no layer reaches what the owner's model provider kept.
+- **A hostile host faking an owner's mention:** in an open room the owner gate trusts the host's `createdBy` (D54), so
+  a host could make a post look like the owner's and receive a window it already holds. Accepted for the open tier,
+  as D54 accepts it.
+- **Memories already saved** from room text before the gate on 1:1 recall: listed in the log once marked, never
+  removed by revoke.
+
+## 7. Asks of the VTA/VTC (optional strengthening)
+
+None of these is needed to ship Layer 1; each makes a grant stronger. The VTI companion plan answers them; numbers
+in `../VTI_UPSTREAM_FINDINGS.md` are assigned when Alberto applies this (**Assumption:** registered as new `VTI-Q`
+entries under the agent-connect feature; fallback: kept in `vti-asks.md` only).
+
+1. **Accept the grant description on the room read credential request, and bind it.** A `rooms/keys/present`
+   version that takes the grant (section 3.1) for `action: "read"`, checks it (room, agent equals the caller, grantor may
+   act for the persona, proof, not ended), and binds into the leaf: `notBefore`/`notBeforeVersion`, the window and
+   `endsAt` (the leaf ending no later than `endsAt`). The host refuses to list or return records outside them. A
+   grant the VTA cannot check is refused, never ignored.
+2. **Announce that it enforces.** A capability a client can read, for example the new present version in
+   `trust-task-discovery/0.4`, so the plugin sends the grant only where it is understood and a 0.2 VTA never sees an
+   unknown member.
+3. **Optionally, a room registry.** The owner (through Keyring) registers, per agent ACL entry, the rooms offered and
+   their grants; `present` is refused for rooms not offered to that agent, and a read present without a matching
+   grant is refused for an entry marked as needing one. This is what lets Keyring say "Enforced by your VTA" (section 4.5).
+
+**Fallback meanwhile:** Layer 1 (section 4.2); the hard stop remains removing `roomPresent` or the agent's entry.
+
+## 8. Decisions (recommendation first)
+
+Brendan has chosen 8.1 to 8.8; each widens D69 or D71 and needs Alberto's agreement as plan owner.
+
+### 8.1 D-new-1: one grant description, three layers
+
+Recommend **yes** (section 3, section 4). Pros: Keyring's screens, the notice and the plugin cannot drift; the VTA can be added
+later without changing either. Cons: a signed object and a new offer minor now, for a strengthening that may come
+late. Alternative: D69's bare `recentPosts` boolean (simpler, but nothing a VTA could bind).
+
+### 8.2 D-new-2: end time, default 7 days
+
+Recommend **7 days, with 1 day and "Until I turn it off"**. Pros: covers a class week; nothing forgotten for months.
+Cons: owners re-enable weekly. Alternative: HCP-style 4 h / 24 h (strict, but a room question often comes days after
+the post).
+
+### 8.3 D-new-3: room ceiling by governance, plus member opt-out (R1 + R4)
+
+Recommend **yes** (section 5.4). Pros: the room has a say; a visible rule; works with offline members. Cons: more UI; still
+a rule agents follow. Alternatives: R2 (members only told), R3 (unworkable).
+
+### 8.4 D-new-4: one room per headless turn; no windows in the interactive session
+
+Recommend **yes**. Pros: D71's "never another room's" becomes structure. Cons: more turns against the 12 an hour.
+
+### 8.5 D-new-5: "What it read in this room"
+
+Recommend **yes**, keys, authors and times only, no text. Pros: the owner sees what left the room. Cons: a new report
+message and a screen.
+
+### 8.6 D-new-6: the 1:1 `memory_recall` room search follows the same grant
+
+Recommend **yes**. Pros: the notice tells the truth; one rule for both paths. Cons: the owner's chat loses whole-room
+search where no grant is on (a change from today). Alternative: keep it and say in every room's notice that the
+owner's agent can search the room (honest, but a much broader disclosure).
+
+### 8.7 D-new-7: old Keyring or old plugin means mentions only
+
+Recommend **yes** (section 4.7). Pros: no grant ever runs without an end time; nothing older is widened. Cons: a person with
+an old plugin must update to get the feature.
+
+### 8.8 D-new-8: after the demo
+
+Recommend **all of this after Wednesday 2026-12-09**; at most, before it, the plugin's answer text "I can only see
+messages that mention me in this room." The D71 classroom test row is marked not in the demo.
+
+### 8.9 Open: minors and teachers in school rooms
+
+**No recommendation.** Whether minors' posts may reach a parent's or teacher's model provider, and whether a teacher
+may set "May read recent messages" for a class, depends on the school's and the project's policy, which only the
+owners (Brendan and Alberto, with the schools) can set. Until they decide, class rooms stay "See mentions only"
+whatever the ceiling says. Pros of deciding early: the school demo story is complete. Cons: a policy choice made
+without the schools.
+
+## 9. Assumptions, collected
+
+| Assumption | Where | Fallback (same tier) |
+|---|---|---|
+| This document is a dated proposal companion named `2026-12-07-bam-1-room-reads-layered.md` (the folder's `YYYY-MM-DD-<initials>-<n>` form plus a topic, as the 2026-12-03 bam proposals) | header | rename to `2026-12-07-bam.md`, or move the design into a `room-reads_subtask.md` owned by the plan |
+| `present` 0.2's `ext` cannot carry an enforced grant | section 2.3 | grant sent only to an announcing VTA |
+| The grant is signed by the agent entry's creating administrator key | section 3.3 | unsigned inside the proof-checked offer; VTA binding through ask 3 |
+| The ceiling is a new room-record member `agentReads` | section 5.4 | a room profile member after VTI-Q31 |
+| The plugin's capability rides heartbeat 1.2 | section 4.4 | carried on the settings acknowledgement |
+| The VTA announces by a new present version in discovery | section 4.4, section 7 | whatever form the VTI companion plan chooses |
+| VTA asks are registered as new `VTI-Q` entries | section 7 | `vti-asks.md` only |
+
+## 10. Steps (tiers follow the plan's §7.0; all after 2026-12-09)
+
+| Step | Tier | Lane, owner | Acceptance |
+|---|---|---|---|
+| R1. Plugin: one room per headless turn; no windows in the interactive session | P1 | plugin, Brendan's side | a turn for a mention in room A, with one pending in room B, shows no event or post of B (test) |
+| R2. Keyring: Room info line "Agents here see only messages that mention them"; read `agentReads` (absent = mentions only) | P1 | Keyring, unassigned | unit tests for the strict reader; the line shows in every room with an agent |
+| R3. Grant description: schema, JCS, signature, test vectors shared by both repos | P1 | Keyring + plugin | the same vectors pass in both; an unknown scope, wrong room, ended grant and bad proof are each refused |
+| R4. Plugin: offer 1.4 `readGrant`, `endsAt` at show and keep, opt-out filtering, `roomReadGrant` capability, recall gate, read log and report | P1 | plugin, Brendan's side | `recentPosts` without a grant is off; an ended grant shows the mention alone with the phone offline; recall reads no ungranted room |
+| R5. Keyring: switch, confirm sheet with end choices, notice from the grant, badge, label, offer 1.4 only to announcing plugins, off at expiry | P1 | Keyring, unassigned | a plugin with no capability gets no `recentPosts`; the notice text matches the grant |
+| R6. Keyring: "What it read in this room"; member opt-out toggle; ceiling setting for the room's governance | P2 | Keyring, unassigned | the log lists keys, authors and times, never text |
+| R7. Plugin: send the grant to an announcing VTA, fail-safe on mismatch, `vtaEnforces` | P2 | plugin; **blocked on section 7 asks 1 and 2** | **Fallback:** R4 alone; a mismatch drops records and the label falls back |
+
+Tests: unit in each repo for R1 to R5; one lab run (two members, one agent, a grant with a one-hour end) for R4 and R5
+together, after the larger chunk; nothing here needs physical phones. No testing requirements were set by the request
+beyond these.
+
+## 11. Plan sections this would change
+
+Plan §3.6 (the grant, offer 1.4, the ceiling, one room per turn), plan §3.13 (the 1:1 recall gate), plan §5
+(D-new-1 to D-new-8), plan §6 (the copy in sections 4.5, 5.4 and 6.3 here), plan §7 (steps R1 to R7), plan §9
+(section 6 here), plan §10 (section 7 here), plan §11 (section 8.9 here).
