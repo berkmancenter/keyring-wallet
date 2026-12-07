@@ -59,6 +59,9 @@ import { AGENT_COLORS } from '../components/agentStyle'
 import type { HcpAddMemoryResult } from '../hcp/newMemory'
 
 import { type AddToProfileOutcome, addToProfileOutcome } from './AddToProfileSheet'
+import ReadRequestCard, { type AgentChatViewReadRequest } from './ReadRequestCard'
+
+export type { AgentChatViewReadRequest } from './ReadRequestCard'
 
 /** Where a message the person sent stands, as the chat hook gives it (`AgentChatDelivery`). */
 export type AgentChatViewDelivery = 'sending' | 'sent' | 'paced' | 'refused' | 'notSent'
@@ -107,15 +110,19 @@ export interface AgentChatViewSuggestion {
  */
 export type AgentChatViewProfile = 'offered' | 'notServed' | 'checking'
 
-/** One row of the chat: a message, a mention report or a suggested note. */
+/** One row of the chat: a message, a mention report, a suggested note or the agent's request to read the profile. */
 export type ChatItem =
   | { kind: 'message'; message: AgentChatViewMessage }
   | { kind: 'report'; report: AgentChatViewReport }
   | { kind: 'suggestion'; suggestion: AgentChatViewSuggestion }
+  | { kind: 'readRequest'; request: AgentChatViewReadRequest }
 
 type KeyringItem = Exclude<ChatItem, { kind: 'message' }>
 
-const itemAt = (item: KeyringItem) => Date.parse(item.kind === 'report' ? item.report.at : item.suggestion.at)
+const itemAt = (item: KeyringItem) =>
+  Date.parse(
+    item.kind === 'report' ? item.report.at : item.kind === 'readRequest' ? item.request.at : item.suggestion.at
+  )
 
 /**
  * How long after a suggestion the agent's next message still counts as the reply it came with. The agent's plugin
@@ -132,17 +139,23 @@ export const SUGGESTION_REPLY_WINDOW_MS = 60_000
  * - Everything else by time: at the same instant a message comes before Keyring's own items, so none sits above what
  *   it arrived after, and a report before a suggestion.
  *
+ * - A request to read the profile goes by its time, as a report does, and stays once answered (it says what was done).
+ *
  * A suggestion the person chose not to add is left out. Pure: the same lists give the same order.
  */
 export function chatItems(
   messages: readonly AgentChatViewMessage[],
   reports: readonly AgentChatViewReport[],
-  suggestions: readonly AgentChatViewSuggestion[] = []
+  suggestions: readonly AgentChatViewSuggestion[] = [],
+  readRequests: readonly AgentChatViewReadRequest[] = []
 ): ChatItem[] {
   const messageAt = messages.map((message) => Date.parse(message.at))
   // The suggestions placed after a reply, by that reply's index; the others go by time with the reports.
   const afterReply = new Map<number, KeyringItem[]>()
-  const own: KeyringItem[] = reports.map((report) => ({ kind: 'report' as const, report }))
+  const own: KeyringItem[] = [
+    ...reports.map((report) => ({ kind: 'report' as const, report })),
+    ...readRequests.map((request) => ({ kind: 'readRequest' as const, request })),
+  ]
   for (const suggestion of suggestions) {
     if (suggestion.settled === 'dismissed') continue
     const item = { kind: 'suggestion' as const, suggestion }
@@ -193,6 +206,20 @@ export interface AgentChatViewProps {
   onDismissSuggestion?: (id: string) => void
   /** A tap on a suggestion's words: the container opens the bridge's sheet to change them before adding. */
   onEditSuggestion?: (id: string) => void
+  /**
+   * The agent's requests to read the person's profile, oldest first (`ReadRequestCard`). Drawn only with
+   * `ownReadRequestsInChat` on and both callbacks given; otherwise none is drawn.
+   */
+  readRequests?: AgentChatViewReadRequest[]
+  /**
+   * Whether the agent's requests to read the profile are drawn in its chat. Off by default: the Approve wiring (the
+   * phone's lock, then the grant) and the check that the request is this agent's own are the caller's, not built yet.
+   */
+  ownReadRequestsInChat?: boolean
+  /** Approve on a request's card: the caller asks the phone's lock and grants; `true` when approved. */
+  onApproveReadRequest?: (id: string) => Promise<boolean>
+  /** Decline on a request's card: nothing is granted. */
+  onDeclineReadRequest?: (id: string) => void
   state: AgentChatViewState
   /**
    * Whether the chat holds a message received from the agent: which of the two `notConnected` sentences is drawn.
@@ -427,6 +454,10 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
   onAddSuggestion,
   onDismissSuggestion,
   onEditSuggestion,
+  readRequests,
+  ownReadRequestsInChat = false,
+  onApproveReadRequest,
+  onDeclineReadRequest,
   state,
   heardFromAgent,
   quietGrace = false,
@@ -439,7 +470,13 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
 }) => {
   const { t } = useTranslation()
   const { ChatTheme: theme } = useTheme()
-  const items = useMemo(() => chatItems(messages, reports ?? [], suggestions), [messages, reports, suggestions])
+  // The read requests' cards are drawn only when switched on and answerable: never a card whose buttons do nothing.
+  const requestsShown =
+    ownReadRequestsInChat && onApproveReadRequest !== undefined && onDeclineReadRequest !== undefined
+  const items = useMemo(
+    () => chatItems(messages, reports ?? [], suggestions, requestsShown ? readRequests : []),
+    [messages, reports, suggestions, requestsShown, readRequests]
+  )
   // The newest message the person sent: the one message that carries the delivery line. A line Keyring sent itself
   // is not the person's, so it does not take that place from the message before it.
   const newestMine = useMemo(() => [...messages].reverse().find((m) => m.mine && !m.byKeyring)?.id, [messages])
@@ -492,27 +529,42 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
               ),
               agentItem: item,
             }
-          : item.kind === 'suggestion'
+          : item.kind === 'readRequest'
             ? {
-                _id: `s ${item.suggestion.id}`,
-                text: item.suggestion.text,
-                createdAt: new Date(item.suggestion.at),
+                _id: `q ${item.request.id}`,
+                text: t('ConnectedAgents.OwnReadRequestTitle', {
+                  name,
+                  what: item.request.what,
+                  count: item.request.hours,
+                  ...RAW,
+                }),
+                createdAt: new Date(item.request.at),
                 user: { _id: Role.them },
                 kind: 'system',
                 renderEvent: () => <></>,
                 agentItem: item,
               }
-            : {
-                _id: `r ${item.report.id}`,
-                text: mentionReportLines(item.report, t).join(' '),
-                createdAt: new Date(item.report.at),
-                user: { _id: Role.them },
-                kind: 'system',
-                renderEvent: () => <></>,
-                agentItem: item,
-              }
+            : item.kind === 'suggestion'
+              ? {
+                  _id: `s ${item.suggestion.id}`,
+                  text: item.suggestion.text,
+                  createdAt: new Date(item.suggestion.at),
+                  user: { _id: Role.them },
+                  kind: 'system',
+                  renderEvent: () => <></>,
+                  agentItem: item,
+                }
+              : {
+                  _id: `r ${item.report.id}`,
+                  text: mentionReportLines(item.report, t).join(' '),
+                  createdAt: new Date(item.report.at),
+                  user: { _id: Role.them },
+                  kind: 'system',
+                  renderEvent: () => <></>,
+                  agentItem: item,
+                }
       ),
-    [items, t, theme]
+    [items, t, theme, name]
   )
 
   const renderMessage = useCallback(
@@ -530,6 +582,17 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
             onAdd={onAddSuggestion}
             onDismiss={onDismissSuggestion}
             onEdit={onEditSuggestion}
+          />
+        )
+      }
+      if (item.kind === 'readRequest') {
+        if (!onApproveReadRequest || !onDeclineReadRequest) return <></>
+        return (
+          <ReadRequestCard
+            name={name}
+            request={item.request}
+            onApprove={onApproveReadRequest}
+            onDecline={onDeclineReadRequest}
           />
         )
       }
@@ -604,6 +667,9 @@ const AgentChatView: React.FC<AgentChatViewProps> = ({
       onAddSuggestion,
       onDismissSuggestion,
       onEditSuggestion,
+      name,
+      onApproveReadRequest,
+      onDeclineReadRequest,
     ]
   )
 
