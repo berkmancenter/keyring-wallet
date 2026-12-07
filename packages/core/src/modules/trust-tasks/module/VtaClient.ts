@@ -537,6 +537,48 @@ export interface VtaAclEntry {
    * ids a `keys/sign` request names. Read through {@link keyScopeAllows}.
    */
   keys?: { scope: string; keys?: string[] }
+  /**
+   * The entry's room list, `ext["org.openvtc.rooms"]` (vta-service 0.93.0, `AclEntry::may_present_in`): the rooms the
+   * agent may present in. **Absent is every room**; an empty array is none. Each item as stored: a room id, or since
+   * VTI #3135 `{ roomId, until }`, the room with an end time, read here as `{ roomId, until }` either way. A list Keyring
+   * cannot read (another type, an item of another shape) is `'unreadable'`, never every room. Read by
+   * {@link aclRoomListFrom}.
+   */
+  rooms?: AclRoomItem[] | 'unreadable'
+}
+
+/** One room of an entry's room list: the room's id, and its end time (RFC 3339) where the entry has one. */
+export type AclRoomItem = { roomId: string; until?: string }
+
+/** The `ext` member that holds an entry's room list (vta-sdk `acl_management/entry.rs`, `rooms_from_ext`). */
+export const ROOMS_EXT_MEMBER = 'org.openvtc.rooms'
+
+/**
+ * An entry's room list from its `ext` (see {@link VtaAclEntry.rooms}): nothing for absent or `null` (every room); the
+ * items for an array of room ids and `{ roomId, until }` objects (VTI #3135's `RoomItem`: no other member, `until` a
+ * string); `'unreadable'` for anything else, the whole list, so no part of a list is taken for all of it.
+ */
+export function aclRoomListFrom(ext: unknown): { rooms?: AclRoomItem[] | 'unreadable' } {
+  if (!ext || typeof ext !== 'object' || Array.isArray(ext)) return {}
+  const value = (ext as Record<string, unknown>)[ROOMS_EXT_MEMBER]
+  if (value === undefined || value === null) return {}
+  if (!Array.isArray(value)) return { rooms: 'unreadable' }
+  const items: AclRoomItem[] = []
+  for (const item of value) {
+    if (typeof item === 'string' && item !== '') items.push({ roomId: item })
+    else if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const { roomId, until, ...rest } = item as Record<string, unknown>
+      if (typeof roomId !== 'string' || roomId === '' || Object.keys(rest).length > 0) return { rooms: 'unreadable' }
+      if (until !== undefined && typeof until !== 'string') return { rooms: 'unreadable' }
+      items.push(until === undefined ? { roomId } : { roomId, until })
+    } else return { rooms: 'unreadable' }
+  }
+  return { rooms: items }
+}
+
+/** A room list as the wire takes it: a room with an end time as `{ roomId, until }`, any other as its id. */
+export function aclRoomListToWire(items: readonly AclRoomItem[]): (string | { roomId: string; until: string })[] {
+  return items.map((i) => (i.until !== undefined ? { roomId: i.roomId, until: i.until } : i.roomId))
 }
 
 /**
@@ -694,6 +736,7 @@ function aclEntryFrom(value: unknown): VtaAclEntry | undefined {
     ...actFrom(raw),
     ...capabilityScopeFrom(raw),
     ...keysFrom(raw.keys),
+    ...aclRoomListFrom(raw.ext),
     ...text('label'),
     ...text('expiresAt'),
     ...purposesFrom(raw.purposes),
@@ -804,6 +847,12 @@ export type AgentAccessChange = {
    * ids already listed included. Never `all`: an agent's entry is never given every key.
    */
   keys?: readonly string[] | 'none'
+  /**
+   * The room list wanted, replacing the entry's wholesale, end times included (`acl/update` 0.3's
+   * `ext["org.openvtc.rooms"]`): every item to keep, as read, with any new room as a plain id. Only that `ext` member is
+   * sent, so the entry's other `ext` members (the leaf-lifetime cap among them) stay as stored.
+   */
+  rooms?: readonly AclRoomItem[]
 }
 
 /** The longest key id `acl/_shared` 0.3 accepts in a listed key scope. */
@@ -862,6 +911,7 @@ export function agentAccessWrites(change: AgentAccessChange): { type: string; pa
   }
   if (change.capabilities) update.capabilities = capabilityScopeOf(change.capabilities)
   if (change.keys !== undefined) update.keys = keyScopeOf(change.keys)
+  if (change.rooms !== undefined) update.ext = { [ROOMS_EXT_MEMBER]: aclRoomListToWire(change.rooms) }
   if (change.expiresAt !== undefined) {
     if (Number.isNaN(Date.parse(change.expiresAt))) throw new Error(`${LOG_PREFIX} an agent's new expiry is not a time`)
     update.expiresAt = change.expiresAt
