@@ -5,12 +5,15 @@ Companion to [`../agent-connect-plan.md`](../agent-connect-plan.md). Not revised
 This is a proposal from Brendan's side (written by bam): it edits no section of the plan and adds only its row to the
 plan's review index (plan §12). It proposes design text, decisions and tiered steps; Alberto, as the plan's owner,
 assigns the real decision and step numbers when he applies it. Decisions are written `D-new-1` to `D-new-8` because
-other open work also claims numbers (the highest in the plan at the baseline is D71). The plan was read at
+other open work also claims numbers (the highest in the plan at the baseline is D71). It was synced on 2026-12-07 with
+[`2026-12-07-al-46.md`](./2026-12-07-al-46.md), which narrowed D71 to the owner's own mention in a room turned on (row 89 of the
+review index); each decision below is marked against it in section 8. The plan was read at
 `origin/feat/agent-connect` `6745fcca4`, the plugin (`vta-agent-memory`) at `origin/integration/agent-connect`
 `264ce02`, VTI at `origin/main` `ca2cff429` (2026-12-06). A VTI design note proposed alongside this document (the
 "VTI companion note", `docs/05-design-notes/data-rooms-agent-read-limits.md` in VTI) takes up the section "Asks of the
-VTA/VTC (optional strengthening)" (section 7 of this document) and numbers its own decisions D1 to D5 for VTI's
-maintainers; section 7 cites them as "VTI note D1" and so on. Its layers 1, 2 and 3 are this document's VTA layers (a),
+VTA/VTC (optional strengthening)" (section 7 of this document; the VTA-side proposal is
+[OpenVTC/verifiable-trust-infrastructure#3130](https://github.com/OpenVTC/verifiable-trust-infrastructure/pull/3130))
+and numbers its own decisions D1 to D5 for VTI's maintainers; section 7 cites them as "VTI note D1" and so on. Its layers 1, 2 and 3 are this document's VTA layers (a),
 (b) and (c).
 
 ## Summary
@@ -20,7 +23,9 @@ maintainers; section 7 cites them as "VTI note D1" and so on. Its layers 1, 2 an
 > asks for. The findings below are authoritative; if the two disagree, the findings win.
 
 An agent in a room can answer "@agent what is the homework?" only if it may read that room's recent posts. D69 and
-D71 already allow this behind the owner's per-room switch "Read recent posts here" and a notice to the room. This
+D71 (as narrowed by `2026-12-07-al-46.md`) already allow this, for the owner's own mention only, behind the owner's
+per-room switch "Read recent posts here" and a notice to the room; any other member's mention gets the mention alone,
+and other questions about a room's posts are answered in the owner's private chat. This
 document makes that grant **one shared description**, defined once: which room, the scope (`recentPosts`), the
 window (at most 20 posts, 1000 characters each, 12 KiB in all), a start (the notice's time), an end time (default
 7 days; 1 day and "until I turn it off" also offered) and who granted it. Keyring writes the room notice and its own
@@ -76,8 +81,15 @@ can, and the plugin filters regardless of what the VTA does.*
   in room offer 1.3 as `recentPosts`. Window: at most 20 posts, each cut to 1000 characters, at most 12 KiB with one
   mention, nothing written before the notice. Built in the plugin (PR #121 and follow-ups, on the integration branch,
   in no release); not built in Keyring.
-- **D71** (Alberto, 2026-12-07): amends D56: the room-only session may read the recent posts of the room it was
-  mentioned in, read-only, never another room's, fenced as data, bounded; D55 unchanged (no memories in rooms).
+- **D71** (Alberto, 2026-12-07; narrowed by him the same day, `2026-12-07-al-46.md`, row 89): amends D56: the room-only
+  session may read the recent posts of the mentioned room **only for the owner's own mention, and only in a room where the
+  owner turned on "Read recent posts here"** (D69's window), read-only, never another room's, fenced as data, bounded;
+  D55 unchanged (no memories in rooms). **A mention by anyone else, or the owner's mention in a room not turned on, gets
+  the mention only (D56)**, whatever "Answers other people" says. **Other questions about a room's posts are answered in
+  the owner's private agent chat**, through `memory_recall` over the offered rooms and `memory_get`. The plugin's
+  maintainers' condition for D69 is that members' posts reach the owner's model provider only with a per-room opt-in and
+  a notice; this document keeps within it. Its first version, written against D71 as first recorded (the read for any
+  mention, `2026-12-07-al-45.md`), is superseded by this reading.
 - **D52/D53**: the agent reads and writes a room by contacting the host directly with a leaf minted by
   `rooms/keys/present`, within fixed bounds, polling. **D54**: in an open room the owner gate takes the host's
   `createdBy` as a record's author.
@@ -517,6 +529,8 @@ a rule agents follow. Alternatives: R2 (members only told), R3 (unworkable).
 ### 8.4 D-new-4: one room per headless turn; no windows in the interactive session
 
 Recommend **yes**. Pros: D71's "never another room's" becomes structure. Cons: more turns against the 12 an hour.
+Against al-46: no conflict; it asks for the same boundary ("a turn for room A sees no post of room B") and this makes it
+structure rather than an instruction.
 
 ### 8.5 D-new-5: "What it read in this room"
 
@@ -529,15 +543,32 @@ Recommend **yes**. Pros: the notice tells the truth; one rule for both paths. Co
 search where no grant is on (a change from today). Alternative: keep it and say in every room's notice that the
 owner's agent can search the room (honest, but a much broader disclosure).
 
+**Conflict with `2026-12-07-al-46.md`, for Alberto to decide.** al-46 sends every other question about a room's posts
+(another member's mention, the owner's mention in a room not turned on) to the owner's private chat, where
+`memory_recall` reads the offered rooms and `memory_get` one record, and it states no gate on that path. This decision
+would gate that path on the grant, so in a room not turned on the private chat could not answer what al-46 sends it.
+Both cannot hold as written. Recommendation unchanged (gate it), because the room's notice must tell the truth about
+what is read, and then al-46's redirect holds only for rooms that are turned on. **Fallback (same tier):** leave the
+1:1 path as al-46 describes it and say in the room's notice that the owner's agent can search the room.
+
 ### 8.7 D-new-7: old Keyring or old plugin means mentions only
 
 Recommend **yes** (section 4.7). Pros: no grant ever runs without an end time; nothing older is widened. Cons: a person with
 an old plugin must update to get the feature.
 
+### 8.7a Against al-46 (summary of the marks in this section)
+
+D-new-1, D-new-2, D-new-3, D-new-5 and D-new-7 widen D69's grant (end time, ceiling, opt-out, log, fallback) and apply
+to the owner's own mention in a room turned on, which is all D71 now reads: no conflict, no overlap. D-new-4 overlaps
+D71's room boundary and makes it structure (see 8.4). D-new-6 conflicts with al-46's private-chat redirect (see 8.6).
+D-new-8 only times the work. al-46's four tests (the owner's mention in a room turned on gets the room's posts; another
+member's gets none; the owner's mention in a room off gets none; room A's turn sees no post of room B) are all kept; the
+test for the ceiling and end time adds cases to the first and third.
+
 ### 8.8 D-new-8: after the demo
 
 Recommend **all of this after Wednesday 2026-12-09**; at most, before it, the plugin's answer text "I can only see
-messages that mention me in this room." The D71 classroom test row is marked not in the demo.
+messages that mention me in this room." The D71 classroom test row (the owner's mention in a room turned on) is marked not in the demo.
 
 ### 8.9 Open: minors and teachers in school rooms
 
@@ -580,6 +611,8 @@ beyond these.
 
 ## 11. Plan sections this would change
 
-Plan §3.6 (the grant, offer 1.4, the ceiling, one room per turn), plan §3.13 (the 1:1 recall gate), plan §5
+Plan §3.6 (the grant, offer 1.4, the ceiling, one room per turn; D71's text there is already al-46's, this adds the
+grant to it), plan §3.13 (the 1:1 recall gate; al-46 also changed this section, and D-new-6 is the point in conflict with
+it), plan §5
 (D-new-1 to D-new-8), plan §6 (the copy in sections 4.5, 5.4 and 6.3 here), plan §7 (steps R1 to R7, with R5a), plan §9
 (section 6 here), plan §10 (section 7 here), plan §11 (section 8.9 here).
