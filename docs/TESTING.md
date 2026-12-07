@@ -135,7 +135,7 @@ Each runs with `bifold/` as its working directory, which keeps its own
 | Framework quality · Framework tests part 1–4, Framework tests | PR, any base | Jest in four parts on the tests **selected** for the change (`bifold/scripts/ci/select-tests.mjs`: none, a subset or the full suite); Framework tests passes only when every part passed | none |
 | Framework quality · Framework tests scope | PR, any base | Repeats Framework tests' verdict with what it ran in the job name | none |
 | Framework quality · Type check (ratchet) | PR, any base; push to `main` touching `bifold/**` | `tsc` over `@bifold/core` including tests, against `bifold/packages/core/tsc-baseline.txt`; no new errors, baseline only shrinks | none |
-| Framework full suite (`framework-full.yml`) · Framework jest part (n), Framework full suite | Push to `main` touching `bifold/**`; nightly (07:23 UTC); manual | Every framework package's jest, sharded | none |
+| Framework full suite (`framework-full.yml`) · Framework jest part (n), Framework full suite | Push to `main` touching `packages/**`; manual (no schedule since 2026-12-07) | Every framework package's jest, sharded | none |
 | Framework VTI conformance (`framework-vti-conformance.yml`) · VTI SDK accepts Keyring's card and statement | PR (any base) and push to `main` touching `bifold/packages/core/src/modules/trust-tasks/**`, `bifold/packages/trust-tasks/**` or `scripts/openvtc/**`; manual | Upstream's pinned VTI SDK verifies a Vetting Card and statement made by Keyring's shipping code | none |
 
 `keyring-bifold`'s Commit Requirements is covered by this repository's own;
