@@ -93,6 +93,7 @@ import {
 } from './rooms/roomReadSwitch'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
 import { optedOutOf } from './rooms/roomOptOut'
+import { type RoomAgentReadsCeiling, roomAgentReadsCeilingMembers, type RoomRecordSettings } from './rooms/roomReads'
 import { DELEGATION_MEMBER, WEBVH_PREFIX } from './rooms/delegationRecord'
 import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
 import { roomContextsOf } from './status'
@@ -360,7 +361,10 @@ export function connectedAgentsServices(
   clock: () => number = Date.now,
   hcp?: HcpPorts,
   roomRecords?: RoomRecordSource,
-  limits: ReconcileLimits = {}
+  limits: ReconcileLimits = {},
+  // R6: where the room record's ceiling is read and written. No caller passes one yet: this codebase has no room-record
+  // write path (see `rooms/roomReads.ts` RoomRecordSettings), so the ceiling setting is not drawn.
+  roomSettings?: () => RoomRecordSettings | undefined
 ): ConnectedAgentsServicesWithCredentials {
   const stepMs = limits.stepMs ?? RECONCILE_STEP_TIMEOUT_MS
   const runMs = limits.runMs ?? RECONCILE_RUN_TIMEOUT_MS
@@ -555,6 +559,17 @@ export function connectedAgentsServices(
       setClassRoom: async (roomId, answer) => {
         await putKeyed(agent, ROOM_READS_RECORD, CLASS_ROOM, roomId, { answer })
       },
+      // R6: the room record's ceiling, only where a room-record source is given.
+      ...(roomSettings?.()
+        ? {
+            roomRecord: async (roomId: string) => roomSettings()?.read(roomId),
+            setCeiling: async (roomId: string, ceiling: RoomAgentReadsCeiling) => {
+              const settings = roomSettings()
+              if (!settings) throw new Error('no room-record source')
+              await settings.write(roomId, roomAgentReadsCeilingMembers(ceiling))
+            },
+          }
+        : {}),
       // R6: the member's own opt-out toggle, then the room's offers sent again so this phone's agents see it at once.
       optOut: async (roomId, memberDid) => {
         const ports = roomReadPorts()

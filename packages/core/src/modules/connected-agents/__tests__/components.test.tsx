@@ -302,6 +302,9 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/ComposerMoreSheet.tsx -> components/agentStyle',
       'modules/rooms/components/MentionSuggestions.tsx -> components/AgentMark',
       'modules/rooms/components/MentionSuggestions.tsx -> components/agentStyle',
+      // Room reads R6: the governance's ceiling setting in Room info, behind roomReadsFlag and a room-record port.
+      'modules/rooms/components/RoomAgentReadsCeiling.tsx -> components/agentStyle',
+      'modules/rooms/components/RoomAgentReadsCeiling.tsx -> rooms/roomReads',
       // T4: the identity sheet asks useAgentIdentity, and the members tab draws the Agents section, behind the switch.
       'modules/rooms/components/RoomIdentitySheet.tsx -> ConnectedAgentsProvider',
       'modules/rooms/components/RoomIdentitySheet.tsx -> agentRoomsFlag',

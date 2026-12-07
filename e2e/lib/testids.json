@@ -1663,6 +1663,8 @@
     "RoomBarName": ["src/modules/rooms/components/RoomBarTitle.tsx"],
     "RoomBarWhere": ["src/modules/rooms/components/RoomBarTitle.tsx"],
     "RoomBeforeKnown": ["src/modules/rooms/screens/Room.tsx"],
+    "RoomCeiling": ["src/modules/rooms/components/RoomAgentReadsCeiling.tsx"],
+    "RoomCeilingFailed": ["src/modules/rooms/components/RoomAgentReadsCeiling.tsx"],
     "RoomComposer": ["src/modules/rooms/components/RoomComposer.tsx"],
     "RoomComposerAttach": ["src/modules/rooms/components/RoomComposer.tsx"],
     "RoomComposerContextCancel": ["src/modules/rooms/components/RoomComposer.tsx"],
@@ -2936,6 +2938,9 @@
     },
     {
       "src/modules/polls/screens/PollBallot.tsx": "`${PollsIds.castStep}_${state}`"
+    },
+    {
+      "src/modules/rooms/components/RoomAgentReadsCeiling.tsx": "c.id"
     },
     {
       "src/modules/rooms/components/RoomMembersTab.tsx": "testID"

@@ -79,6 +79,7 @@ import {
   type TurnOffOutcome,
   type TurnOnOutcome,
 } from './roomReadSwitch'
+import type { RoomAgentReadsCeiling } from './roomReads'
 import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId, type SigningKeyIdOf } from '../driver'
 import { entryLive } from '../entryRead'
@@ -243,6 +244,10 @@ export interface RoomAgentsPort extends MemberDelegationPort {
         /** The owner's answer to "Does anyone under 18 post in this room?", kept on this phone; undefined: not asked. */
         classRoom(roomId: string): Promise<'minors' | 'notMinors' | undefined>
         setClassRoom(roomId: string, answer: 'minors' | 'notMinors'): Promise<void>
+        /** R6: the room record's members as read (its ceiling and class-room mark); absent where none can be read. */
+        roomRecord?(roomId: string): Promise<Record<string, unknown> | undefined>
+        /** R6: the room's governance sets its ceiling; absent where the room record cannot be written. */
+        setCeiling?(roomId: string, ceiling: RoomAgentReadsCeiling): Promise<void>
         /** R6: whether the member's opt-out toggle is drawn in this room, and whether `memberDid` is opted out now. */
         optOut?(roomId: string, memberDid: string): Promise<{ show: boolean; on?: boolean }>
         /** R6: writes the member's choice and sends this phone's offers for the room again. */

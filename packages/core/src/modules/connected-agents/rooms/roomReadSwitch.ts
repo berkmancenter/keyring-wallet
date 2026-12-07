@@ -29,7 +29,7 @@ import { readCapabilities } from '../chat/capabilities'
 import { buildRoomOffer } from '../chat/control'
 import type { AgentConnection, AgentRoom } from '../types'
 import { buildRoomReadGrant, ROOM_READ_SCOPE, ROOM_READ_WINDOW_MAX, type RoomReadGrant } from './readGrant'
-import { roomRecordAgentReads } from './roomReads'
+import { roomAgentReadsCeiling, roomRecordAgentReads } from './roomReads'
 import { listsOptOut } from './roomOptOut'
 
 export { readCapabilities }
@@ -88,13 +88,16 @@ export type RoomReadAvailability =
   | { show: false; why: 'hidden' | 'classRoom' | 'noNotice' | 'agentNotUpdated' }
 
 /**
- * The P1 rule (section 8.3): only in a room the owner curates, never in a room marked as a class room (on the record,
- * unreadably marked, or on this phone), only where the notice can be written, and only for an agent that announced
- * the capability. A room another person curates gets no switch in P1.
+ * The rule (sections 8.3 and 5.4): in a room the owner curates (P1, where the owner is the room's governance), or in a
+ * room another person curates whose ceiling is "May read recent messages" (R6); never where the room's governance
+ * states another ceiling, never in a room marked as a class room (on the record, unreadably marked, or on this phone),
+ * only where the notice can be written, and only for an agent that announced the capability.
  */
 export function roomReadAvailability(s: RoomReadSituation): RoomReadAvailability {
   if (!s.enabled) return { show: false, why: 'hidden' }
-  if (!s.ownerCurates) return { show: false, why: 'hidden' }
+  const ceiling = roomAgentReadsCeiling(s.roomRecord)
+  if (s.ownerCurates ? ceiling !== undefined && ceiling !== 'recentPosts' : ceiling !== 'recentPosts')
+    return { show: false, why: 'hidden' }
   const { audience } = roomRecordAgentReads(s.roomRecord)
   if (s.markedClassRoom || audience !== 'notStated') return { show: false, why: 'classRoom' }
   if (!listsRecentPostsNotice(s.features)) return { show: false, why: 'noNotice' }

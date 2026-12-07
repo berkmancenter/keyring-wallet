@@ -236,6 +236,30 @@ describe('where the switch is offered (P1)', () => {
     expect(roomReadAvailability({ ...base, enabled: false })).toEqual({ show: false, why: 'hidden' }))
   it('draws nothing in a room another person curates', () =>
     expect(roomReadAvailability({ ...base, ownerCurates: false })).toEqual({ show: false, why: 'hidden' }))
+  it('shows it in a room another person curates only under "May read recent messages" (R6)', () => {
+    const other = { ...base, ownerCurates: false }
+    expect(roomReadAvailability({ ...other, roomRecord: { agentReads: 'recentPosts' } })).toEqual({ show: true })
+    expect(roomReadAvailability({ ...other, roomRecord: { agentReads: 'mentionsOnly' } }).show).toBe(false)
+    expect(roomReadAvailability({ ...other, roomRecord: { agentReads: 'RecentPosts' } }).show).toBe(false)
+    expect(
+      roomReadAvailability({ ...other, roomRecord: { agents: 'notAllowed', agentReads: 'recentPosts' } }).show
+    ).toBe(false)
+    expect(roomReadAvailability({ ...other, roomRecord: {} }).show).toBe(false)
+  })
+  it('keeps a class room to mentions only whatever the ceiling says (R6)', () => {
+    const recent = { agentReads: 'recentPosts' }
+    expect(
+      roomReadAvailability({ ...base, ownerCurates: false, roomRecord: { ...recent, agentReadsAudience: 'minors' } })
+    ).toEqual({ show: false, why: 'classRoom' })
+    expect(
+      roomReadAvailability({ ...base, ownerCurates: false, roomRecord: { ...recent, agentReadsAudience: 'x' } }).show
+    ).toBe(false)
+  })
+  it("draws nothing in the owner's own room once its governance states a lower ceiling (R6)", () => {
+    expect(roomReadAvailability({ ...base, roomRecord: { agentReads: 'mentionsOnly' } }).show).toBe(false)
+    expect(roomReadAvailability({ ...base, roomRecord: { agents: 'notAllowed' } }).show).toBe(false)
+    expect(roomReadAvailability({ ...base, roomRecord: { agentReads: 'recentPosts' } })).toEqual({ show: true })
+  })
   it('offers none in a class room, marked on this phone, on the record, or unreadably', () => {
     expect(roomReadAvailability({ ...base, markedClassRoom: true }).show).toBe(false)
     expect(roomReadAvailability({ ...base, roomRecord: { agentReadsAudience: 'minors' } })).toEqual({

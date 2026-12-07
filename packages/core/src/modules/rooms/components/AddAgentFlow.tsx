@@ -39,6 +39,7 @@ import { isRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import AgentContextOptOut from './AgentContextOptOut'
 import AgentPickerSheet from './AgentPickerSheet'
+import RoomAgentReadsCeilingSetting from './RoomAgentReadsCeiling'
 import AgentRoomSection, { agentRoomSection } from './AgentRoomSection'
 import RoomReadControls, { noticeTextFor } from './RoomReadControls'
 import AgentRoomSheet, { type AddRoomOutcome } from './AgentRoomSheet'
@@ -313,6 +314,9 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
             },
           }}
         />
+      ) : null}
+      {readsPort?.setCeiling && room.role ? (
+        <RoomAgentReadsCeilingSetting roomId={roomId} port={readsPort} onChanged={() => void room.refresh()} />
       ) : null}
       {readsPort && room.personaDid ? (
         <AgentContextOptOut roomId={roomId} memberDid={room.personaDid} member={room.persona} port={readsPort} />

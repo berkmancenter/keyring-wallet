@@ -2,7 +2,14 @@
  * Step R2's strict readers (room reads proposal 2026-12-07-bam.md sections 5.4 and 8.3): `agentReads` (absent is
  * mentions only) and `agentReadsAudience`, for absent, each value, and wrong types.
  */
-import { roomAgentReads, roomAgentReadsAudience, roomMayOfferRecentPosts, roomRecordAgentReads } from '../roomReads'
+import {
+  roomAgentReads,
+  roomAgentReadsAudience,
+  roomAgentReadsCeiling,
+  roomAgentReadsCeilingMembers,
+  roomMayOfferRecentPosts,
+  roomRecordAgentReads,
+} from '../roomReads'
 
 const WRONG_TYPES: unknown[] = [null, true, false, 0, 1, [], ['recentPosts'], {}, { value: 'recentPosts' }]
 
@@ -53,5 +60,26 @@ describe('the room record', () => {
     expect(roomMayOfferRecentPosts({ agentReads: 'recentPosts', agentReadsAudience: null })).toBe(false)
     expect(roomMayOfferRecentPosts({})).toBe(false)
     expect(roomMayOfferRecentPosts({ agentReads: true })).toBe(false)
+  })
+})
+
+describe('the ceiling setting (R6)', () => {
+  it('reads what the record states, and nothing where it states none', () => {
+    expect(roomAgentReadsCeiling(undefined)).toBeUndefined()
+    expect(roomAgentReadsCeiling({})).toBeUndefined()
+    expect(roomAgentReadsCeiling({ agents: 'notAllowed', agentReads: 'recentPosts' })).toBe('notAllowed')
+    expect(roomAgentReadsCeiling({ agents: false })).toBe('notAllowed')
+    expect(roomAgentReadsCeiling({ agentReads: 'recentPosts' })).toBe('recentPosts')
+    expect(roomAgentReadsCeiling({ agentReads: 'mentionsOnly' })).toBe('mentionsOnly')
+    expect(roomAgentReadsCeiling({ agentReads: 'anything' })).toBe('mentionsOnly')
+  })
+
+  it('writes each choice as members that read back as the same choice, never the class-room mark', () => {
+    for (const c of ['notAllowed', 'mentionsOnly', 'recentPosts'] as const) {
+      const members = roomAgentReadsCeilingMembers(c)
+      expect(roomAgentReadsCeiling(members)).toBe(c)
+      expect(members).not.toHaveProperty('agentReadsAudience')
+    }
+    expect(roomMayOfferRecentPosts(roomAgentReadsCeilingMembers('recentPosts'))).toBe(true)
   })
 })

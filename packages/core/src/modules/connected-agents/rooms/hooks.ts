@@ -237,12 +237,14 @@ export async function roomAgentsFor(
   const contextName = (personaContext && names[personaContext]) || persona
   // Room reads R5: read only with its switch on.
   const readsPort = isRoomReadsEnabled() ? rooms.reads?.() : undefined
-  const [features, classRoom] = readsPort
+  const [features, classRoom, roomRecord] = readsPort
     ? await Promise.all([
         readsPort.features(room.roomId).catch(() => undefined),
         readsPort.classRoom(room.roomId).catch(() => undefined),
+        // R6: the room record's ceiling, where it can be read.
+        readsPort.roomRecord?.(room.roomId).catch(() => undefined),
       ])
-    : [undefined, undefined]
+    : [undefined, undefined, undefined]
   const readsOf = (r: AgentConnection): RoomAgentInRoom['reads'] => {
     const row = roomRow(r, room.roomId)
     if (!readsPort || !row) return undefined
@@ -252,6 +254,7 @@ export async function roomAgentsFor(
         enabled: true,
         ownerCurates: roleForAgents(room) !== undefined && r.ownerPersonaDid === actingAs,
         markedClassRoom: classRoom === 'minors',
+        ...(roomRecord ? { roomRecord } : {}),
         features,
         agent: r,
       }),

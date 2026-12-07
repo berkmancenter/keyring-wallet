@@ -228,6 +228,16 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   RoomOptOutNoticeOn: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
   RoomOptOutNoticeOff: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
   RoomOptOutNotSaved: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomCeilingTitle:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
+  RoomCeilingNotAllowed:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
+  RoomCeilingMentionsOnly:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
+  RoomCeilingRecentPosts:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
+  RoomCeilingNotSaved:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
   AgentsGivenMentions:
     "room reads R2 (12-07, 2026-12-07-bam.md section 10): Room info's line on what agents added here are given; behind roomReadsFlag",
 }
