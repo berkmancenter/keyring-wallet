@@ -70,6 +70,8 @@ import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { keyConfirmed } from '../chat/introduce'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
+import type { RecordFeatures } from '../../rooms/types'
+import type { RoomReadEnd, RoomReadNoticeWords, TurnOffOutcome, TurnOnOutcome } from './roomReadSwitch'
 import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId, type SigningKeyIdOf } from '../driver'
 import { entryLive } from '../entryRead'
@@ -201,6 +203,32 @@ export interface RoomAgentsPort extends MemberDelegationPort {
   add(input: { agentId: string; room: RoomToAdd; actingAs: string }): Promise<AddToRoomResult>
   communitySetting(communityDid: string, roomId: string): Promise<CommunityAgentsSetting>
   personaContextOf(personaDid: string): Promise<string | undefined>
+  /**
+   * Room reads R5 (`roomReadSwitch.ts`): the owner's switch for one agent in one room. Present only with the room reads
+   * switch on and a rooms service that writes records; `noticeText` is the screen's words in the owner's language.
+   */
+  reads?: () =>
+    | {
+        turnOn(input: {
+          agentId: string
+          roomId: string
+          end: RoomReadEnd
+          owner: string
+          noticeText: (words: RoomReadNoticeWords) => string
+        }): Promise<TurnOnOutcome>
+        turnOff(input: {
+          agentId: string
+          roomId: string
+          owner: string
+          noticeText: (words: RoomReadNoticeWords) => string
+        }): Promise<TurnOffOutcome>
+        /** The room profile's listing, as the switch's availability reads it; undefined when it can't be read. */
+        features(roomId: string): Promise<Pick<RecordFeatures, 'listed' | 'unresolved'> | undefined>
+        /** The owner's answer to "Does anyone under 18 post in this room?", kept on this phone; undefined: not asked. */
+        classRoom(roomId: string): Promise<'minors' | 'notMinors' | undefined>
+        setClassRoom(roomId: string, answer: 'minors' | 'notMinors'): Promise<void>
+      }
+    | undefined
 }
 
 const iso = (ms: number) => new Date(ms).toISOString()

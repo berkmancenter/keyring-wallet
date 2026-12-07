@@ -30,6 +30,7 @@ import {
   type RoomAgents,
   useAddAgentToRoom,
   useRoomAgents,
+  useRoomReadsPort,
 } from '../../connected-agents/rooms/hooks'
 
 import { useRoomAgentsNamed } from './roomAgentsNamed'
@@ -38,6 +39,7 @@ import { isRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import AgentPickerSheet from './AgentPickerSheet'
 import AgentRoomSection, { agentRoomSection } from './AgentRoomSection'
+import RoomReadControls, { noticeTextFor } from './RoomReadControls'
 import AgentRoomSheet, { type AddRoomOutcome } from './AgentRoomSheet'
 
 type Navigates = { navigate: (name: string, params?: object) => void }
@@ -254,6 +256,9 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
   const room = useRoomAgentsNamed(roomId)
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<RoomAgentInRoom>()
+  // Room reads R5: only with the room reads switch on (`useRoomReadsPort` answers undefined otherwise).
+  const readsPort = useRoomReadsPort()
+  const { t, i18n } = useTranslation()
   const section = agentRoomSection(room)
   // What the section is drawn from, said once per change (283.11: every room was silent, and nothing said why).
   const line = roomAgentsLine(room)
@@ -272,6 +277,40 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
           onAdd={() => setAdding(true)}
           onConnectAgent={() => openConnectAgentFor(navigation, room.personaDid)}
           readsLine={isRoomReadsEnabled()}
+        />
+      ) : null}
+      {readsPort ? (
+        <RoomReadControls
+          agents={room.inRoom}
+          actions={{
+            turnOn: async (agentId, choice) => {
+              if (choice.under18 !== undefined)
+                await readsPort.setClassRoom(roomId, choice.under18 ? 'minors' : 'notMinors')
+              if (choice.under18) {
+                await room.refresh()
+                return true
+              }
+              const out = await readsPort.turnOn({
+                agentId,
+                roomId,
+                end: choice.end,
+                owner: room.persona,
+                noticeText: noticeTextFor(t, i18n.language),
+              })
+              await room.refresh()
+              return out.ok
+            },
+            turnOff: async (agentId) => {
+              const out = await readsPort.turnOff({
+                agentId,
+                roomId,
+                owner: room.persona,
+                noticeText: noticeTextFor(t, i18n.language),
+              })
+              await room.refresh()
+              return out.ok
+            },
+          }}
         />
       ) : null}
       <AddAgentFlowFor roomId={roomId} room={room} start={adding} onEnd={() => setAdding(false)} />

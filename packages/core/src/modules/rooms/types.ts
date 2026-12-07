@@ -553,6 +553,19 @@ export type RecordWrite =
    * `isRoomNameWritingOn()`.
    */
   | { type: 'memberName'; name: string }
+  /**
+   * A line the owner's phone writes to tell the room about an agent (room reads, docs/plans/agent-connect-plan/
+   * 2026-12-07-bam.md section 5.4): `agentRecentPosts` (an agent may now read, or no longer reads, recent messages) or
+   * `agentOffered` (an agent was added). A new record each time, in an open room only, and only where the room's profile
+   * lists `kind` and this kind; each of `members` is written only where the profile lists it. Only with the room reads
+   * switch on (`connected-agents/roomReadsFlag.ts`); refused otherwise.
+   */
+  | {
+      type: 'agentNotice'
+      kind: 'agentRecentPosts' | 'agentOffered'
+      body: string
+      members?: Readonly<Record<string, unknown>>
+    }
 
 /** What a room lets this member write now. */
 export interface RecordFeatures {

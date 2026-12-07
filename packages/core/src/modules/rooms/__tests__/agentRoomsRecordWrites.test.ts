@@ -10,6 +10,9 @@ import { AgentRoomsService, postKey, type RoomsBackend, type RoomsCommunity } fr
 import { RecordMembersNotPermitted, RecordSendingOff, type RecordWrite } from '../real/recordWrites'
 import { ROOMS_TASK } from '../real/wire'
 import { RECORDS_ON_KEPT_KEY, resetRecordsOnKept } from '../recordsWereOn'
+import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
+import { setRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
 import { NOTE_BODY_MAX, RoomsHostRefused, RoomsRefused, RoomsUnavailable } from '../types'
 
 const COMMUNITY: RoomsCommunity = { did: 'did:webvh:community:a', name: 'Garden club', personaDid: 'did:key:persona-a' }
@@ -834,6 +837,53 @@ describe('a reaction in an open room', () => {
   it("CONTROL: an agent whose ladder doesn't reach act 0.11 sends none", async () => {
     const s = setup({ listed: ALL })
     await expect(sendOpen(s, like)).rejects.toBeInstanceOf(RecordMembersNotPermitted)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+})
+
+describe('an agent notice in an open room (room reads R5)', () => {
+  const OPEN_SERVED = [...SERVED, ROOMS_TASK.keysAct11]
+  const notice: RecordWrite = {
+    type: 'agentNotice',
+    kind: 'agentRecentPosts',
+    body: "Ada's agent can now read the last 20 messages here.",
+    members: { agent: 'did:key:z6MkAgent', grantId: 'g', state: 'on' },
+  }
+  const sent = (s: ReturnType<typeof setup>) => {
+    const [[, , document]] = s.sendCompleted.mock.calls
+    return document as { type: string; payload: Record<string, unknown> }
+  }
+  const on = (enabled: boolean) => {
+    setAgentConnectEnabled(enabled)
+    setAgentRoomsEnabled(enabled)
+    setRoomReadsEnabled(enabled)
+  }
+  afterEach(() => on(false))
+
+  it('is refused with the room reads switch off, and nothing is sent', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: [...ALL, 'agentRecentPosts', 'agent', 'grantId', 'state'] })
+    await expect(s.service.sendRecord(OPEN_ROOM, notice)).rejects.toBeInstanceOf(RoomsRefused)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+
+  it('goes as put 0.5 with its kind, and each member only where the profile lists it', async () => {
+    on(true)
+    const s = setup({ served: OPEN_SERVED, listed: [...ALL, 'agentRecentPosts', 'agent', 'state'] })
+    await s.service.sendRecord(OPEN_ROOM, notice)
+    expect(sent(s).type).toBe(ROOMS_TASK.recordsPut05)
+    expect(sent(s).payload.cleartext).toEqual({
+      kind: 'agentRecentPosts',
+      writtenAt: NOW_ISO,
+      body: "Ada's agent can now read the last 20 messages here.",
+      agent: 'did:key:z6MkAgent',
+      state: 'on',
+    })
+  })
+
+  it('is refused where the profile does not list the kind', async () => {
+    on(true)
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    await expect(s.service.sendRecord(OPEN_ROOM, notice)).rejects.toBeInstanceOf(RecordMembersNotPermitted)
     expect(s.sendCompleted).not.toHaveBeenCalled()
   })
 })

@@ -65,6 +65,8 @@ import { statusOf } from '../status'
 import type { AgentConnection, AgentConnectionState } from '../types'
 import type { VdcProofVerifier } from '../vdc'
 import type { AddToRoomResult, MemberDelegationPort, RoomAgentsPort } from './addToRoom'
+import { isRoomReadsEnabled } from '../roomReadsFlag'
+import { type RoomReadAvailability, roomReadAvailability, roomReadBadge, roomReadLabelKeys } from './roomReadSwitch'
 import { verifyDelegationRecord, WEBVH_PREFIX } from './delegationRecord'
 
 // ---- Section B's types (T1) --------------------------------------------------------------------------------------
@@ -86,6 +88,17 @@ export interface RoomAgentInRoom {
    * only for an agent of the persona the owner acts as here. Never a memory it answers rooms with (D55/D56).
    */
   roomContext?: string
+  /**
+   * Room reads R5 (`roomReadSwitch.ts`): whether the owner's switch is offered for this agent here, its badge and the
+   * label of what holds it. Only with the room reads switch on; absent otherwise, so nothing new is drawn.
+   */
+  reads?: {
+    availability: RoomReadAvailability
+    badge?: ReturnType<typeof roomReadBadge>
+    labelKeys: string[]
+    /** The owner's under-18 answer for this room, on this phone; undefined when not asked yet. */
+    classRoom?: 'minors' | 'notMinors'
+  }
 }
 export interface RoomAgentAddable {
   agentId: string
@@ -222,10 +235,36 @@ export async function roomAgentsFor(
   const now = services.clock()
   // The persona's context by its name; a context with no name is drawn as the persona it belongs to.
   const contextName = (personaContext && names[personaContext]) || persona
+  // Room reads R5: read only with its switch on.
+  const readsPort = isRoomReadsEnabled() ? rooms.reads?.() : undefined
+  const [features, classRoom] = readsPort
+    ? await Promise.all([
+        readsPort.features(room.roomId).catch(() => undefined),
+        readsPort.classRoom(room.roomId).catch(() => undefined),
+      ])
+    : [undefined, undefined]
+  const readsOf = (r: AgentConnection): RoomAgentInRoom['reads'] => {
+    const row = roomRow(r, room.roomId)
+    if (!readsPort || !row) return undefined
+    const badge = roomReadBadge(row, now)
+    return {
+      availability: roomReadAvailability({
+        enabled: true,
+        ownerCurates: roleForAgents(room) !== undefined && r.ownerPersonaDid === actingAs,
+        markedClassRoom: classRoom === 'minors',
+        features,
+        agent: r,
+      }),
+      ...(badge ? { badge } : {}),
+      labelKeys: roomReadLabelKeys(undefined),
+      ...(classRoom ? { classRoom } : {}),
+    }
+  }
   const inRoom = records
     .filter((r) => IN_ROOM_STATES.includes(r.state) && roomRow(r, room.roomId) !== undefined)
     .map(
       (r): RoomAgentInRoom => ({
+        ...(readsOf(r) ? { reads: readsOf(r) } : {}),
         agentId: r.id,
         name: r.name,
         memoryNames: memoryNamesOf(r),
@@ -693,4 +732,10 @@ export function useAgentIdentity(
   // without services, so that is 'none' at once; with them, it is 'loading' until this read settles.
   if (!services) return NONE
   return value.key === asked ? value.identity : LOADING
+}
+
+/** Room reads R5: the owner's switch actions, only with the rooms tier and the room reads switch on. */
+export function useRoomReadsPort(): ReturnType<NonNullable<RoomAgentsPort['reads']>> {
+  const services = useP1Services()
+  return isRoomReadsEnabled() ? services?.rooms.reads?.() : undefined
 }

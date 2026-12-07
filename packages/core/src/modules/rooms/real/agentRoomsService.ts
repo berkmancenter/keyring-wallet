@@ -98,6 +98,7 @@ import {
   GOVERNED_BODY_MEMBERS,
   governedMembersIn,
   keptMembers,
+  listsAgentNotice,
   listsMemberNames,
   messageMembers,
   RecordMembersNotPermitted,
@@ -108,6 +109,7 @@ import {
   type WrittenMembers,
 } from './recordWrites'
 import { mentionsMember } from '../../connected-agents/rooms/mentions'
+import { isRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
 import { memberNameOf } from '../roomNames'
 import {
   isRoomNameWritingOn,
@@ -2581,6 +2583,18 @@ export class AgentRoomsService implements RoomsService {
       expectedVersion = prior.version
       body = write.type === 'changeReaction' ? write.value : ''
       members = keptMembers(prior, features, now)
+    } else if (write.type === 'agentNotice') {
+      // Room reads (R5): only with its switch on, and only where the profile lists `kind` and this kind.
+      if (!isRoomReadsEnabled()) throw new RoomsRefused('write', 'tierNotYet', false, 'agent notices are not on')
+      if (!listsAgentNotice(features, write.kind)) throw new RecordMembersNotPermitted([write.kind], features)
+      key = this.backend.newId()
+      body = write.body
+      const listed = Object.entries(write.members ?? {}).filter(([m]) => features.listed.includes(m))
+      members = {
+        kind: write.kind,
+        ...(features.listed.includes('writtenAt') ? { writtenAt: recordTime(now) } : {}),
+        ...Object.fromEntries(listed),
+      } as WrittenMembers
     } else {
       throw new RoomsRefused('write', 'tierNotYet', false, 'an open room takes replies and reactions only, as records')
     }
@@ -3041,6 +3055,8 @@ export class AgentRoomsService implements RoomsService {
     }
     const room = await this.requireInRoom(roomId, 'write')
     if (room.tier === 'open') return this.sendOpenRecord(room, write)
+    if (write.type === 'agentNotice')
+      throw new RoomsRefused('write', 'tierNotYet', false, 'agent notices are written to open rooms only')
     if (room.tier !== 'attributed')
       throw new RoomsRefused('write', 'tierNotYet', false, `sending records in a ${room.tier} room is not built`)
     const { community, host } = this.hostOf(room, 'write')

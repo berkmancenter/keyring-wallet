@@ -80,6 +80,14 @@ export function listsMemberNames(features: RecordFeatures): boolean {
   return features.listed.includes('kind') && features.listed.includes('memberProfile')
 }
 
+/**
+ * Whether the room takes an agent notice of `kind` (room reads, `RecordWrite` `agentNotice`): its profile lists both
+ * `kind` and that kind, as for a member's name. No profile, or one that can't be read, takes none.
+ */
+export function listsAgentNotice(features: RecordFeatures, kind: string): boolean {
+  return features.listed.includes('kind') && features.listed.includes(kind)
+}
+
 /** A value a reader would show, or a refusal: empty means a withdrawal, which has its own write. */
 export function requireReactionValue(value: string): void {
   if (reactionValueOfBody(value) === undefined) throw new RangeError('not a reaction value a reader would show')

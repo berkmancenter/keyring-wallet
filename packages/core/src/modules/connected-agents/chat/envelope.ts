@@ -51,6 +51,12 @@ export const ENVELOPE_TYPE = {
    * the minor rule.
    */
   roomOffer: 'keyring/agent/room-offer/1.2',
+  /**
+   * 1.4 adds the optional `readGrant` (`rooms/readGrant.ts`), `recentPosts` and `optedOut` (room reads proposal
+   * 2026-12-07-bam.md section 4.2). Sent only with the room reads switch on, and only to an agent that announced
+   * `roomReadGrant/1` (`rooms/roomReadSwitch.ts`); every other offer stays at 1.2.
+   */
+  roomOffer14: 'keyring/agent/room-offer/1.4',
   revoked: 'keyring/agent/revoked/1.0',
   vdcGrant: 'keyring/agent/vdc-grant/1.0',
   vdcAcceptance: 'keyring/agent/vdc-acceptance/1.0',
@@ -60,6 +66,11 @@ export const ENVELOPE_TYPE = {
    * `at` stays the one needed member. Either minor is read by the minor rule; this one is for sending and for tests.
    */
   heartbeat11: 'keyring/agent/heartbeat/1.1',
+  /**
+   * The heartbeat at 1.2 adds the optional `capabilities` (string array; `roomReadGrant/1` says the agent enforces the
+   * room read grant). Read only with the room reads switch on (`rooms/roomReadSwitch.ts`).
+   */
+  heartbeat12: 'keyring/agent/heartbeat/1.2',
   /** The agent's report of a mention by someone else (backlog 3 B2 = (a); `vectors/mention-report.json`). */
   mentionReport: 'keyring/agent/mention-report/1.0',
   /** The agent's suggestion of a note about the person, shown as a card, added only on the person's tap (plugin #110). */

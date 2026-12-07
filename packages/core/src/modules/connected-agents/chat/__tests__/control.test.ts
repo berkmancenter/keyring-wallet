@@ -19,6 +19,7 @@ import { chatEventsStore } from '../../../chat/chatEventsStore'
 import { ChatEventRecord } from '../../../chat/records/ChatEventRecord'
 import { setAgentConnectEnabled } from '../../agentConnectFlag'
 import { setAgentRoomsEnabled } from '../../agentRoomsFlag'
+import { setRoomReadsEnabled } from '../../roomReadsFlag'
 import type { RevokeDeps } from '../../revoke'
 import { AgentConnectionStore } from '../../store'
 import {
@@ -41,6 +42,7 @@ import {
   type KeyringLineEvents,
   LIVENESS_WINDOW_MS,
   type LiveAgentConnection,
+  type RoomOffer,
   settingsLocaleOf,
   VDC_ACCEPTANCE_TYPE,
 } from '../control'
@@ -318,6 +320,66 @@ describe("Keyring's four types round-trip through the envelope", () => {
       payload: { ...offer, version: '1.2' },
     })
     expect(body(plaintext).payload).not.toHaveProperty('roomName')
+  })
+
+  describe('room offer 1.4 and heartbeat 1.2 (room reads R5)', () => {
+    const grantOffer = {
+      roomId: 'did:webvh:QmRoom:rooms.example',
+      hostDid: 'did:webvh:QmHost:h.example',
+      tier: 'open',
+      // The members only; the switch builds a real grant (`roomReadSwitch.test.ts`).
+      readGrant: { grantId: 'g' } as unknown as NonNullable<RoomOffer['readGrant']>,
+      recentPosts: true as const,
+      optedOut: ['did:example:member'],
+    }
+    const on = () => {
+      setAgentConnectEnabled(true)
+      setAgentRoomsEnabled(true)
+      setRoomReadsEnabled(true)
+    }
+    afterEach(() => {
+      setRoomReadsEnabled(false)
+      setAgentRoomsEnabled(false)
+      setAgentConnectEnabled(false)
+    })
+
+    it('with the room reads switch off, an offer carrying a grant goes at 1.2 with none of it', async () => {
+      const t = setup()
+      await connectedWithGrant(t)
+      await t.control.sendRoomOffer(t.record.id, grantOffer)
+      const [{ plaintext }] = t.sent
+      expect(body(plaintext).type).toBe('keyring/agent/room-offer/1.2')
+      const payload = body(plaintext).payload
+      expect(payload).not.toHaveProperty('readGrant')
+      expect(payload).not.toHaveProperty('recentPosts')
+      expect(payload).not.toHaveProperty('optedOut')
+    })
+
+    it('with it on, the offer goes at 1.4 with the grant', async () => {
+      on()
+      const t = setup()
+      await connectedWithGrant(t)
+      await t.control.sendRoomOffer(t.record.id, grantOffer)
+      const [{ plaintext }] = t.sent
+      expect(body(plaintext)).toMatchObject({
+        type: 'keyring/agent/room-offer/1.4',
+        payload: { readGrant: { grantId: 'g' }, recentPosts: true, optedOut: ['did:example:member'], version: '1.4' },
+      })
+    })
+
+    it("stores a 1.2 heartbeat's capabilities only with the switch on", async () => {
+      const t = setup()
+      await connectedWithGrant(t)
+      const beat = { at: 'x', capabilities: ['roomReadGrant/1'], host: { product: 'P' } }
+      await t.control.receive(await t.fromAgent(ENVELOPE_TYPE.heartbeat12, beat))
+      expect((await t.store.get(t.record.id))?.announces).toBeUndefined()
+      on()
+      t.advance(1000)
+      await t.control.receive(await t.fromAgent(ENVELOPE_TYPE.heartbeat12, beat))
+      const stored = (await t.store.get(t.record.id)) as LiveAgentConnection
+      expect(stored.announces).toEqual(['roomReadGrant/1'])
+      expect(stored.hostClaim).toEqual({ product: 'P' })
+    })
   })
 
   it("room offer 1.2: the room profile's recordMembers go with the offer, and the agent accepts it", async () => {

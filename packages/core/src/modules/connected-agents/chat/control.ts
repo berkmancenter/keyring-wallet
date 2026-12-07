@@ -100,6 +100,9 @@ import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
 import { readHostClaim } from '../hostClaim'
+import { isRoomReadsEnabled } from '../roomReadsFlag'
+import type { RoomReadGrant } from '../rooms/readGrant'
+import { readCapabilities } from '../rooms/roomReadSwitch'
 import { agentLabel } from './agentLabel'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
 import { agentChatConnectionId, type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
@@ -284,7 +287,19 @@ export type RoomOffer = {
    * instead of reading the profile. Absent when this phone could not read the profile: the agent then reads it itself.
    */
   recordMembers?: string[]
+  /**
+   * 1.4 (room reads, `rooms/roomReadSwitch.ts`): the owner's grant to read recent posts here. Sent only with
+   * `recentPosts: true`, only with the room reads switch on and only to an agent that announced `roomReadGrant/1`.
+   */
+  readGrant?: RoomReadGrant
+  recentPosts?: true
+  /** 1.4: the DIDs of the members who opted out of agents' context in this room (R6). */
+  optedOut?: string[]
 }
+
+/** Whether an offer carries a 1.4 member: it is then sent as `room-offer/1.4`, else at 1.2 as before. */
+export const isRoomOffer14 = (offer: RoomOffer): boolean =>
+  offer.readGrant !== undefined || offer.recentPosts !== undefined || offer.optedOut !== undefined
 
 /** Why an acceptance was refused: `verifyVdcPair`'s reason, or the record's state. */
 export type AcceptanceRefusalReason =
@@ -592,14 +607,22 @@ export class AgentControl {
    * to nothing. A claim counts only when both the envelope type and the payload version say 1.1.
    */
   private async heartbeat(id: string, at: string, payload: Record<string, unknown>, type: string): Promise<void> {
-    const reports = type === ENVELOPE_TYPE.heartbeat11 && payload.version === '1.1'
+    // With the room reads switch on, a heartbeat at 1.2 also says what the agent enforces (`capabilities`) and keeps
+    // 1.1's `host`. Without it, 1.2 reads as before: no claim, no capabilities.
+    const at12 = isRoomReadsEnabled() && type === ENVELOPE_TYPE.heartbeat12 && payload.version === '1.2'
+    const reports = (type === ENVELOPE_TYPE.heartbeat11 && payload.version === '1.1') || at12
     const host = reports ? readHostClaim(payload.host) : undefined
+    const capabilities = at12 ? readCapabilities(payload.capabilities) : undefined
     await this.deps.store.update(id, (r) => {
       const live = r as LiveAgentConnection
       if (instant(live.lastHeartbeatAt) >= Date.parse(at)) return r
       const next: LiveAgentConnection = { ...live, lastHeartbeatAt: at }
       if (host) next.hostClaim = host
       else delete next.hostClaim
+      if (isRoomReadsEnabled()) {
+        if (capabilities && capabilities.length > 0) next.announces = capabilities
+        else delete next.announces
+      }
       return next
     })
   }
@@ -783,9 +806,17 @@ export class AgentControl {
    */
   public async sendRoomOffer(id: string, given: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
     const offer = withKnownRoomName(given)
+    // 1.4 only with the room reads switch on: without it no 1.4 member is ever sent (`readGrant`, `recentPosts`,
+    // `optedOut` are dropped), so the offer is the 1.2 one of every build before.
+    const at14 = isRoomReadsEnabled() && isRoomOffer14(offer)
+    if (!at14) {
+      delete offer.readGrant
+      delete offer.recentPosts
+      delete offer.optedOut
+    }
     return this.sendWithIntent(
       id,
-      ENVELOPE_TYPE.roomOffer,
+      at14 ? ENVELOPE_TYPE.roomOffer14 : ENVELOPE_TYPE.roomOffer,
       (_record, existing) => ({
         id: existing && canonicalOf(existing.payload) === canonicalOf(offer) ? existing.id : newEnvelopeId(),
         payload: { ...offer },
