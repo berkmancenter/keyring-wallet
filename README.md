@@ -39,25 +39,9 @@ specifications.
 **Getting the app.** Keyring is available only as a test build. It has no
 public store listing.
 
-- **iPhone:** join the beta on [TestFlight](https://testflight.apple.com/join/NQYt25SQ).
-- **Android:** join [Google Play open testing](https://play.google.com/store/apps/details?id=asml.bkc.harvard.wallet).
-
-Both links are also on [openvtc.net](https://openvtc.net) as QR codes, to scan from a computer screen.
-
 ## Talk to us
 
-Join the **Keyring testers** group on Signal: [signal.group invite](https://signal.group/#CjQKIEFrPntxzJWIqaymoPmBakVxfBcsiY8Hk4eVZzSZ44t8EhBTm3UCPt5SUSq6Z_H6H2eK). It's where
-people testing Keyring report problems, ask questions and hear about new builds.
-
-The group has the Keyring team's assistant, an automation account. Mention it to ask
-how something in Keyring works, or to report a problem: it records every report and
-request with a number so nothing gets lost, posts release notes, and tells you when a
-fix ships. It answers from the release notes and earlier answers, and passes anything
-else to the team. It doesn't make decisions or promise dates; the Keyring maintainers
-read everything and decide.
-
-You can also
-[report a problem or ask for a feature](https://github.com/berkmancenter/keyring-wallet/issues/new/choose)
+[Report a problem or ask for a feature](https://github.com/berkmancenter/keyring-wallet/issues/new/choose)
 on GitHub.
 
 **Just want to see it run?** Follow [`docs/DEMO_QUICKSTART.md`](docs/DEMO_QUICKSTART.md),
