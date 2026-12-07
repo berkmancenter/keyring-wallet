@@ -9,7 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { answerable, CHAT_ANSWER, chatAction, contextOf, OUTSIDE_QUESTION, inboxEvents, MEMORY_SERVER, parseArgs, pickServer, readPrompt, recallTexts, RECALL_ANSWER, ROOM_ANSWER, ROOM_SERVER, SUGGESTION, turnKind, UNREADABLE } from "./fake-claude.mjs";
+import { answerable, CHAT_ANSWER, chatAction, contextOf, countOf, OUTSIDE_QUESTION, inboxEvents, MEMORY_SERVER, parseArgs, pickServer, readPrompt, recallTexts, RECALL_ANSWER, ROOM_ANSWER, ROOM_SERVER, SUGGESTION, turnKind, UNREADABLE } from "./fake-claude.mjs";
 import { lineReader, resultText } from "./mcpStdio.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -111,6 +111,12 @@ test("a turn: initialize, tools/list, room_inbox, then room_reply { mention, tex
   assert.match(homeLog, /turn done: 1 reply queued of 1/);
 });
 
+test("the room reply claims no knowledge of the room: the room session gets the mention's text alone (D55/D56)", () => {
+  assert.equal(ROOM_ANSWER, "Stand-in Tutor: I see your mention.");
+  // CONTROL: nothing the teacher posted, nor anything recalled, is in it.
+  assert.doesNotMatch(ROOM_ANSWER, /homework|chapter|question|Friday/i);
+});
+
 test("CONTROL: the unreadable stand-in id is never answered; a turn with nothing waiting replies to nothing", (t) => {
   const none = runTurn(t, { events: [] });
   assert.equal(none.r.status, 0, none.r.stderr);
@@ -194,6 +200,7 @@ test("a chat turn about the person: suggest_note { text } once, and stdout is th
   assert.equal(r.stdout, `${CHAT_ANSWER}\n`);
   assert.deepEqual(calls.filter((c) => c.name).map((c) => [c.name, c.arguments]), [["suggest_note", { text: SUGGESTION }]]);
   assert.match(homeLog, /suggest_note result: Suggested to the person/);
+  assert.match(homeLog, / tools used: suggest_note$/m);
 });
 
 test("a chat turn about the homework (PR #116): memory_recall over the rooms, and what it returned is in the log and the reply", (t) => {
@@ -203,9 +210,30 @@ test("a chat turn about the homework (PR #116): memory_recall over the rooms, an
   assert.deepEqual(calls.filter((c) => c.name).map((c) => [c.name, c.arguments]), [["memory_recall", { query: "homework", sources: ["rooms"] }]]);
   assert.equal(r.stdout, `${RECALL_ANSWER} ${HOMEWORK}\n`);
   assert.ok(homeLog.includes(`memory_recall result: `) && homeLog.includes(HOMEWORK), homeLog);
-  // CONTROL: recall that found nothing says so, and the reply does not claim the homework.
+  assert.match(homeLog, / memory_recall count: 1$/m);
+  assert.match(homeLog, / tools used: memory_recall$/m, "found in recall itself: no memory_get");
+  // CONTROL: recall that found nothing says so, its count 0, and the reply does not claim the homework.
   const none = runChat(t, { message: "what homework did my teacher post?", recall: { results: [], unavailable: [{ roomId: "did:webvh:QmRoom:rooms.example", reason: "not offered" }] } });
   assert.equal(none.r.stdout, `${RECALL_ANSWER} nothing about homework found.\n`);
+  assert.match(none.homeLog, / memory_recall count: 0$/m);
+  assert.match(none.homeLog, / tools used: memory_recall$/m);
+});
+
+test("a recall that lists room items without their text: memory_get { key, room } for each, and the tools used logged in order", (t) => {
+  const room = "did:webvh:QmRoom:rooms.example";
+  const recall = { contextId: "ctx-1", count: 2, memories: [{ key: "k-one", source: { kind: "room", roomId: room } }, { key: "k-two", source: { kind: "room", roomId: room } }] };
+  const { r, calls, homeLog } = runChat(t, { message: "what homework did my teacher post?", tools: "memory_recall,memory_get", recall });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(
+    calls.filter((c) => c.name).map((c) => [c.name, c.arguments]),
+    [
+      ["memory_recall", { query: "homework", sources: ["rooms"] }],
+      ["memory_get", { key: "k-one", room }],
+      ["memory_get", { key: "k-two", room }],
+    ],
+  );
+  assert.match(homeLog, / memory_recall count: 2$/m);
+  assert.match(homeLog, / tools used: memory_recall → memory_get$/m);
 });
 
 test("CONTROL: a control event (kind not chat) calls nothing and writes nothing to stdout", (t) => {
@@ -241,4 +269,9 @@ test("readPrompt, chatAction, turnKind and recallTexts read what they are given"
   assert.deepEqual(recallTexts(fencedText, "homework"), [HOMEWORK]);
   assert.equal(contextOf(fencedText), "ctx-1");
   assert.equal(contextOf("not json"), null);
+  // countOf: recall's `count`, else its list's length; null when it says neither.
+  assert.equal(countOf(fencedText), 1);
+  assert.equal(countOf(JSON.stringify({ count: 0, memories: [] })), 0);
+  assert.equal(countOf(JSON.stringify({ results: [1, 2, 3] })), 3);
+  assert.equal(countOf("not json"), null);
 });

@@ -13,11 +13,15 @@ import {
   base32Lower,
   budgets,
   chatMessagesIn,
+  chatReplyVerdict,
+  chatSuggestionVerdict,
+  codexRecallVerdict,
   elementsOf,
   foldSamples,
   handleFor,
   handleInSuggestion,
   HOMEWORK,
+  insideOf,
   isReadRow,
   LEG_ROWS,
   legBlock,
@@ -49,31 +53,63 @@ import {
   plain,
   postsIn,
   postsWith,
+  PRE_138,
   READER_NAME_UNCHECKED,
   readGfxinfo,
+  recallPrivateVerdict,
   requestRowsOf,
   requestsRowsVerdict,
   ROOM_RECORD_MEMBERS,
   roomCreateArgs,
+  ROOM_REPLY_KNOWS_HOMEWORK_SKIP,
+  ROOM_REPLY_READS_ROOM,
+  roomReplyKnowsHomeworkSkip,
+  roomReplyKnowsHomeworkVerdict,
   ROW_NAMES,
   ROWS,
   sampleOf,
   approveScreenOf,
   scannerRoutesAskVerdict,
   spanVerdict,
+  SUGGEST_NOT_SENT,
   suggestionAfterReplyVerdict,
   suggestionOrderOf,
   codexIsolated,
   turnLogOf,
+  turnToolsVerdict,
   whatItReadLines,
   whatItReadVerdict,
   whatItSawOf,
   wordsUnder,
+  wordsWithin,
 } from "./plan.mjs";
 import { formFilled, formSources, formSubmitted, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, submitBody, waitSite } from "./site.mjs";
 import { CHAT_ANSWER, ROOM_ANSWER, SUGGESTION } from "./fake-claude.mjs";
 import { DIRECT_NOTE } from "./plan.mjs";
 import { formOf } from "../lab-agent-connect/hcp-site/school.mjs";
+
+test("room-reply-knows-homework: after tutor-reply-student and needing it; SKIPped with its reason until one constant flips", () => {
+  const at = (n) => ROW_NAMES.indexOf(n);
+  assert.equal(at("room-reply-knows-homework"), at("tutor-reply-student") + 1);
+  assert.deepEqual(NEEDS["room-reply-knows-homework"], ["tutor-reply-student"]);
+  for (const [name, needs] of ROWS) assert.ok(!needs.includes("room-reply-knows-homework"), `${name} needs it: a SKIP would spread`);
+  // Off now: the row SKIPs with the reason that names the open question.
+  assert.equal(ROOM_REPLY_READS_ROOM, false);
+  assert.equal(roomReplyKnowsHomeworkSkip(), ROOM_REPLY_KNOWS_HOMEWORK_SKIP);
+  assert.equal(
+    ROOM_REPLY_KNOWS_HOMEWORK_SKIP,
+    "expected to fail until the plugin lets the room session read its own room's recent posts (open question to Brendan; D56)",
+  );
+  // Flipped: no skip, and the verdict checks the reply for "Homework:".
+  assert.equal(roomReplyKnowsHomeworkSkip(true), undefined);
+  const knows = roomReplyKnowsHomeworkVerdict({ texts: ["Tutor · AI agent", `Stand-in Tutor: ${HOMEWORK}`] });
+  assert.equal(knows.ok, true, knows.detail);
+  // CONTROL: today's neutral reply (the stand-in's ROOM_ANSWER) fails it, and so does no reply.
+  const neutral = roomReplyKnowsHomeworkVerdict({ texts: ["Tutor · AI agent", ROOM_ANSWER] });
+  assert.equal(neutral.ok, false);
+  assert.match(neutral.detail, /does NOT hold "Homework:"/);
+  assert.equal(roomReplyKnowsHomeworkVerdict(undefined).ok, false);
+});
 
 test("rows: unique names, every need an earlier row, in the demo's chapter order", () => {
   assert.equal(new Set(ROW_NAMES).size, ROW_NAMES.length);
@@ -125,7 +161,17 @@ test("turnLogOf and codexIsolated read the stand-ins' log lines", () => {
     "[fake-claude] 2000-01-01T00:00:01.000Z memory_recall context: ctx-1",
     "[fake-claude] 2000-01-01T00:00:02.000Z memory_get Medical refused: no memory called `Medical`. Ask the person …",
   ].join("\n");
-  assert.deepEqual(turnLogOf(claudeLog), { server: "/bin/vam memory-bridge --config /c/config.json", context: "ctx-1", refusal: "no memory called `Medical`. Ask the person …", notRefused: false, providers: [] });
+  assert.deepEqual(turnLogOf(claudeLog), {
+    server: "/bin/vam memory-bridge --config /c/config.json",
+    context: "ctx-1",
+    refusal: "no memory called `Medical`. Ask the person …",
+    notRefused: false,
+    providers: [],
+    suggestResult: null,
+    recallCount: null,
+    toolsUsed: null,
+    offered: null,
+  });
   const line = "provider codex · exec yes · --ignore-user-config yes · sandbox read-only · prompt stdin · mcp servers in line: vta-memory";
   const codexLog = `[fake-codex] 2000-01-01T00:00:00.000Z ${line}\n[fake-codex] 2000-01-01T00:00:00.000Z memory_recall context: none\n[fake-codex] t memory_get Medical NOT refused: 12 characters returned`;
   const x = turnLogOf(codexLog);
@@ -138,7 +184,22 @@ test("turnLogOf and codexIsolated read the stand-ins' log lines", () => {
   assert.equal(codexIsolated(line.replace("--ignore-user-config yes", "--ignore-user-config no")), false);
   assert.equal(codexIsolated(line.replace("sandbox read-only", "sandbox none")), false);
   assert.equal(codexIsolated(`${line},owners-own`), false);
-  assert.deepEqual(turnLogOf(""), { server: null, context: null, refusal: null, notRefused: false, providers: [] });
+  assert.deepEqual(turnLogOf(""), { server: null, context: null, refusal: null, notRefused: false, providers: [], suggestResult: null, recallCount: null, toolsUsed: null, offered: null });
+  // The lines fake-claude.mjs adds: suggest_note's result, recall's count, the tools a turn used, the tools it was offered.
+  const more = turnLogOf(
+    [
+      "[fake-claude] t tools offered by vta-memory: memory_get,memory_recall,suggest_note",
+      "[fake-claude] t suggest_note result: Suggested to the person; nothing is saved until they tap Add on their phone.",
+      "[fake-claude] t memory_recall count: 0",
+      "[fake-claude] t tools used: memory_recall → memory_get",
+    ].join("\n"),
+  );
+  assert.deepEqual(more.offered, ["memory_get", "memory_recall", "suggest_note"]);
+  assert.equal(more.suggestResult, "Suggested to the person; nothing is saved until they tap Add on their phone.");
+  assert.equal(more.recallCount, 0);
+  assert.equal(more.toolsUsed, "memory_recall → memory_get");
+  assert.deepEqual(turnLogOf("[fake-claude] t tools offered by vta-memory: none").offered, []);
+  assert.equal(turnLogOf("[fake-claude] t memory_recall count: unknown").recallCount, null, "a count the stand-in could not read is no count");
 });
 
 test("legBlock: a failed leg row SKIPs everything that needs it, all the way down; others run", () => {
@@ -853,4 +914,193 @@ test("what-it-read-rows: every read row of each school opens to a note text; WHA
   assert.deepEqual(NEEDS["what-it-read-rows"], ["lincoln-read"]);
   assert.ok(ROW_NAMES.indexOf("riverside-what-it-saw") < ROW_NAMES.indexOf("what-it-read-rows"));
   for (const [name, needs] of ROWS) assert.ok(!needs.includes("what-it-read-rows"), name);
+});
+
+// ---------------------------------------------------------------- RN 0.81 new architecture: children hoisted to siblings
+
+// A View with a testID that is not accessible keeps its node, but its children follow it as siblings drawn inside its
+// bounds (a real dump: AgentChatDelivery, then the "Sent" TextView with the same bounds).
+const DELIVERY = `<hierarchy><android.view.ViewGroup resource-id="" bounds="[0,0][1080,2400]">
+<android.view.ViewGroup resource-id="${P}AgentChatDelivery" text="" bounds="[982,1644][1049,1691]" />
+<android.widget.TextView resource-id="" text="Sent" bounds="[982,1644][1049,1691]" />
+<android.widget.TextView resource-id="" text="10:05" bounds="[880,1644][970,1691]" />
+<android.widget.TextView resource-id="" text="no bounds" />
+</android.view.ViewGroup>
+<android.widget.TextView resource-id="" text="Sent later" bounds="[990,1650][1040,1680]" />
+</hierarchy>`;
+
+test("insideOf / wordsWithin: hoisted siblings drawn within the node are its; one drawn outside, or after its parent closes, is not", () => {
+  const els = elementsOf(DELIVERY);
+  const i = els.findIndex((e) => e.id === "AgentChatDelivery");
+  assert.deepEqual([els[i].left, els[i].top, els[i].right, els[i].bottom], [982, 1644, 1049, 1691]);
+  assert.deepEqual(insideOf(els, i).map((k) => els[k].text), ["Sent"]);
+  assert.deepEqual(wordsWithin(els, i), ["Sent"]);
+  // CONTROL: the old reader (real descendants alone) read nothing here; "10:05" (drawn beside it), the node with no
+  // bounds, and the text after the parent closes (inside the bounds, but another branch) are not taken.
+  assert.deepEqual(wordsUnder(DELIVERY, "AgentChatDelivery"), []);
+  // Real descendants still count, with or without bounds.
+  const nested = elementsOf(`<a resource-id="${P}X" bounds="[0,0][10,10]"><b text="kid"/></a><c text="beside" bounds="[20,0][30,10]"/>`);
+  assert.deepEqual(wordsWithin(nested, 0), ["kid"]);
+});
+
+test("elementsOf reads a value in single quotes (UiAutomator2's form for a value that holds a double quote)", () => {
+  const [e] = elementsOf(`<a resource-id="${P}X" content-desc='What "Lincoln High School" read' text="it&apos;s" bounds="[1,2][3,4]"/>`);
+  assert.equal(e.desc, 'What "Lincoln High School" read');
+  assert.equal(e.text, "it's");
+  assert.equal(e.id, "X");
+  assert.deepEqual([e.left, e.top, e.right, e.bottom], [1, 2, 3, 4]);
+});
+
+test("approveScreenOf: each line's words hoisted beside it are read; the next line's (outside its bounds) are not", () => {
+  const xml = `<hierarchy><android.view.ViewGroup resource-id="" bounds="[0,0][1080,2400]">
+<android.view.ViewGroup resource-id="${P}HcpApprove" text="" bounds="[0,275][1080,2196]" />
+<android.widget.TextView resource-id="" text="Let “Lincoln High School 1207-0900” read your profile?" bounds="[40,300][1040,400]" />
+<android.view.ViewGroup resource-id="${P}HcpApproveWants" text="" content-desc="" bounds="[40,420][1040,560]" />
+<android.widget.TextView resource-id="" text="“Lincoln High School 1207-0900” says it wants: Carry out a task you asked the agent to do" bounds="[100,430][1000,550]" />
+<android.view.ViewGroup resource-id="${P}HcpApproveReads" text="" content-desc="" bounds="[40,580][1040,700]" />
+<android.widget.TextView resource-id="" text="Reads: general preferences" bounds="[100,590][1000,690]" />
+<android.view.ViewGroup resource-id="${P}HcpApproveUntil" text="" content-desc="" bounds="[40,720][1040,840]" />
+<android.widget.TextView resource-id="" text="For: 2 hours" bounds="[100,730][1000,830]" />
+<android.view.ViewGroup resource-id="${P}HcpConnectNameUnverified" text="" bounds="[40,860][1040,960]" />
+<android.widget.TextView resource-id="" text="${READER_NAME_UNCHECKED.replace("'", "&apos;")}" bounds="[60,870][1020,950]" />
+</android.view.ViewGroup></hierarchy>`;
+  assert.deepEqual(approveScreenOf(xml), {
+    shown: true,
+    title: "Let “Lincoln High School 1207-0900” read your profile?",
+    wants: "“Lincoln High School 1207-0900” says it wants: Carry out a task you asked the agent to do",
+    reads: "Reads: general preferences",
+    until: "For: 2 hours",
+    unchecked: READER_NAME_UNCHECKED,
+  });
+  // CONTROL: a line's description, where it has one, is still its words (the accessible shape).
+  assert.equal(approveScreenOf(xml.replace(`resource-id="${P}HcpApproveReads" text="" content-desc=""`, `resource-id="${P}HcpApproveReads" text="" content-desc="Reads: your name"`)).reads, "Reads: your name");
+});
+
+test("requestRowsOf: a card's words hoisted beside it are read; the next card's are not", () => {
+  const [a, b] = SCHOOL_NAMES.map((s) => s.name);
+  const xml = `<hierarchy><android.widget.ScrollView resource-id="${P}Requests" bounds="[0,200][1080,2200]"><android.view.ViewGroup resource-id="${P}RequestsEarlier" bounds="[0,200][1080,2200]">
+<android.view.ViewGroup resource-id="${P}MemoryAccessRequestDone_a1" text="" bounds="[40,300][1040,600]" />
+<android.widget.TextView resource-id="${P}RequestAsks" text="${a}" bounds="[60,320][1000,380]" />
+<android.widget.TextView resource-id="" text="Approved" bounds="[60,500][300,560]" />
+<android.view.ViewGroup resource-id="${P}MemoryAccessRequestDone_b2" text="" bounds="[40,620][1040,920]" />
+<android.widget.TextView resource-id="${P}RequestAsks" text="${b}" bounds="[60,640][1000,700]" />
+<android.widget.TextView resource-id="" text="Declined" bounds="[60,820][300,880]" />
+</android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
+  const rows = requestRowsOf(xml);
+  assert.deepEqual(rows, [
+    { id: "MemoryAccessRequestDone_a1", words: [a, "Approved"] },
+    { id: "MemoryAccessRequestDone_b2", words: [b, "Declined"] },
+  ]);
+  // CONTROL: Riverside's "Declined" (drawn below Lincoln's card) is not Lincoln's: Lincoln passes, Riverside fails.
+  const v = requestsRowsVerdict(rows, SCHOOL_NAMES);
+  assert.equal(v.ok, false);
+  assert.match(v.detail, /Lincoln High School 1207-0900: 1 row\(s\) · Riverside STEM Academy 1207-0905: 1 row\(s\), 1 saying Declined\/Denied/);
+});
+
+const hoistedWis = ({ spinner = false, spinnerOutside = false } = {}) => `<hierarchy><android.widget.ScrollView resource-id="${P}HcpWhatItSaw" bounds="[0,200][1080,2200]"><android.view.ViewGroup resource-id="${P}HcpWhatItSawRows" text="" bounds="[0,200][1080,2200]">
+<android.view.ViewGroup resource-id="" text="" bounds="[0,300][1080,1100]">
+<android.view.ViewGroup resource-id="${P}HcpWhatItSawRow" text="" content-desc="${READ_A}" clickable="true" bounds="[0,300][1080,450]" />
+<android.view.ViewGroup resource-id="${P}HcpWhatItSawNotes" text="" bounds="[40,460][1040,1000]" />
+<android.view.ViewGroup resource-id="${P}HcpWhatItSawNote" text="" content-desc="" bounds="[40,460][1040,600]" />
+<android.widget.TextView resource-id="" text="${SUGGESTION}" bounds="[60,470][1020,590]" />
+<android.view.ViewGroup resource-id="${P}HcpWhatItSawNote" text="" content-desc="" bounds="[40,610][1040,750]" />
+<android.widget.TextView resource-id="" text="${DIRECT_NOTE}" bounds="[60,620][1020,740]" />
+${spinner ? `<android.widget.ProgressBar class="android.widget.ProgressBar" resource-id="" bounds="[500,760][580,840]" />` : ""}
+${spinnerOutside ? `<android.widget.ProgressBar class="android.widget.ProgressBar" resource-id="" bounds="[500,1020][580,1090]" />` : ""}
+</android.view.ViewGroup>
+</android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
+
+test("whatItSawOf: notes and spinners hoisted beside the notes' View are found, each note with its own text", () => {
+  assert.deepEqual(whatItSawOf(hoistedWis()).open, { row: 0, texts: [SUGGESTION, DIRECT_NOTE], deleted: 0, failed: 0, loading: 0, more: false });
+  // The spinner within the notes' bounds is a note still loading (openRead waits on it).
+  assert.equal(whatItSawOf(hoistedWis({ spinner: true })).open.loading, 1);
+  // CONTROL: a spinner drawn outside the notes' bounds is not theirs.
+  assert.equal(whatItSawOf(hoistedWis({ spinnerOutside: true })).open.loading, 0);
+});
+
+test("suggestionOrderOf: the card is found by its words hoisted beside it; an earlier card's are not taken for them", () => {
+  const xml = `<hierarchy><android.view.ViewGroup resource-id="${P}AgentChat" bounds="[0,0][1080,2400]">
+<android.view.ViewGroup resource-id="${P}AgentChatSuggestion" bounds="[40,800][1040,1100]" />
+<android.widget.TextView resource-id="${P}AgentChatSuggestionText" text="Grade: 9th grade." bounds="[60,820][1000,920]" />
+<android.view.ViewGroup resource-id="${P}AgentChatMessage" content-desc="${CHAT_ANSWER}, 10:05" bounds="[40,1300][900,1450]" />
+<android.view.ViewGroup resource-id="${P}AgentChatSuggestion" bounds="[40,1500][1040,1800]" />
+<android.widget.TextView resource-id="${P}AgentChatSuggestionText" text="${SUGGESTION}" bounds="[60,1520][1000,1620]" />
+</android.view.ViewGroup></hierarchy>`;
+  const order = suggestionOrderOf(xml, CHAT_ANSWER, SUGGESTION);
+  assert.deepEqual(order.card, { top: 1500, bottom: 1800 }, "the card holding the suggestion, not the first card");
+  assert.equal(suggestionAfterReplyVerdict(order).ok, true);
+  // CONTROL: the first card's words are its own only (the suggestion's text, drawn below it, is not taken).
+  const els = elementsOf(xml);
+  assert.deepEqual(wordsWithin(els, els.findIndex((e) => e.id === "AgentChatSuggestion")), ["Grade: 9th grade."]);
+});
+
+// ---------------------------------------------------------------- the plugin's results, said as they came
+
+const SUGGESTED = "Suggested to the person; nothing is saved until they tap Add on their phone.";
+const NOT_SENT_RESULT = "The note could not be sent: this agent is not paired with a phone.";
+const turnLog = (...lines) => lines.map((l) => `[fake-claude] 2000-01-01T00:00:00.000Z ${l}`).join("\n");
+
+test("chat-reply quotes suggest_note's own result; chat-suggestion says when the plugin did not send the card", () => {
+  const sent = turnLog(`suggest_note result: ${SUGGESTED}`, "tools used: suggest_note");
+  const reply = chatReplyVerdict({ reply: `${CHAT_ANSWER}, 10:05`, seconds: 12 }, sent);
+  assert.equal(reply.ok, true);
+  assert.match(reply.detail, new RegExp(`suggest_note result: "${SUGGESTED.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"$`));
+  assert.match(chatReplyVerdict({ reply: "x", seconds: 1 }, "").detail, /suggest_note result: not called$/);
+  assert.deepEqual(chatReplyVerdict({ error: "no reply in 180 s" }, sent), { ok: false, detail: "no reply in 180 s" });
+  // The plugin could not send it: said as the plugin's, with its words, not "card false".
+  const notSent = chatSuggestionVerdict({ reply: "x", suggestion: false, suggestionText: null }, turnLog(`suggest_note result: ${NOT_SENT_RESULT}`), SUGGESTION);
+  assert.equal(notSent.ok, false);
+  assert.ok(notSent.detail.startsWith(SUGGEST_NOT_SENT), notSent.detail);
+  assert.equal(SUGGEST_NOT_SENT, "the plugin did not send it (daemon turn without the phone connection; needs plugin fork #138 or later)");
+  assert.match(chatSuggestionVerdict({}, turnLog("suggest_note result: could not be sent"), SUGGESTION).detail, /needs plugin fork #138/);
+  // CONTROL: a sent suggestion with its card passes; without the card it fails as before ("card false").
+  assert.equal(chatSuggestionVerdict({ suggestion: true, suggestionText: SUGGESTION }, sent, SUGGESTION).ok, true);
+  const noCard = chatSuggestionVerdict({ suggestion: false, suggestionText: null }, sent, SUGGESTION);
+  assert.equal(noCard.ok, false);
+  assert.match(noCard.detail, /^card false/);
+});
+
+test("chat-turn-tools: suggest_note judged; reply or inbox offered in a daemon turn flagged as a pre-#138 binary", () => {
+  const old = turnToolsVerdict(turnLog("tools offered by vta-memory: inbox,memory_get,memory_recall,reply,suggest_note"));
+  assert.equal(old.ok, true, "recorded, not judged");
+  assert.match(old.detail, new RegExp(`reply/inbox offered in a DAEMON turn: ${PRE_138}$`));
+  assert.equal(PRE_138, "a pre-#138 plugin binary");
+  assert.match(turnToolsVerdict(turnLog("tools offered by vta-memory: inbox,suggest_note")).detail, /pre-#138/);
+  // CONTROL: a daemon turn without them is not flagged; without suggest_note it fails; no line, no verdict.
+  const now = turnToolsVerdict(turnLog("tools offered by vta-memory: memory_get,memory_recall,suggest_note"));
+  assert.equal(now.ok, true);
+  assert.equal(now.detail, "suggest_note offered · reply not offered · inbox not offered · 3 tool(s)");
+  assert.equal(turnToolsVerdict(turnLog("tools offered by vta-memory: memory_get")).ok, false);
+  assert.deepEqual(turnToolsVerdict(""), { ok: false, detail: "no tools line in the stand-in's log" });
+});
+
+test("recall rows: a recall of 0 items is said; recall-room-private says the stand-in's tool choice", () => {
+  const found = turnLog(
+    'memory_recall result: { "contextId": "ctx-1", "count": 1, "memories": [ { "key": "k1", "source": { "kind": "room" } } ] }',
+    "memory_recall count: 1",
+    `memory_get room item k1: 1 homework line(s): ${HOMEWORK}`,
+    "tools used: memory_recall → memory_get",
+  );
+  const ok = recallPrivateVerdict(`Stand-in Tutor: from your rooms: ${HOMEWORK}`, found, HOMEWORK);
+  assert.equal(ok.ok, true, ok.detail);
+  assert.match(ok.detail, /^recall returned the homework · chat ".*" · stand-in: memory_recall → memory_get \(a real model may choose differently\)$/);
+  assert.doesNotMatch(ok.detail, /0 items/);
+  // Recall returned nothing: said as such.
+  const zero = turnLog('memory_recall result: { "contextId": "ctx-1", "count": 0, "memories": [] }', "memory_recall count: 0", "tools used: memory_recall");
+  const z = recallPrivateVerdict("Stand-in Tutor: from your rooms: nothing about homework found.", zero, HOMEWORK);
+  assert.equal(z.ok, false);
+  assert.match(z.detail, /^recall did not return it \(recall returned 0 items\) · .* · stand-in: memory_recall \(a real model/);
+  // CONTROL: items that did not hold it are not "0 items"; an older log with no tools line still says the stand-in's path.
+  const other = recallPrivateVerdict("x", turnLog('memory_recall result: { "count": 2 }', "memory_recall count: 2"), HOMEWORK);
+  assert.doesNotMatch(other.detail, /0 items/);
+  assert.match(other.detail, /did not return it: result: \{ "count": 2 \}/);
+  assert.match(other.detail, /stand-in: memory_recall → memory_get \(a real model may choose differently\)$/);
+  assert.match(recallPrivateVerdict(null, "", HOMEWORK).detail, /^recall not called/);
+  // codex-recalls-granted: the same, with its provider line.
+  const provider = "[fake-codex] t provider codex · exec yes · --ignore-user-config yes · sandbox read-only · prompt stdin · mcp servers in line: vta-memory";
+  assert.equal(codexRecallVerdict(`Stand-in Tutor (codex): from your rooms: ${HOMEWORK}`, `${provider}\n${found}`, HOMEWORK).ok, true);
+  const cz = codexRecallVerdict("Stand-in Tutor (codex): from your rooms: nothing about homework found.", `${provider}\n${zero}`, HOMEWORK);
+  assert.equal(cz.ok, false);
+  assert.match(cz.detail, /fake codex: provider codex · recall did not return it \(recall returned 0 items\)$/);
+  assert.equal(codexRecallVerdict(`x ${HOMEWORK}`, found, HOMEWORK).ok, false, "no codex turn");
 });

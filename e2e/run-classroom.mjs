@@ -37,7 +37,8 @@
  *          a curator of the room; CURATOR_GRANT lines for the leg's cleanup), teacher-in-room, student-sees-offer,
  *          span-offer-visible, student-joins (fingerprint), span-join-in, tutor-added, tutor-listed, serve-up (`serve`
  *          alone: no room-session), teacher-post, mention-picked (@ and Tutor's row), tutor-reply-student,
- *          tutor-reply-teacher
+ *          room-reply-knows-homework (SKIP: the room session gets the mention's text alone, D55/D56; plan.mjs
+ *          ROOM_REPLY_READS_ROOM turns it on), tutor-reply-teacher
  *   beyond tutor-name-teacher (#118), span-reply-student and span-reply-teacher (#127/#128, budget 90 s),
  *          two-mentions-once (#129/#130), recall-room-private (#116: the private chat recalls the offered room)
  *   CH7    Tutor's model switched from claude to codex (`daemon --provider codex`, the stand-in codex first on PATH):
@@ -120,6 +121,9 @@ import {
   NEEDS,
   approveClaimLineVerdict,
   approveScreenOf,
+  chatReplyVerdict,
+  chatSuggestionVerdict,
+  codexRecallVerdict,
   mergeRows,
   navLinesOf,
   navLogVerdict,
@@ -127,16 +131,20 @@ import {
   postsIn,
   postsWith,
   readGfxinfo,
+  recallPrivateVerdict,
   requestRowsOf,
   requestsRowsVerdict,
   ROOM_QUESTION,
   roomCreateArgs,
+  roomReplyKnowsHomeworkSkip,
+  roomReplyKnowsHomeworkVerdict,
   sampleOf,
   scannerRoutesAskVerdict,
   spanVerdict,
   suggestionAfterReplyVerdict,
   suggestionOrderOf,
   turnLogOf,
+  turnToolsVerdict,
   whatItReadLines,
   whatItReadVerdict,
   whatItSawOf,
@@ -1285,7 +1293,11 @@ async function main() {
       return { ok: daemon.alive, detail: `daemon --provider claude ${daemon.alive ? "running" : "exited"} · ${daemon.text.trim().split("\n").pop()?.slice(0, 120) ?? ""}` };
     });
     let chat = null;
+    // This chat turn's lines of the stand-in's log (the log is the Tutor home's, kept across runs).
+    let chatMark = 0;
+    const chatLog = () => fakeLog().slice(chatMark);
     if (passed("chat-daemon-up")) {
+      chatMark = fakeLog().length;
       try {
         await openTutorChat(phones.student);
         const t0 = Date.now();
@@ -1299,15 +1311,11 @@ async function main() {
         chat = { error: firstLine(err) };
       }
     }
-    await row("chat-reply", () => ({ ok: Boolean(chat?.reply), detail: chat?.error ?? `reply "${(chat?.reply ?? "none").slice(0, 80)}" after ${chat?.seconds ?? "?"} s · fake claude: ${fakeLog().includes("suggest_note result") ? "suggest_note called" : "no suggest_note"}` }));
+    // suggest_note's own result is quoted (chatReplyVerdict), not only that it was called.
+    await row("chat-reply", () => chatReplyVerdict(chat, chatLog()));
     // The tools the daemon turn was offered (the stand-in logs them): suggest_note must be there; reply and inbox are
-    // recorded, not judged (a plugin may hide them from a daemon turn on purpose).
-    await row("chat-turn-tools", () => {
-      const line = fakeLog().split("\n").filter((l) => /tools offered by vta-memory:/.test(l)).pop() ?? "";
-      const names = (line.split("tools offered by vta-memory:")[1] ?? "").trim().split(",").filter(Boolean);
-      const has = (t) => names.includes(t);
-      return { ok: has("suggest_note"), detail: line ? `suggest_note ${has("suggest_note") ? "offered" : "MISSING"} · reply ${has("reply") ? "offered" : "not offered"} · inbox ${has("inbox") ? "offered" : "not offered"} · ${names.length} tool(s)` : "no tools line in the stand-in's log" };
-    });
+    // recorded, not judged, and flagged as a pre-#138 plugin binary when a daemon turn is offered them.
+    await row("chat-turn-tools", () => turnToolsVerdict(chatLog()));
     // Only with CLASSROOM_PROBE_HIDDEN_REPLY=1 (a plugin that hides reply from a daemon turn): the stand-in called the
     // hidden `reply` anyway; it must be refused, and its marked text must not reach the phone.
     await row("chat-hidden-reply-refused", async () => {
@@ -1315,7 +1323,8 @@ async function main() {
       const onPhone = await chatMessage(phones.student, PROBE_REPLY, 15000).catch(() => null);
       return { ok: /refused/.test(line) && !onPhone, detail: `${line ? line.slice(line.indexOf("hidden reply probe:"), line.indexOf("hidden reply probe:") + 200) : "no probe line in the stand-in's log"} · on the phone: ${onPhone ? "SHOWN" : "not shown"}` };
     }, { skip: process.env.CLASSROOM_PROBE_HIDDEN_REPLY === "1" ? undefined : "probe off (CLASSROOM_PROBE_HIDDEN_REPLY is not 1)" });
-    await row("chat-suggestion", () => ({ ok: Boolean(chat?.suggestion) && chat?.suggestionText === SUGGESTION, detail: chat?.error ?? `card ${chat?.suggestion} · text "${chat?.suggestionText ?? ""}"` }));
+    // A suggest_note result saying it could not be sent fails it as the plugin's, not as a card that never came.
+    await row("chat-suggestion", () => chatSuggestionVerdict(chat, chatLog(), SUGGESTION));
     await row("ux-suggestion-after-reply", () => (chat?.error ? { ok: false, detail: chat.error } : suggestionAfterReplyVerdict(chat?.order)));
     await row("chat-note-added", async () => {
       await tapTestId(phones.student.d, "AgentChatSuggestionAdd", 15000);
@@ -1595,12 +1604,15 @@ async function main() {
       ]);
       ctx.replies = { student: both[0], teacher: both[1], fake: fakeLog().slice(mark) };
     }
-    for (const role of ["student", "teacher"])
+    for (const role of ["student", "teacher"]) {
       await row(`tutor-reply-${role}`, () => {
         const r = ctx.replies[role];
         const p = r?.posts?.[0];
         return { ok: Boolean(p) && r.seconds !== null && r.seconds <= 120, detail: p ? `"${ROOM_ANSWER.slice(0, 30)}…" after ${r.seconds} s · author "${p.author}"` : `no reply in ${Math.max(120, BUDGET.REPLY * 2)} s · fake claude: ${(ctx.replies.fake ?? "").split("\n").filter((l) => /room_reply|turn/.test(l)).slice(-2).join(" / ") || "not run"}` };
       });
+      // The room session gets the mention's text alone (D55/D56): SKIPped until plan.mjs ROOM_REPLY_READS_ROOM is true.
+      if (role === "student") await row("room-reply-knows-homework", () => roomReplyKnowsHomeworkVerdict(ctx.replies.student?.posts?.[0]), { skip: roomReplyKnowsHomeworkSkip() });
+    }
   });
 
   // ---- beyond the video: fork.14
@@ -1636,11 +1648,11 @@ async function main() {
       await chatSend(phones.student, ROOM_QUESTION);
       const reply = await chatMessage(phones.student, RECALL_ANSWER, 180000);
       // Recall lists room records without text; the stand-in opens each with memory_get {key, room}. The homework counts
-      // as recalled when it is in the recall answer or in an item the turn opened.
-      const turn = fakeLog().slice(mark).split("\n");
-      const recall = turn.filter((l) => l.includes("memory_recall result:") || l.includes("memory_get room item")).join(" ");
+      // as recalled when it is in the recall answer or in an item the turn opened. The detail says a recall of 0 items,
+      // and the tools the stand-in chose (a real model may read the HCP profile instead).
+      const turn = fakeLog().slice(mark);
       await stopDaemon();
-      return { ok: recall.includes(HOMEWORK) && Boolean(reply?.includes(HOMEWORK)), detail: `recall ${recall ? (recall.includes(HOMEWORK) ? "returned the homework" : `did not return it: ${recall.slice(recall.indexOf("result:"), recall.indexOf("result:") + 200)}`) : "not called"} · chat "${(reply ?? "none").slice(0, 90)}"` };
+      return recallPrivateVerdict(reply, turn, HOMEWORK);
     });
   });
 
@@ -1668,13 +1680,10 @@ async function main() {
       await chatSend(phones.student, ROOM_QUESTION);
       const reply = await chatMessage(phones.student, asCodex(RECALL_ANSWER), 180000);
       const turn = fakeLog("codex").slice(mark);
-      // As under claude: the homework is recalled when it is in the recall answer or in a room item the turn opened.
-      const recall = turn.split("\n").filter((l) => l.includes("memory_recall result:") || l.includes("memory_get room item")).join(" ");
+      // As under claude: the homework is recalled when it is in the recall answer or in a room item the turn opened; a
+      // recall of 0 items is said.
       codex = { reply, turn };
-      return {
-        ok: Boolean(reply?.includes(HOMEWORK)) && recall.includes(HOMEWORK) && turnLogOf(turn).providers.length > 0,
-        detail: `chat "${(reply ?? "none").slice(0, 90)}" · fake codex: ${turnLogOf(turn).providers.length ? "provider codex" : "no codex turn"} · recall ${recall ? (recall.includes(HOMEWORK) ? "returned the homework" : "did not return it") : "not called"}`,
-      };
+      return codexRecallVerdict(reply, turn, HOMEWORK);
     });
     await row("codex-same-memory", () => {
       // claude's recall is recall-room-private's (the last in its log); codex's is this chapter's.
@@ -1791,6 +1800,16 @@ function noteNavLines(phone) {
   }
 }
 
+/** A page source kept in the run's directory as evidence; a source not read ("") or not written is logged, not thrown. */
+function saveSource(name, xml) {
+  if (!xml) return log(`${name}: no page source read`);
+  try {
+    writeFileSync(runPath(name), xml);
+  } catch (err) {
+    log(`${name} not written: ${firstLine(err)}`);
+  }
+}
+
 /**
  * Requests, opened as a person opens it with nothing waiting: My VTA, then Your agent's Requests row
  * (AgentRequestsRow; AI agents' own Requests row shows only while something waits). Its rows (requestRowsOf) read once
@@ -1811,15 +1830,22 @@ async function readRequests(phone) {
       xml = await page(phone);
       if (!xml.includes('id/RequestsLoading"')) break;
     }
+    // The evidence, taken here while Requests is on screen (a failing row's own capture comes after the finally below
+    // has left it, and showed the Contacts tab).
+    saveSource("classroom-requests.xml", xml);
+    await shot(d, "classroom-requests").catch(() => undefined);
     const reads = [requestRowsOf(xml)];
     const scrollable = "new UiScrollable(new UiSelector().scrollable(true))";
     await d.$(`android=${scrollable}.scrollIntoView(new UiSelector().resourceId(${JSON.stringify(`${P}RequestsEarlier`)}))`).catch(() => undefined);
     reads.push(requestRowsOf(await page(phone)));
+    let last = "";
     for (let i = 0; i < 3; i++) {
       await d.$(`android=${scrollable}.scrollForward()`).catch(() => undefined);
-      reads.push(requestRowsOf(await page(phone)));
+      last = await page(phone);
+      reads.push(requestRowsOf(last));
     }
-    await shot(d, "classroom-requests").catch(() => undefined);
+    saveSource("classroom-requests-scrolled.xml", last);
+    await shot(d, "classroom-requests-scrolled").catch(() => undefined);
     return mergeRows(...reads);
   } finally {
     if (opened) await d.back().catch(() => undefined);

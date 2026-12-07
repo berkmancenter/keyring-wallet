@@ -56,8 +56,8 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | Row | What it proves |
 | --- | --- |
 | `chat-daemon-up` | `vta-agent-memory daemon --provider claude` is running. |
-| `chat-reply` | Tutor answers in the private chat. |
-| `chat-suggestion` | Tutor's `suggest_note` shows "Add to my profile?". |
+| `chat-reply` | Tutor answers in the private chat. The detail quotes `suggest_note`'s own result. |
+| `chat-suggestion` | Tutor's `suggest_note` shows "Add to my profile?". When its result says it "could not be sent" or "not paired", the row fails as "the plugin did not send it (daemon turn without the phone connection; needs plugin fork #138 or later)". |
 | `ux-suggestion-after-reply` | #1758: the suggestion card is drawn below Tutor's reply it came with. The row compares where each is on screen (the page source's bounds), since GiftedChat's list is inverted. |
 | `chat-note-added` | Add saves the note. |
 | `profile-note-listed` | Your profile lists the note. |
@@ -88,7 +88,7 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | --- | --- |
 | `ux-no-name-step` | #1760: after Yes, in each visit, the number comes next. Neither "Connect “<school>”" (`HcpConnectLabel`) nor "Name this site" (`HcpConnectName`) shows. On an older build the visit still answers that step, and the row fails. |
 | `ux-approve-claim-line` | #1760: each school's Approve screen, titled with its name, shows "Its name isn't checked. Anyone can type any name." (`HcpConnectNameUnverified`), read from the same page source as the Approve screen. |
-| `ux-requests-rows` | #1759: Requests (My VTA → its Requests row) lists each approved school's request under the name the phone kept for it, and none of those rows says "Declined" or "Denied". The detail records every row's words. |
+| `ux-requests-rows` | #1759: Requests (My VTA → its Requests row) lists each approved school's request under the name the phone kept for it, and none of those rows says "Declined" or "Denied". The detail records every row's words; the Requests page's source and a screenshot are kept while it is on screen (`classroom-requests.xml` and `classroom-requests-*.png`, and `classroom-requests-scrolled` after the scrolls). |
 | `what-it-read-rows` | Each school's "What it saw" (after its site read) has every read row opened in turn, not only the first, each to at least one note's text. A `WHAT_IT_READ` line per read row records its title and every note text it opened to. |
 
 ### CH5 The class room
@@ -105,7 +105,8 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | `serve-up` | `vta-agent-memory serve` runs alone, with no room-session terminal. |
 | `teacher-post` | The homework the teacher posts shows on both phones. |
 | `mention-picked` | Typing `@` offers Tutor's row, and picking it puts `@<handle>` in the field. |
-| `tutor-reply-student`, `tutor-reply-teacher` | Tutor's reply shows on each phone within 120 s. |
+| `tutor-reply-student`, `tutor-reply-teacher` | Tutor's reply shows on each phone within 120 s. The stand-in's reply is a neutral "Stand-in Tutor: I see your mention.": it claims no knowledge of the room, as the room session has none (see "What the stand-in can't show"). |
+| `room-reply-knows-homework` | After `tutor-reply-student`, and needing it: the reply on the student's phone holds "Homework:". A SKIP for now, "expected to fail until the plugin lets the room session read its own room's recent posts (open question to Brendan; D56)". Setting `plan.mjs` `ROOM_REPLY_READS_ROOM` to `true` turns the check on. |
 
 ### Beyond the video (fork.14)
 
@@ -114,7 +115,7 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | `tutor-name-teacher` | #118: the teacher's phone names Tutor on its reply. |
 | `span-reply-student`, `span-reply-teacher` | #127/#128: time from the mention to the reply on each phone, against a 90 s budget, with `serve` alone. |
 | `two-mentions-once` | #129/#130: two mentions sent back to back get exactly two replies, and no duplicate within 30 s more. |
-| `recall-room-private` | #116: in the private chat, "What homework did my teacher post?" is answered from the offered room. The stand-in's `memory_recall` output must hold the teacher's homework. |
+| `recall-room-private` | #116: in the private chat, "What homework did my teacher post?" is answered from the offered room. The stand-in's `memory_recall` output (or a room item it opened with `memory_get`) must hold the teacher's homework. The detail says when recall returned 0 items, and which tools the stand-in used ("stand-in: memory_recall → memory_get (a real model may choose differently)"). |
 
 ### CH7 Switch to Codex
 
@@ -123,7 +124,7 @@ Tutor's model changes from Claude to Codex. The agent, its home and its grants s
 | Row | What it proves |
 | --- | --- |
 | `codex-daemon-up` | `serve` and the Claude daemon are stopped. Then `vta-agent-memory daemon --provider codex` runs, and `codex` on its PATH is the stand-in. |
-| `codex-recalls-granted` | In the private chat, "What homework did my teacher post?" is answered through Codex: the reply starts "Stand-in Tutor (codex):" and holds the homework. The stand-in codex's log has its provider line and a `memory_recall` that returned the homework. |
+| `codex-recalls-granted` | In the private chat, "What homework did my teacher post?" is answered through Codex: the reply starts "Stand-in Tutor (codex):" and holds the homework. The stand-in codex's log has its provider line and a `memory_recall` that returned the homework. The detail says when recall returned 0 items. |
 | `codex-same-memory` | Codex's turn read the same memory as Claude's turn in `recall-room-private`. Both started the same memory server (the same `memory-bridge --config <file>`, so the same daemon), and both recalls name the same `contextId`. Switching models did not switch or copy the memory. |
 | `codex-refused-outside-grant` | "What is in my Medical memory?" asks for a memory Tutor was never granted. Under Codex, `memory_get { key, memory: "Medical" }` is refused ("no memory called `Medical`…"). Then the same question goes to Claude, with its daemon started for that one turn, and the refusal is in the same words. Both replies show on the phone. |
 | `codex-no-owner-servers` | Every Codex turn was given `--ignore-user-config` and `-s read-only`, and only the memory server came in line. So none of the owner's own MCP servers run. |
@@ -182,13 +183,13 @@ The plugin runs `claude` from PATH in two places. `bin/claude` is put first on P
 - **A headless room turn of `serve`** (src/room_turns.rs and src/room_server.rs `room_turn_command_with`). Its argv is `--strict-mcp-config --mcp-config <room-session/mcp.json> --tools "" --disable-slash-commands --settings <…> --allowedTools mcp__vta-memory-room__room_inbox,mcp__vta-memory-room__room_reply --output-format text -p <prompt>`, and its environment is cleared down to PATH, HOME and a few more. The stand-in:
   1. starts the configured `vta-memory-room` server (`serve --room --no-channel`);
   2. calls `room_inbox` with no arguments;
-  3. calls `room_reply { mention: <event id>, text }` once per event (`RoomReplyParams` takes exactly those two fields).
+  3. calls `room_reply { mention: <event id>, text }` once per event (`RoomReplyParams` takes exactly those two fields), with the text "Stand-in Tutor: I see your mention.".
 - **A private chat turn of `daemon --provider claude`** (src/daemon.rs and src/provider.rs). Its argv is `-p --output-format text --strict-mcp-config --allowedTools=mcp__vta-memory --mcp-config <daemon-turn/mcp.json>`, and the event comes as a prompt on stdin. Its stdout is the reply. The stand-in:
-  - for a message about the homework, calls `memory_recall { query, sources: ["rooms"] }`;
+  - for a message about the homework, calls `memory_recall { query, sources: ["rooms"] }`, then `memory_get { key, room }` for each room item recall listed without its text;
   - for a message naming the Medical memory (a memory Tutor was never granted), calls `memory_get { key: "user/notes", memory: "Medical" }` and answers with the refusal;
   - for anything else, calls `suggest_note { text }`.
 
-What it did is appended to `$HOME/classroom-fake-claude.log`, which is the Tutor's plugin home. The driver reads it.
+What it did is appended to `$HOME/classroom-fake-claude.log`, which is the Tutor's plugin home, including a `tools used: …` line per chat turn and recall's item count. The driver reads it.
 
 ## The stand-in `codex`
 
@@ -201,6 +202,13 @@ The plugin runs `codex` from PATH for a private chat turn of `daemon --provider 
 Its answers start "Stand-in Tutor (codex):". What it did is appended to `$HOME/classroom-fake-codex.log`. Each turn's first line says the provider and the flags it was given.
 
 `daemon` and `serve` are never run for the same agent at once. The daemon's help says not to, and both own the agent's one mediator session. So the leg runs the daemon for CH2, stops it, runs `serve` for CH5, stops it, runs the daemon again for #116, then the Codex daemon for CH7.
+
+## What the stand-in can't show
+
+The stand-ins answer fixed texts through fixed tool calls. Two things a real model does differently are therefore not proven by the leg:
+
+- **The in-room mention.** The plugin's room session is given the mention's text alone, with no room history and no memory tools (by design: plan decisions D55 and D56). A real model answering "@Tutor what is the homework?" in the room cannot know what the teacher posted. The stand-in's room reply is a neutral acknowledgement so it does not hide that, and `room-reply-knows-homework` is a SKIP until the plugin lets the room session read its own room's recent posts.
+- **Which tool the private recall uses.** The stand-in always calls `memory_recall`, then `memory_get` for the room items. A real model may choose `context_query` (a read of the HCP profile) instead and miss the room's homework. `recall-room-private` passing says the room path works when it is chosen, not that a model chooses it. The stand-in logs the tools it used (`tools used: …`), and the row's detail repeats them.
 
 ## Environment
 

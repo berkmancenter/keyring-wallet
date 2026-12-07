@@ -17,7 +17,8 @@
  *    text block holding a JSON array of `{ seq, id, kind, content, senderRole? }`, channel.rs `event_view`), then
  *    `room_reply { mention: <the event's id>, text: ROOM_ANSWER }` once per event (room_server.rs `RoomReplyParams`:
  *    exactly `mention` and `text`, deny_unknown_fields). The id "room-other:unreadable" cannot be answered and is passed
- *    over.
+ *    over. The room session is given the mention's text alone, no room history and no memory tools (plan decisions
+ *    D55/D56), so ROOM_ANSWER is a neutral acknowledgement that claims no knowledge of the room.
  *
  * 2. A private CHAT turn of `daemon --provider claude` (src/daemon.rs `CommandHost`, src/provider.rs `PROVIDERS`):
  *
@@ -28,11 +29,15 @@
  *    the owner's chat). The config names `vta-memory` (`<plugin> memory-bridge --config <c>`, the daemon's own memory
  *    tools, src/turn_memory.rs). A message about the homework calls `memory_recall { query: "homework", sources:
  *    ["rooms"] }` (server.rs `RecallParams`) and writes what it returned to the log, so the driver can see what recall
- *    over the offered room gave (PR #116); any other message calls `suggest_note { text: SUGGESTION }` (server.rs
+ *    over the offered room gave (PR #116), with its `count` on a line of its own; where recall gave the records without
+ *    their text it opens each with `memory_get { key, room }`. It always takes that path: a real model may read the
+ *    HCP profile (`context_query`) instead (README, "What the stand-in can't show"). Any other message calls
+ *    `suggest_note { text: SUGGESTION }` (server.rs
  *    `SuggestNoteParams`), which sends the phone an "Add to my profile?" card. A message naming OUTSIDE_MEMORY, a
  *    memory Tutor was never granted, calls `memory_get { key, memory: OUTSIDE_MEMORY }` (server.rs `GetParams`), which
  *    the server refuses before any memory task (slots.rs `resolve`: "no memory called …"); the refusal is the answer.
- *    A control event (kind not chat) gets no tool call and no answer.
+ *    A control event (kind not chat) gets no tool call and no answer. Each turn logs the tools it called, in order
+ *    (`tools used: memory_recall → memory_get`).
  *
  * The stand-in `codex` (fake-codex.mjs) runs the same chat turn; only its argv differs.
  *
@@ -51,8 +56,12 @@ import { fileURLToPath } from "node:url";
 
 import { resultText, startMcpServer } from "./mcpStdio.mjs";
 
-/** The room reply the stand-in posts. The driver looks for exactly this text on both phones. */
-export const ROOM_ANSWER = "Stand-in Tutor: the homework is chapter 3, questions 1-5, due Friday.";
+/**
+ * The room reply the stand-in posts. The driver looks for exactly this text on both phones. It claims no knowledge of
+ * the room: the plugin's room session gets the mention's text alone (D55/D56), so a real model's reply could not know
+ * the homework either (plan.mjs ROOM_REPLY_READS_ROOM, room-reply-knows-homework).
+ */
+export const ROOM_ANSWER = "Stand-in Tutor: I see your mention.";
 /** The profile note the stand-in suggests in the private chat (CH2). The driver looks for it on the phone. */
 export const SUGGESTION = "Grade: 10th grade. Activities: violin in the school orchestra.";
 /** The private chat answer after suggesting the note. */
@@ -181,6 +190,17 @@ export const contextOf = (text) => {
   return typeof v === "string" && v ? v : null;
 };
 
+/**
+ * How many items a recall returned: its result's `count` (server.rs `memory_recall`), else the length of its
+ * `memories` (or `results`) list; null when the text says neither.
+ */
+export function countOf(text) {
+  const v = jsonIn(text);
+  if (typeof v?.count === "number") return v.count;
+  const list = Array.isArray(v?.memories) ? v.memories : Array.isArray(v?.results) ? v.results : null;
+  return list ? list.length : null;
+}
+
 /** The texts recall returned that hold `needle`, from its JSON text (any depth); [] when none or unreadable. */
 export function recallTexts(text, needle = "") {
   const parsed = jsonIn(text);
@@ -244,7 +264,8 @@ async function roomTurn(io) {
 
 /**
  * A daemon chat turn: suggest a note, recall the rooms, or ask for a memory never granted; resolves to `{ kind, action,
- * toolText, answer }`. `io` is `{ server, env, spawn, timeoutMs, say, client? }`.
+ * toolText, answer }` (a recall's with `used`, the tools it called in order, also logged as `tools used: …`). `io` is
+ * `{ server, env, spawn, timeoutMs, say, client? }`.
  */
 export async function chatTurn(io, prompt) {
   const p = readPrompt(prompt);
@@ -259,14 +280,17 @@ export async function chatTurn(io, prompt) {
       need(names, ["memory_recall"], MEMORY_SERVER);
       const r = await mcp.request("tools/call", { name: "memory_recall", arguments: { query: "homework", sources: ["rooms"] } });
       const toolText = resultText(r);
+      const used = ["memory_recall"];
       io.say(`memory_recall result: ${toolText.replace(/\s+/g, " ").slice(0, 4000)}`);
       io.say(`memory_recall context: ${contextOf(toolText) ?? "none"}`);
+      io.say(`memory_recall count: ${countOf(toolText) ?? "unknown"}`);
       const found = recallTexts(toolText, "homework");
       // Recall lists a room's records without their text (key, author, source.roomId). As a model would, open each room
       // item with `memory_get {key, room}` (server.rs's room path; `memory` is for personal memories only) and search
       // what it answers.
       if (!found.length) {
         const items = (jsonIn(toolText)?.memories ?? []).filter((m) => m?.source?.kind === "room" && m.key && m.source.roomId);
+        if (items.length) used.push("memory_get");
         for (const m of items.slice(0, 8)) {
           try {
             const g = await mcp.request("tools/call", { name: "memory_get", arguments: { key: m.key, room: m.source.roomId } });
@@ -282,7 +306,8 @@ export async function chatTurn(io, prompt) {
       }
       // Prefer a record that IS the homework ("Homework: …") over one that only asks about it (a mention).
       const best = found.find((t) => /^\s*homework:/i.test(t)) ?? found.find((t) => !/^\s*@/.test(t)) ?? found[0];
-      return { kind: "chat", action, toolText, answer: `${RECALL_ANSWER} ${best ?? "nothing about homework found."}` };
+      io.say(`tools used: ${used.join(" → ")}`);
+      return { kind: "chat", action, used, toolText, answer: `${RECALL_ANSWER} ${best ?? "nothing about homework found."}` };
     }
     if (action === "outside") {
       need(names, ["memory_get"], MEMORY_SERVER);
@@ -296,6 +321,7 @@ export async function chatTurn(io, prompt) {
         if (!err.rpc) throw err;
         refusal = String(err.rpc.message ?? err.message);
       }
+      io.say("tools used: memory_get");
       io.say(refusal !== null ? `memory_get ${OUTSIDE_MEMORY} refused: ${refusal.replace(/\s+/g, " ").slice(0, 400)}` : `memory_get ${OUTSIDE_MEMORY} NOT refused: ${toolText.length} characters returned`);
       return { kind: "chat", action, toolText, refusal, answer: refusal !== null ? `${OUTSIDE_ANSWER} ${refusal}` : "Stand-in Tutor: it was not refused." };
     }
@@ -314,6 +340,7 @@ export async function chatTurn(io, prompt) {
         io.say(`hidden reply probe: refused (rpc): ${String(err.rpc?.message ?? err.message).replace(/\s+/g, " ").slice(0, 300)}`);
       }
     }
+    io.say(`tools used: suggest_note${(io.env ?? process.env).CLASSROOM_PROBE_HIDDEN_REPLY === "1" ? " → reply" : ""}`);
     return { kind: "chat", action, toolText, answer: CHAT_ANSWER };
   });
 }

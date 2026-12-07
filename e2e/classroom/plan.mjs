@@ -115,6 +115,8 @@ export const ROWS = Object.freeze([
   ["teacher-post", ["teacher-in-room", "student-joins"]],
   ["mention-picked", ["tutor-added"]],
   ["tutor-reply-student", ["mention-picked", "serve-up"]],
+  // The room session gets the mention's text alone (D55/D56): SKIPped until it can read its room's recent posts.
+  ["room-reply-knows-homework", ["tutor-reply-student"]],
   ["tutor-reply-teacher", ["mention-picked", "serve-up", "teacher-in-room"]],
   // Beyond the video (fork.14).
   ["tutor-name-teacher", ["tutor-reply-teacher"]],
@@ -177,6 +179,29 @@ export function legBlock(name, outcomes) {
   return walk(name);
 }
 
+// ---------------------------------------------------------------- what the room reply knows
+
+/**
+ * Whether the room reply is checked for the homework (room-reply-knows-homework). The plugin's room session is given the
+ * mention's text alone: no room history and no memory tools (plan decisions D55/D56), so a real model's room reply
+ * cannot know what the teacher posted, and the stand-in's (fake-claude.mjs ROOM_ANSWER) claims no such knowledge. Set
+ * this to true, the one change needed, once the plugin lets the room session read its own room's recent posts.
+ */
+export const ROOM_REPLY_READS_ROOM = false;
+/** room-reply-knows-homework's SKIP reason while {@link ROOM_REPLY_READS_ROOM} is false. */
+export const ROOM_REPLY_KNOWS_HOMEWORK_SKIP =
+  "expected to fail until the plugin lets the room session read its own room's recent posts (open question to Brendan; D56)";
+/** The row's `skip`: the reason while the room session cannot read its room, else none (the row runs). */
+export const roomReplyKnowsHomeworkSkip = (reads = ROOM_REPLY_READS_ROOM) => (reads ? undefined : ROOM_REPLY_KNOWS_HOMEWORK_SKIP);
+
+/** room-reply-knows-homework: the reply post on the student's phone (postsWith's) holds "Homework:", the teacher's post. */
+export function roomReplyKnowsHomeworkVerdict(post) {
+  if (!post) return { ok: false, detail: "no reply on the student's phone" };
+  const words = (post.texts ?? []).join(" | ");
+  const ok = /Homework:/.test(words);
+  return { ok, detail: `the reply ${ok ? "holds" : "does NOT hold"} "Homework:": "${words.slice(0, 160)}"` };
+}
+
 // ---------------------------------------------------------------- the agent's mention handle
 
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -218,7 +243,9 @@ export function handleInSuggestion(label, name) {
 
 // ---------------------------------------------------------------- reading a page source
 
-const ATTR = /([\w:-]+)="([^"]*)"/g;
+// An attribute, its value in double quotes or in single quotes: UiAutomator2 writes a value that holds a double quote in
+// single quotes (content-desc='What "Lincoln…" read').
+const ATTR = /([\w:-]+)=(?:"([^"]*)"|'([^']*)')/g;
 const decode = (s) =>
   String(s)
     .replace(/&#10;/g, "\n")
@@ -230,8 +257,9 @@ const decode = (s) =>
     .replace(/&amp;/g, "&");
 
 /**
- * The elements of an Android page source (UiAutomator2's XML), flat, each `{ depth, id, text, desc, cls }` (`id` the
- * resource-id without the app's prefix). Enough to read posts and rows without an XML package.
+ * The elements of an Android page source (UiAutomator2's XML), flat, each `{ depth, id, text, desc, cls, left, top,
+ * right, bottom, clickable }` (`id` the resource-id without the app's prefix; the four sides from `bounds`, null where
+ * the source gives none). Enough to read posts and rows without an XML package.
  */
 export function elementsOf(xml) {
   const out = [];
@@ -244,7 +272,7 @@ export function elementsOf(xml) {
       continue;
     }
     const a = {};
-    for (const [, k, v] of attrs.matchAll(ATTR)) a[k] = decode(v);
+    for (const [, k, dq, sq] of attrs.matchAll(ATTR)) a[k] = decode(dq ?? sq);
     // Where it is drawn: `bounds="[x1,y1][x2,y2]"` (UiAutomator2 gives every node one); null where a source has none.
     const b = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/.exec(a.bounds ?? "");
     out.push({
@@ -253,7 +281,9 @@ export function elementsOf(xml) {
       text: a.text ?? "",
       desc: a["content-desc"] ?? "",
       cls: a.class ?? tag,
+      left: b ? Number(b[1]) : null,
       top: b ? Number(b[2]) : null,
+      right: b ? Number(b[3]) : null,
       bottom: b ? Number(b[4]) : null,
       clickable: a.clickable === "true",
     });
@@ -321,14 +351,17 @@ export function postsWith(posts, body, name) {
  * that id only on its name step, never here.
  */
 export function approveScreenOf(xml) {
+  const els = elementsOf(xml);
+  // Its description, else every word drawn inside it (wordsWithin: the texts a not-accessible View's children leave as
+  // its siblings on RN 0.81's new architecture are read too).
   const lineOf = (id) => {
-    const t = subtrees(xml, (x) => x === id)[0];
-    return t ? plain(t.desc.trim() || t.texts.join(" ")) : "";
+    const i = els.findIndex((e) => e.id === id);
+    return i < 0 ? "" : plain(els[i].desc) || wordsWithin(els, i).join(" ");
   };
-  const shown = elementsOf(xml).some((e) => e.id === "HcpApprove");
+  const shown = els.some((e) => e.id === "HcpApprove");
   // The title is not under HcpApprove in the source (run 6: the three lines were found, the title was not): it is the
   // screen's header text, "Let “<site>” read your profile?" (copy.ts ApproveSiteTitle), found wherever it is drawn.
-  const title = shown ? plain(elementsOf(xml).find((e) => /^Let “.+” read your profile\?$/.test(plain(e.text)))?.text ?? "") : "";
+  const title = shown ? plain(els.find((e) => /^Let “.+” read your profile\?$/.test(plain(e.text)))?.text ?? "") : "";
   return {
     shown,
     title,
@@ -354,6 +387,46 @@ function wordsAt(els, i) {
   for (let j = i + 1; j < els.length && els[j].depth > els[i].depth; j++) {
     add(els[j].desc);
     add(els[j].text);
+  }
+  return out;
+}
+
+/** Whether node `a` is drawn inside node `b` (each side within b's), when both have bounds. */
+const drawnInside = (a, b) =>
+  [a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom].every((n) => n !== null && n !== undefined) &&
+  a.left >= b.left &&
+  a.top >= b.top &&
+  a.right <= b.right &&
+  a.bottom <= b.bottom;
+
+/**
+ * The nodes drawn inside `els[i]`, by index: its own subtree, and the siblings after it (and their subtrees) whose bounds
+ * lie inside its bounds, up to where its parent closes. On React Native 0.81's new architecture a View with a testID
+ * that is not accessible keeps its native node, but its children are hoisted out of it into the dump as siblings after
+ * it, drawn within its bounds: `<ViewGroup resource-id="…/AgentChatDelivery" bounds="[982,1644][1049,1691]" />` then
+ * `<TextView text="Sent" bounds="[982,1644][1049,1691]" />`. A reader of real descendants alone reads "" there.
+ */
+export function insideOf(els, i) {
+  const root = els[i];
+  const out = [];
+  let own = true;
+  for (let j = i + 1; j < els.length && els[j].depth >= root.depth; j++) {
+    if (els[j].depth === root.depth) own = false;
+    if (own || drawnInside(els[j], root)) out.push(j);
+  }
+  return out;
+}
+
+/** The words of `els[i]` and of every node drawn inside it ({@link insideOf}), in order, each once, icon glyphs out. */
+export function wordsWithin(els, i) {
+  const out = [];
+  const add = (s) => {
+    const w = plain(s);
+    if (w && !out.includes(w)) out.push(w);
+  };
+  for (const k of [i, ...insideOf(els, i)]) {
+    add(els[k].desc);
+    add(els[k].text);
   }
   return out;
 }
@@ -450,7 +523,7 @@ export function suggestionOrderOf(xml, reply, suggestion) {
   const els = elementsOf(xml);
   const replies = els.filter((e) => e.id === "AgentChatMessage" && e.desc.startsWith(reply)).sort((a, b) => (b.top ?? 0) - (a.top ?? 0));
   const cards = els.map((e, i) => ({ e, i })).filter(({ e }) => e.id === "AgentChatSuggestion");
-  const card = (suggestion && cards.find(({ i }) => wordsAt(els, i).some((w) => w.includes(suggestion)))) || cards[0];
+  const card = (suggestion && cards.find(({ i }) => wordsWithin(els, i).some((w) => w.includes(suggestion)))) || cards[0];
   const at = (e) => (e ? { top: e.top, bottom: e.bottom } : null);
   return { reply: at(replies[0]), card: at(card?.e) };
 }
@@ -467,14 +540,15 @@ export function suggestionAfterReplyVerdict(order) {
 /**
  * Requests' rows on a page (VtaRequests.tsx), each `{ id, words }`: a memory-access request's card, waiting or decided
  * (#1759: `MemoryAccessRequest_<handle>`, `MemoryAccessRequestDone_<handle>`), or an older build's card for any
- * request (RequestCard: `AgentApprovalCard_<handle>`). The words are every description and text under it: #1759's
- * decided card is one accessible View whose description says it all ("<name>, Website, …, Approved").
+ * request (RequestCard: `AgentApprovalCard_<handle>`). The words are every description and text drawn inside it
+ * (wordsWithin, hoisted siblings too): #1759's decided card is one accessible View whose description says it all
+ * ("<name>, Website, …, Approved").
  */
 export function requestRowsOf(xml) {
   const els = elementsOf(xml);
   const out = [];
   els.forEach((e, i) => {
-    if (/^(MemoryAccessRequest_|MemoryAccessRequestDone_|AgentApprovalCard_)/.test(e.id)) out.push({ id: e.id, words: wordsAt(els, i) });
+    if (/^(MemoryAccessRequest_|MemoryAccessRequestDone_|AgentApprovalCard_)/.test(e.id)) out.push({ id: e.id, words: wordsWithin(els, i) });
   });
   return out;
 }
@@ -540,10 +614,12 @@ export function whatItSawOf(xml) {
     break;
   }
   const open = { row, texts: [], deleted: 0, failed: 0, loading: 0, more: false };
-  for (let k = j + 1; k < els.length && els[k].depth > els[j].depth; k++) {
+  // Everything drawn inside the notes (insideOf): on RN 0.81's new architecture the notes' View is not accessible, so its
+  // notes and spinners are hoisted out of it into siblings drawn within its bounds.
+  for (const k of insideOf(els, j)) {
     const e = els[k];
     if (e.id === "HcpWhatItSawNote") {
-      const words = plain(e.desc) || wordsAt(els, k).join(" ");
+      const words = plain(e.desc) || wordsWithin(els, k).join(" ");
       if (words) open.texts.push(words);
     } else if (e.id === "HcpWhatItSawNoteDeleted") open.deleted++;
     else if (e.id === "HcpWhatItSawNoteFailed") open.failed++;
@@ -802,12 +878,100 @@ export function turnLogOf(log) {
     return null;
   };
   const context = last(/ memory_recall context: (\S+)$/);
+  const count = last(/ memory_recall count: (\S+)$/);
+  const offered = last(/ tools offered by vta-memory: ?(.*)$/);
   return {
     server: last(/ vta-memory: (.+)$/),
     context: context === "none" ? null : context,
     refusal: last(/ memory_get \S+ refused: (.+)$/),
     notRefused: lines.some((l) => / memory_get \S+ NOT refused/.test(l)),
     providers: lines.map((l) => / (provider codex · .+)$/.exec(l)?.[1]).filter(Boolean),
+    suggestResult: last(/ suggest_note result: ?(.*)$/),
+    recallCount: count !== null && /^\d+$/.test(count) ? Number(count) : null,
+    toolsUsed: last(/ tools used: (.+)$/),
+    offered: offered === null ? null : offered === "none" ? [] : offered.split(",").map((t) => t.trim()).filter(Boolean),
+  };
+}
+
+// ---------------------------------------------------------------- the plugin's results, said as they came
+
+/** suggest_note's result when the plugin did not send the card: a daemon turn without the phone connection. */
+export const suggestNotSent = (result) => /could not be sent|not paired/i.test(String(result ?? ""));
+/** What chat-suggestion says then, instead of "card false". */
+export const SUGGEST_NOT_SENT = "the plugin did not send it (daemon turn without the phone connection; needs plugin fork #138 or later)";
+/** What chat-turn-tools says of a daemon turn offered reply or inbox. */
+export const PRE_138 = "a pre-#138 plugin binary";
+
+const said200 = (s) => `"${String(s ?? "").slice(0, 200)}"`;
+
+/**
+ * chat-reply: the stand-in's reply reached the phone. `chat`: `{ reply, seconds, error }`; `log`: the stand-in's log of
+ * this turn. Its detail quotes suggest_note's own result, not only that it was called.
+ */
+export function chatReplyVerdict(chat, log) {
+  if (chat?.error) return { ok: false, detail: chat.error };
+  const r = turnLogOf(log).suggestResult;
+  return { ok: Boolean(chat?.reply), detail: `reply "${String(chat?.reply ?? "none").slice(0, 80)}" after ${chat?.seconds ?? "?"} s · suggest_note result: ${r === null ? "not called" : said200(r)}` };
+}
+
+/**
+ * chat-suggestion: the "Add to my profile?" card shows the suggestion. When suggest_note's result says the card could
+ * not be sent, that is the verdict ({@link SUGGEST_NOT_SENT}), not a card that never came.
+ */
+export function chatSuggestionVerdict(chat, log, want) {
+  const r = turnLogOf(log).suggestResult;
+  if (r !== null && suggestNotSent(r)) return { ok: false, detail: `${SUGGEST_NOT_SENT} · suggest_note result ${said200(r)}${chat?.error ? ` · ${chat.error}` : ""}` };
+  if (chat?.error) return { ok: false, detail: chat.error };
+  return { ok: Boolean(chat?.suggestion) && chat?.suggestionText === want, detail: `card ${chat?.suggestion} · text "${chat?.suggestionText ?? ""}"` };
+}
+
+/**
+ * chat-turn-tools: the daemon turn was offered suggest_note. reply and inbox are recorded, not judged; offered in a
+ * DAEMON turn they mark {@link PRE_138}.
+ */
+export function turnToolsVerdict(log) {
+  const names = turnLogOf(log).offered;
+  if (names === null) return { ok: false, detail: "no tools line in the stand-in's log" };
+  const has = (t) => names.includes(t);
+  const old = has("reply") || has("inbox");
+  return {
+    ok: has("suggest_note"),
+    detail: `suggest_note ${has("suggest_note") ? "offered" : "MISSING"} · reply ${has("reply") ? "offered" : "not offered"} · inbox ${has("inbox") ? "offered" : "not offered"} · ${names.length} tool(s)${old ? ` · reply/inbox offered in a DAEMON turn: ${PRE_138}` : ""}`,
+  };
+}
+
+/** What a turn's recall gave, from its log: the recall lines, whether they hold `homework`, and the words for it. */
+function recallOf(log, homework) {
+  const t = turnLogOf(log);
+  const recall = String(log ?? "")
+    .split("\n")
+    .filter((l) => l.includes("memory_recall result:") || l.includes("memory_get room item"))
+    .join(" ");
+  const got = Boolean(recall) && recall.includes(homework);
+  const at = Math.max(0, recall.indexOf("result:"));
+  const words = !recall ? "not called" : got ? "returned the homework" : `did not return it${t.recallCount === 0 ? "" : `: ${recall.slice(at, at + 200)}`}`;
+  return { got, said: `recall ${words}${t.recallCount === 0 ? " (recall returned 0 items)" : ""}`, used: t.toolsUsed };
+}
+
+/**
+ * recall-room-private: the private chat's answer and the recall behind it both hold the homework. The stand-in's tool
+ * choice is said: a real model may read the HCP profile (context_query) instead (README, "What the stand-in can't show").
+ */
+export function recallPrivateVerdict(reply, log, homework) {
+  const r = recallOf(log, homework);
+  return {
+    ok: r.got && Boolean(reply?.includes(homework)),
+    detail: `${r.said} · chat "${String(reply ?? "none").slice(0, 90)}" · stand-in: ${r.used ?? "memory_recall → memory_get"} (a real model may choose differently)`,
+  };
+}
+
+/** codex-recalls-granted: as recall-room-private, through codex, whose turn must have its provider line. */
+export function codexRecallVerdict(reply, log, homework) {
+  const r = recallOf(log, homework);
+  const codex = turnLogOf(log).providers.length > 0;
+  return {
+    ok: Boolean(reply?.includes(homework)) && r.got && codex,
+    detail: `chat "${String(reply ?? "none").slice(0, 90)}" · fake codex: ${codex ? "provider codex" : "no codex turn"} · ${r.said}`,
   };
 }
 
