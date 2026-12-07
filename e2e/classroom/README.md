@@ -89,6 +89,7 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | `ux-no-name-step` | #1760: after Yes, in each visit, the number comes next. Neither "Connect “<school>”" (`HcpConnectLabel`) nor "Name this site" (`HcpConnectName`) shows. On an older build the visit still answers that step, and the row fails. |
 | `ux-approve-claim-line` | #1760: each school's Approve screen, titled with its name, shows "Its name isn't checked. Anyone can type any name." (`HcpConnectNameUnverified`), read from the same page source as the Approve screen. |
 | `ux-requests-rows` | #1759: Requests (My VTA → its Requests row) lists each approved school's request under the name the phone kept for it, and none of those rows says "Declined" or "Denied". The detail records every row's words. |
+| `what-it-read-rows` | Each school's "What it saw" (after its site read) has every read row opened in turn, not only the first, each to at least one note's text. A `WHAT_IT_READ` line per read row records its title and every note text it opened to. |
 
 ### CH5 The class room
 

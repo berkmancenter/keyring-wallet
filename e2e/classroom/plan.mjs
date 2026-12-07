@@ -98,6 +98,8 @@ export const ROWS = Object.freeze([
   ["ux-no-name-step", ["lincoln-ask"]],
   ["ux-approve-claim-line", ["lincoln-approve-screen"]],
   ["ux-requests-rows", ["lincoln-approve", "riverside-approve"]],
+  // Each school's What it saw: every read opened to the notes it disclosed.
+  ["what-it-read-rows", ["lincoln-read"]],
   // CH5 The class room in C; both personas curators.
   ["room-created", ["join-student", "join-teacher"]],
   ["curator-teacher", ["room-created"]],
@@ -253,6 +255,7 @@ export function elementsOf(xml) {
       cls: a.class ?? tag,
       top: b ? Number(b[2]) : null,
       bottom: b ? Number(b[4]) : null,
+      clickable: a.clickable === "true",
     });
     if (!selfClose) depth++;
   }
@@ -504,6 +507,84 @@ export function requestsRowsVerdict(rows, schools) {
   const evidence = all.map((r) => quoted(r.words.join(" | "), 140)).join(" ; ");
   return { ok, detail: `${judged.length ? perSchool.join(" · ") : "no school approved"} · ${all.length} row(s) read${refusedAll ? `, ${refusedAll} saying Declined/Denied` : ""}${evidence ? `: ${evidence}` : ""}` };
 }
+
+// ---------------------------------------------------------------- What it saw: every read opened
+
+/** A read row's line on "What <name> saw" (hcp/whatItSaw/copy.ts: "Read your {{category}} to {{purpose}}, {{time}}"). */
+export const isReadRow = (title) => /^Read your /.test(String(title ?? ""));
+
+/**
+ * "What <name> saw" read from one page source (HcpWhatItSawView.tsx): its rows on the page, in order, each `{ title,
+ * expandable }` (a read that names notes is a button, HcpWhatItSawRow clickable; any other row a plain accessible
+ * View), and the open read's notes (`open`, null when none is open): `{ row, texts, deleted, failed, loading, more }`,
+ * where `row` is the index in `rows` of the read they open under (their sibling just above), or null when that row is
+ * scrolled off; `texts` each HcpWhatItSawNote's words (its description, else its texts); `loading` the spinners still
+ * there; `more` whether "Show all" is offered. The view opens notes only under a row tapped open.
+ */
+export function whatItSawOf(xml) {
+  const els = elementsOf(xml);
+  const rowAt = [];
+  const rows = [];
+  els.forEach((e, i) => {
+    if (e.id !== "HcpWhatItSawRow") return;
+    rowAt.push(i);
+    rows.push({ title: plain(e.desc) || wordsAt(els, i).join(" "), expandable: e.clickable });
+  });
+  const j = els.findIndex((e) => e.id === "HcpWhatItSawNotes");
+  if (j < 0) return { rows, open: null };
+  let row = null;
+  for (let k = j - 1; k >= 0; k--) {
+    if (els[k].depth < els[j].depth) break;
+    if (els[k].depth > els[j].depth) continue;
+    row = els[k].id === "HcpWhatItSawRow" ? rowAt.indexOf(k) : null;
+    break;
+  }
+  const open = { row, texts: [], deleted: 0, failed: 0, loading: 0, more: false };
+  for (let k = j + 1; k < els.length && els[k].depth > els[j].depth; k++) {
+    const e = els[k];
+    if (e.id === "HcpWhatItSawNote") {
+      const words = plain(e.desc) || wordsAt(els, k).join(" ");
+      if (words) open.texts.push(words);
+    } else if (e.id === "HcpWhatItSawNoteDeleted") open.deleted++;
+    else if (e.id === "HcpWhatItSawNoteFailed") open.failed++;
+    else if (e.id === "HcpWhatItSawShowAll") open.more = true;
+    else if (/ProgressBar$/.test(e.cls)) open.loading++;
+  }
+  return { rows, open };
+}
+
+/**
+ * what-it-read-rows: on each school's "What it saw", every read row opened to at least one note's text. `schools`: each
+ * `{ school, rows, error }`, `rows` each read row as the leg opened it: `{ title, expandable, texts, deleted, failed,
+ * loading, more }`. A school with no read row, or whose screen could not be read, fails it.
+ */
+export function whatItReadVerdict(schools) {
+  const all = schools ?? [];
+  const bad = (r) => !r.texts?.length;
+  const why = (r) =>
+    !r.expandable
+      ? "does not open"
+      : `no note text${[r.deleted ? `${r.deleted} deleted` : "", r.failed ? `${r.failed} failed` : "", r.loading ? `${r.loading} still loading` : ""].filter(Boolean).map((x) => ` (${x})`).join("")}`;
+  const said = (s) =>
+    s.error
+      ? `${s.school}: not read (${s.error})`
+      : !s.rows?.length
+        ? `${s.school}: no read row`
+        : `${s.school}: ${s.rows.length} read row(s), ${s.rows.filter((r) => !bad(r)).length} with notes${s.rows.filter(bad).map((r) => ` · ${quoted(r.title, 160)} ${why(r)}`).join("")}`;
+  const ok = all.length > 0 && all.every((s) => !s.error && s.rows?.length > 0 && !s.rows.some(bad));
+  return { ok, detail: all.length ? all.map(said).join(" · ") : "no school's What it saw read" };
+}
+
+/** The WHAT_IT_READ log lines: one per read row, its title and every note text it opened to (or why none). */
+export const whatItReadLines = (schools) =>
+  (schools ?? []).flatMap((s) =>
+    s.error || !s.rows?.length
+      ? [`WHAT_IT_READ ${s.school} · ${s.error ? `not read: ${s.error}` : "no read row"}`]
+      : s.rows.map(
+          (r) =>
+            `WHAT_IT_READ ${s.school} · ${quoted(r.title, 200)} · ${r.texts?.length ?? 0} note(s)${r.texts?.length ? `: ${r.texts.map((t) => quoted(t, 200)).join(" | ")}` : ""}${r.more ? " · Show all offered" : ""}`,
+        ),
+  );
 
 /**
  * The screen labels of #1756's [Nav] lines (navLog.ts: `[Nav] <Stack> › <Screen>`) in a logcat dump, in order. With

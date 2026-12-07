@@ -18,6 +18,7 @@ import {
   handleFor,
   handleInSuggestion,
   HOMEWORK,
+  isReadRow,
   LEG_ROWS,
   legBlock,
   legOutcomes,
@@ -64,6 +65,9 @@ import {
   suggestionOrderOf,
   codexIsolated,
   turnLogOf,
+  whatItReadLines,
+  whatItReadVerdict,
+  whatItSawOf,
   wordsUnder,
 } from "./plan.mjs";
 import { formFilled, formSources, formSubmitted, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, submitBody, waitSite } from "./site.mjs";
@@ -775,4 +779,78 @@ test("nav-log: this run's [Nav] lines, the Approve screen's route among them; na
   assert.equal(navLogVerdict(navLinesOf(log.replace(`My Agent › ${APPROVE_ROUTE}`, "My Agent › Connect an agent"), 1765090000)).ok, false);
   assert.equal(navLogVerdict(navLinesOf(log, 1765090200)).ok, false);
   assert.match(navLogVerdict(["My Agent › Connect an agent (HCP) extra"]).detail, /NOT logged/);
+});
+
+// ---------------------------------------------------------------- What it saw: every read opened
+
+// "What <school> saw" as HcpWhatItSawView draws it: each row in its wrapper; a read that names notes is a button (the
+// TouchableOpacity), its notes a sibling below it while open; other rows a plain accessible View.
+const READ_A = "Read your general preferences to carry out a task you asked the agent to do, 10:05 AM";
+const READ_B = "Read your general preferences to carry out a task you asked the agent to do, 10:06 AM";
+const wisRow = (title, { button = true, notes = null } = {}) =>
+  `<android.view.ViewGroup resource-id="" text="">` +
+  `<android.view.ViewGroup resource-id="${P}HcpWhatItSawRow" text="" content-desc="${title}" clickable="${button}"><android.widget.TextView resource-id="" text="${title}"/></android.view.ViewGroup>` +
+  (notes === null ? "" : `<android.view.ViewGroup resource-id="${P}HcpWhatItSawNotes" text="">${notes}</android.view.ViewGroup>`) +
+  `</android.view.ViewGroup>`;
+const note = (text) => `<android.view.ViewGroup resource-id="${P}HcpWhatItSawNote" text="" content-desc=""><android.widget.TextView resource-id="" text="${text}"/></android.view.ViewGroup>`;
+const wisPage = (...rows) =>
+  `<hierarchy><android.widget.ScrollView resource-id="${P}HcpWhatItSaw"><android.view.ViewGroup resource-id="${P}HcpWhatItSawRows" text="">${rows.join("")}</android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
+
+test("whatItSawOf: the rows, which open, and the open read's notes under the row they belong to", () => {
+  const closed = whatItSawOf(wisPage(wisRow("Connected, 10:04 AM", { button: false }), wisRow(READ_A), wisRow(READ_B)));
+  assert.deepEqual(closed.rows, [
+    { title: "Connected, 10:04 AM", expandable: false },
+    { title: READ_A, expandable: true },
+    { title: READ_B, expandable: true },
+  ]);
+  assert.equal(closed.open, null);
+  assert.deepEqual(closed.rows.map((r) => isReadRow(r.title)), [false, true, true]);
+  // The second read open: its notes, said under row 2, never row 1.
+  const open = whatItSawOf(wisPage(wisRow("Connected, 10:04 AM", { button: false }), wisRow(READ_A), wisRow(READ_B, { notes: note(SUGGESTION) + note(DIRECT_NOTE) })));
+  assert.deepEqual(open.open, { row: 2, texts: [SUGGESTION, DIRECT_NOTE], deleted: 0, failed: 0, loading: 0, more: false });
+  // Still loading, a deleted note, a failed one, and "Show all".
+  const mixed = whatItSawOf(
+    wisPage(
+      wisRow(READ_A, {
+        notes: `<android.widget.ProgressBar class="android.widget.ProgressBar" resource-id=""/><android.widget.TextView resource-id="${P}HcpWhatItSawNoteDeleted" text="This note was deleted"/><android.widget.TextView resource-id="${P}HcpWhatItSawNoteFailed" text="Couldn't load it"/><android.view.ViewGroup resource-id="${P}HcpWhatItSawShowAll"/>`,
+      }),
+    ),
+  );
+  assert.deepEqual(mixed.open, { row: 0, texts: [], deleted: 1, failed: 1, loading: 1, more: true });
+  // The open row scrolled off the top: its notes are read, the row they belong to is not on the page.
+  const off = whatItSawOf(`<hierarchy><android.view.ViewGroup resource-id="">${`<android.view.ViewGroup resource-id="${P}HcpWhatItSawNotes" text="">${note(SUGGESTION)}</android.view.ViewGroup>`}</android.view.ViewGroup></hierarchy>`);
+  assert.deepEqual([off.open.row, off.open.texts], [null, [SUGGESTION]]);
+  // CONTROL: a note's words given as its description are read from there.
+  assert.deepEqual(whatItSawOf(wisPage(wisRow(READ_A, { notes: `<android.view.ViewGroup resource-id="${P}HcpWhatItSawNote" content-desc="${SUGGESTION}"/>` }))).open.texts, [SUGGESTION]);
+});
+
+test("what-it-read-rows: every read row of each school opens to a note text; WHAT_IT_READ lines say each row's texts", () => {
+  const row = (title, texts, more = {}) => ({ title, expandable: true, texts, deleted: 0, failed: 0, loading: 0, more: false, ...more });
+  const schools = [
+    { school: "Lincoln High School 1207-0900", rows: [row(READ_A, [SUGGESTION, DIRECT_NOTE]), row(READ_B, [DIRECT_NOTE])], error: null },
+    { school: "Riverside STEM Academy 1207-0905", rows: [row(READ_A, [SUGGESTION])], error: null },
+  ];
+  const v = whatItReadVerdict(schools);
+  assert.equal(v.ok, true, v.detail);
+  assert.equal(v.detail, "Lincoln High School 1207-0900: 2 read row(s), 2 with notes · Riverside STEM Academy 1207-0905: 1 read row(s), 1 with notes");
+  assert.deepEqual(whatItReadLines(schools), [
+    `WHAT_IT_READ Lincoln High School 1207-0900 · "${READ_A}" · 2 note(s): "${SUGGESTION}" | "${DIRECT_NOTE}"`,
+    `WHAT_IT_READ Lincoln High School 1207-0900 · "${READ_B}" · 1 note(s): "${DIRECT_NOTE}"`,
+    `WHAT_IT_READ Riverside STEM Academy 1207-0905 · "${READ_A}" · 1 note(s): "${SUGGESTION}"`,
+  ]);
+  // CONTROL: the second read (not the first, which the old step opened alone) opens to no text: a FAIL that says why.
+  const second = whatItReadVerdict([{ ...schools[0], rows: [row(READ_A, [SUGGESTION]), row(READ_B, [], { deleted: 1 })] }]);
+  assert.equal(second.ok, false);
+  assert.match(second.detail, /2 read row\(s\), 1 with notes · "Read your .*10:06 AM" no note text \(1 deleted\)/);
+  // CONTROL: a read row that does not open, one still loading, a school with no read row, or a screen not read.
+  assert.match(whatItReadVerdict([{ ...schools[0], rows: [{ ...row(READ_A, []), expandable: false }] }]).detail, /does not open/);
+  assert.match(whatItReadVerdict([{ ...schools[0], rows: [row(READ_A, [], { loading: 2 })] }]).detail, /no note text \(2 still loading\)/);
+  assert.equal(whatItReadVerdict([schools[0], { school: "Riverside", rows: [], error: null }]).ok, false);
+  assert.equal(whatItReadVerdict([{ school: "Lincoln", rows: [], error: "What it saw not opened" }]).ok, false);
+  assert.deepEqual(whatItReadLines([{ school: "Lincoln", rows: [], error: "What it saw not opened" }]), ["WHAT_IT_READ Lincoln · not read: What it saw not opened"]);
+  assert.equal(whatItReadVerdict([]).ok, false);
+  // Its place: after both schools' reads, in UX, needing Lincoln's read; nothing needs it.
+  assert.deepEqual(NEEDS["what-it-read-rows"], ["lincoln-read"]);
+  assert.ok(ROW_NAMES.indexOf("riverside-what-it-saw") < ROW_NAMES.indexOf("what-it-read-rows"));
+  for (const [name, needs] of ROWS) assert.ok(!needs.includes("what-it-read-rows"), name);
 });

@@ -31,7 +31,8 @@
  *          an agent"; where it does not, the visit goes on from the home scanner, Lincoln's path)
  *   UX     ux-no-name-step (#1760: no name step after Yes, in either visit), ux-approve-claim-line (#1760: Approve says
  *          the school's name is not checked), ux-requests-rows (#1759: Requests' rows for the two schools use their
- *          kept names, none says Declined)
+ *          kept names, none says Declined), what-it-read-rows (each school's What it saw: every read row opened, each
+ *          to at least one note text; WHAT_IT_READ lines)
  *   CH5    room-created (C's admin, with its step-up), curator-teacher and curator-student (each admitted with `curate`:
  *          a curator of the room; CURATOR_GRANT lines for the leg's cleanup), teacher-in-room, student-sees-offer,
  *          span-offer-visible, student-joins (fingerprint), span-join-in, tutor-added, tutor-listed, serve-up (`serve`
@@ -97,6 +98,7 @@ import {
   handleFor,
   handleInSuggestion,
   HOMEWORK,
+  isReadRow,
   legBlock,
   legOutcomes,
   MC_OFF,
@@ -135,6 +137,9 @@ import {
   suggestionAfterReplyVerdict,
   suggestionOrderOf,
   turnLogOf,
+  whatItReadLines,
+  whatItReadVerdict,
+  whatItSawOf,
   wordsUnder,
 } from "./classroom/plan.mjs";
 import { formFilled, formSources, formSubmitted, hasRead, isApproved, isAsking, isEnded, isUnavailable, isWaiting, press, siteState, siteSummary, startOneScan, submitBody, waitSite } from "./classroom/site.mjs";
@@ -1051,6 +1056,79 @@ async function scanFromAgents(phone, link) {
   return scan;
 }
 
+const WIS_ROW = `new UiSelector().resourceId(${JSON.stringify(`${P}HcpWhatItSawRow`)})`;
+const SCROLLABLE = "new UiScrollable(new UiSelector().scrollable(true))";
+
+/**
+ * A school's "What it saw" (from its reader on Your profile, as `<school>-what-it-saw` opens it), with EVERY read row
+ * opened in turn, not only the first: each tapped open, its notes read once they have loaded (whatItSawOf), then closed
+ * again, so the rows below keep their places; the rows below the fold are scrolled to. `{ rows, error }`, each read row
+ * `{ title, expandable, texts, deleted, failed, loading, more }`. Never throws; back on Your profile's list after.
+ */
+async function readWhatItRead(phone, name) {
+  const d = phone.d;
+  const out = { rows: [], error: null };
+  try {
+    await phone.hcp.openAgent(name);
+    if (await existsTestId(d, "HcpAgentDetailsWhatItSaw", 2000)) await tapTestId(d, "HcpAgentDetailsWhatItSaw", 10000);
+    else await tapTestId(d, "HcpAgentRowWhatItSaw", 30000);
+    await firstShown(d, ["HcpWhatItSawRows", "HcpWhatItSawEmpty", "HcpWhatItSawError"], 60000);
+    // A read is known by its line and which of the same line it is (the line carries its time, so they rarely repeat).
+    const done = new Set();
+    let before = null;
+    for (let step = 0; step < 30; step++) {
+      const { rows } = whatItSawOf(await page(phone));
+      const seen = {};
+      const keys = rows.map((r) => `${r.title}#${(seen[r.title] = (seen[r.title] ?? 0) + 1)}`);
+      const n = rows.findIndex((r, i) => isReadRow(r.title) && !done.has(keys[i]));
+      if (n >= 0) {
+        done.add(keys[n]);
+        out.rows.push(await openRead(phone, n, rows[n]));
+        continue;
+      }
+      // Every read on screen opened: on to the rows below, until a scroll shows nothing new.
+      if (keys.join("|") === before) break;
+      before = keys.join("|");
+      await d.$(`android=${SCROLLABLE}.scrollForward()`).catch(() => undefined);
+    }
+  } catch (err) {
+    out.error = firstLine(err);
+  } finally {
+    if (await existsTestId(d, "HcpWhatItSaw", 1000)) await d.back().catch(() => undefined);
+    await phone.hcp.toList().catch(() => undefined);
+  }
+  log(`${phone.role}: What ${name} saw: ${out.rows.length} read row(s) opened${out.error ? ` (${out.error})` : ""}`);
+  return out;
+}
+
+/**
+ * One read row on "What it saw", the `n`th HcpWhatItSawRow on the page: tapped open, its notes read when no spinner is
+ * left under them (20 s at most), then tapped closed. A row that is not a button (a read that names no notes) is said
+ * so, and not tapped.
+ */
+async function openRead(phone, n, row) {
+  const d = phone.d;
+  const out = { title: row.title, expandable: row.expandable, texts: [], deleted: 0, failed: 0, loading: 0, more: false };
+  if (!row.expandable) return out;
+  await d.$(`android=${WIS_ROW}.instance(${n})`).click();
+  let open = null;
+  for (const until = Date.now() + 20000; Date.now() < until; await sleep(1000)) {
+    open = whatItSawOf(await page(phone)).open;
+    if (open && !open.loading) break;
+    // The notes open below the row: scrolled into view when the row sat at the bottom.
+    if (!open) await d.$(`android=${SCROLLABLE}.scrollIntoView(new UiSelector().resourceId(${JSON.stringify(`${P}HcpWhatItSawNotes`)}))`).catch(() => undefined);
+  }
+  if (open) Object.assign(out, { texts: open.texts, deleted: open.deleted, failed: open.failed, loading: open.loading, more: open.more });
+  // Closed again, tapped where it is now (scrolled back to when its notes pushed it off the top).
+  let at = whatItSawOf(await page(phone)).open?.row ?? null;
+  if (at === null) {
+    await d.$(`android=${SCROLLABLE}.scrollBackward()`).catch(() => undefined);
+    at = whatItSawOf(await page(phone)).open?.row ?? null;
+  }
+  if (at !== null) await d.$(`android=${WIS_ROW}.instance(${at})`).click().catch(() => undefined);
+  return out;
+}
+
 /**
  * After a school's chapter, pass or fail: a clean start for the next (run 5: Lincoln's failed Connect and its OK dialog
  * were still up, so Riverside's paste found no scanner). The system or app dialog is dismissed (its OK), the connect
@@ -1139,7 +1217,7 @@ async function waitPosts(phone, body, { name, count = 1, ms, t0 = Date.now() }) 
 
 // ---------------------------------------------------------------- the run
 
-const ctx = { memberDid: {}, roomId: null, agentDid: null, handle: null, schools: {}, replies: {}, mc: {} };
+const ctx = { memberDid: {}, roomId: null, agentDid: null, handle: null, schools: {}, replies: {}, mc: {}, whatItRead: {} };
 
 async function main() {
   for (const k of ["C_DID", "C_NAME", "C_ADMIN", "TUTOR_BIN", "TUTOR_HOME", "STUDENT_DID"]) if (!E[k]) throw new Error(`${k} is required`);
@@ -1344,6 +1422,8 @@ async function main() {
         const read = w.rows.filter((r) => /^Read your/.test(r));
         return { ok: read.length > 0 && !w.error, detail: `${w.rows.length} row(s): ${w.rows.slice(0, 3).join(" | ")} · summary "${(w.summary ?? "").slice(0, 100)}"${w.error ? ` · error "${w.error}"` : ""}` };
       });
+      // Every read opened, not only the first, for what-it-read-rows (judged with both schools in UX).
+      if (passed(`${k}-read`)) ctx.whatItRead[k] = await readWhatItRead(phones.student, school.name);
       if (k === "riverside")
         await row("await-fetch", () => ({ ok: true }), {
           skip: "not run: the site at this branch runs only `hcp connect --await-vta`; --await-fetch (#124/#126) needs a site mode for it and a Keyring that reads /vti/flow/hcp-fetch/0.1 (only its vectors are in this branch)",
@@ -1365,6 +1445,13 @@ async function main() {
       const read = await readRequests(phones.student);
       console.log(`REQUESTS_ROWS ${read.length} row(s)${read.map((r) => ` · ${r.id.replace(/_.*$/, "")} "${r.words.join(" | ").slice(0, 160)}"`).join("")}`);
       return requestsRowsVerdict(read, Object.values(SCHOOLS).map((s) => ({ name: s.name, approved: passed(`${s.key}-approve`) })));
+    });
+    await row("what-it-read-rows", () => {
+      const schools = ["lincoln", "riverside"]
+        .filter((k) => passed(`${k}-read`))
+        .map((k) => ({ school: SCHOOLS[k].name, ...(ctx.whatItRead[k] ?? { rows: [], error: "What it saw not opened" }) }));
+      for (const line of whatItReadLines(schools)) console.log(line);
+      return whatItReadVerdict(schools);
     });
     // The [Nav] lines so far: the Approve screens were shown in CH3 and CH4, and a long run can roll them out of logcat.
     noteNavLines(phones.student);
