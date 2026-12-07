@@ -34,6 +34,7 @@ import {
 
 import { useRoomAgentsNamed } from './roomAgentsNamed'
 import WhatItRemembersSheet from '../../connected-agents/screens/WhatItRemembersSheet'
+import { isRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import AgentPickerSheet from './AgentPickerSheet'
 import AgentRoomSection, { agentRoomSection } from './AgentRoomSection'
@@ -270,6 +271,7 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
           onOpenAgent={(agentId) => setOpen(room.inRoom.find((a) => a.agentId === agentId))}
           onAdd={() => setAdding(true)}
           onConnectAgent={() => openConnectAgentFor(navigation, room.personaDid)}
+          readsLine={isRoomReadsEnabled()}
         />
       ) : null}
       <AddAgentFlowFor roomId={roomId} room={room} start={adding} onEnd={() => setAdding(false)} />

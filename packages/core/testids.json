@@ -244,6 +244,7 @@
     "AgentRequestsRowCount": ["src/modules/trust-tasks/screens/RequestsSection.tsx"],
     "AgentRoomAdd": ["src/modules/rooms/components/AgentRoomSection.tsx"],
     "AgentRoomNote": ["src/modules/rooms/components/AgentRoomSection.tsx"],
+    "AgentRoomReads": ["src/modules/rooms/components/AgentRoomSection.tsx"],
     "AgentRoomRow": ["src/modules/rooms/components/AgentRoomSection.tsx"],
     "AgentRoomSection": ["src/modules/rooms/components/AgentRoomSection.tsx"],
     "AgentRoomSetting": ["src/modules/rooms/components/AgentRoomSection.tsx"],

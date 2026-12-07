@@ -77,6 +77,11 @@ export interface AgentRoomSectionProps extends AgentRoomSectionData {
   onAdd: () => void
   /** "Connect an agent for <persona>", under the `elsewhere` line. */
   onConnectAgent?: () => void
+  /**
+   * Draw the room reads line (step R2, room reads proposal 2026-12-07-bam.md section 5.4) under the agents, when there
+   * is at least one: what an agent here is given. The container passes `isRoomReadsEnabled()`; absent, nothing new.
+   */
+  readsLine?: boolean
 }
 
 /**
@@ -123,6 +128,7 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
   elsewhere,
   onConnectAgent,
   role,
+  readsLine,
 }) => {
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
@@ -216,6 +222,11 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
           </Pressable>
         </View>
       ))}
+      {readsLine && agents.length > 0 ? (
+        <ThemedText style={styles.why} testID={testIdWithKey('AgentRoomReads')}>
+          {t('ConnectedAgents.AgentsGivenMentions')}
+        </ThemedText>
+      ) : null}
       {canAdd ? (
         <>
           {agents.length > 0 ? <View style={styles.divider} /> : null}
