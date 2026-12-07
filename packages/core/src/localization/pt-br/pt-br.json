@@ -4318,6 +4318,8 @@
     "ComposerAdd": "Adicionar",
     "MentionAs": "Mencione-o como @{{handle}}.",
     "MentionInRooms": "Em uma sala, digite @{{handle}} para pedir a ele.",
+    "RunsOn": "Ele diz que funciona com {{product}}.",
+    "RunsOnModel": "Ele diz que funciona com {{model}} ({{product}}).",
     "AnswersOthers": "Responde a outras pessoas",
     "AnswersOff": "Desligado",
     "AnswersOn": "Ligado",

@@ -4403,6 +4403,8 @@
     "ComposerAdd": "Ajouter",
     "MentionAs": "Mentionnez-le avec @{{handle}}.",
     "MentionInRooms": "Dans un salon, tapez @{{handle}} pour lui demander.",
+    "RunsOn": "Il dit fonctionner avec {{product}}.",
+    "RunsOnModel": "Il dit fonctionner avec {{model}} ({{product}}).",
     "AnswersOthers": "Répond aux autres personnes",
     "AnswersOff": "Désactivé",
     "AnswersOn": "Activé",

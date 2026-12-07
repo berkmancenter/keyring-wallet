@@ -4437,6 +4437,8 @@
     "ComposerAdd": "Add",
     "MentionAs": "Mention it as @{{handle}}.",
     "MentionInRooms": "In a room, type @{{handle}} to ask it.",
+    "RunsOn": "It says it runs on {{product}}.",
+    "RunsOnModel": "It says it runs on {{model}} ({{product}}).",
     "AnswersOthers": "Answers other people",
     "AnswersOff": "Off",
     "AnswersOn": "On",
