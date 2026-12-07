@@ -346,6 +346,20 @@ jobs:
         run: |
           node scripts/verify-workspace-linking.js
 
+      # A build of this app under another store identity (its own app id, name,
+      # signing team and Firebase project) sets the repository variable
+      # APP_IDENTITY_JSON and the Firebase file's secret; ci-apply.mjs says what
+      # they hold. Unset, this step is skipped and the build is the app as
+      # committed. It runs before the fingerprint is recorded, so an OTA line for
+      # that identity matches its own builds.
+      - name: Apply the store identity (when configured)
+        id: identity
+        if: ${{ vars.APP_IDENTITY_JSON != '' }}
+        env:
+          APP_IDENTITY_JSON: ${{ vars.APP_IDENTITY_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: node scripts/app-identity/ci-apply.mjs android
+
       # Every store build records the native fingerprint it is made for, with OTA
       # on or off, so a later over-the-air publish can refuse a bundle that no
       # phone on this build would be offered (ota-publish.yml). It changes
@@ -764,7 +778,7 @@ jobs:
           GOOGLE_API_CREDENTIALS_BASE64: ${{ secrets.GOOGLE_API_CREDENTIALS_BASE64 }}
           GOOGLE_API_CREDENTIALS: "${{ github.workspace }}/app/api_keys.json"
           ANDROID_BUNDLE_PATH: "${{ github.workspace }}/app/android/app/build/outputs/bundle/release/app-release.aab"
-          ANDROID_PACKAGE_NAME: ${{ env.ANDROID_PACKAGE_NAME }}
+          ANDROID_PACKAGE_NAME: ${{ steps.identity.outputs.android_application_id || env.ANDROID_PACKAGE_NAME }}
           VERSION_CODE: ${{ env.APP_BUILD_NUMBER }}
           VERSION_NAME: ${{ env.APP_VERSION }}-staging
           GITHUB_RUN_NUMBER: ${{ env.APP_BUILD_NUMBER }}
@@ -881,6 +895,20 @@ jobs:
       - name: Verify workspace linking
         run: |
           node scripts/verify-workspace-linking.js
+
+      # A build of this app under another store identity (its own app id, name,
+      # signing team and Firebase project) sets the repository variable
+      # APP_IDENTITY_JSON and the Firebase file's secret; ci-apply.mjs says what
+      # they hold. Unset, this step is skipped and the build is the app as
+      # committed. It runs before the fingerprint is recorded, so an OTA line for
+      # that identity matches its own builds.
+      - name: Apply the store identity (when configured)
+        id: identity
+        if: ${{ vars.APP_IDENTITY_JSON != '' }}
+        env:
+          APP_IDENTITY_JSON: ${{ vars.APP_IDENTITY_JSON }}
+          GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: node scripts/app-identity/ci-apply.mjs ios
 
       - name: Create .xcode.env.local file
         working-directory: app/ios
@@ -1215,7 +1243,7 @@ jobs:
           app_store_connect_issuer_id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           app_store_connect_private_key: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
           ipa_path: export/KeyRing.ipa
-          bundle_id: asml.bkc.harvard.wallet
+          bundle_id: ${{ steps.identity.outputs.ios_bundle_id || 'asml.bkc.harvard.wallet' }}
           version_code: ${{ env.APP_BUILD_NUMBER }}
           version_name: ${{ steps.ios-version.outputs.version }}
           release_notes: ${{ steps.commit-msg-ios.outputs.release_notes }}
