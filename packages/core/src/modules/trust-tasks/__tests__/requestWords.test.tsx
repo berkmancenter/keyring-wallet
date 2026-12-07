@@ -16,7 +16,15 @@ import { ColorPalette } from '../../../theme'
 import { testIdWithKey } from '../../../utils/testable'
 import { VtaAgentController } from '../module/vtaAgent'
 import { ApprovalDetails } from '../screens/ApprovalDetails'
-import { requestLine, requesterName, TASK_THINGS, TASK_WORDS, taskPath, taskWords } from '../screens/requestWords'
+import {
+  expiryWords,
+  requestLine,
+  requesterName,
+  TASK_THINGS,
+  TASK_WORDS,
+  taskPath,
+  taskWords,
+} from '../screens/requestWords'
 import { hcpApproval, hcpEffects } from '../../connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import { HCP_GRANTS_REQUEST } from '../../connected-agents/hcp/types'
 
@@ -110,15 +118,19 @@ describe('a memory access request', () => {
   const t = i18n.t.bind(i18n)
   const context = {}
 
-  it("is named by what it asks and by the agent's own name, in quotes", () => {
-    expect(requestLine(hcpApproval(), context, t)).toBe('“hcp-cli” asks for access to your memories.')
+  it('is said as someone asking to read the profile, never by the name the agent gives itself, nor as a site', () => {
+    expect(requestLine(hcpApproval(), context, t)).toBe('Someone asks to read your profile')
+    expect(requestLine(hcpApproval(), context, t)).not.toContain('hcp-cli')
+    expect(requestLine(hcpApproval(), context, t)).not.toMatch(/site|agent/i)
   })
 
-  it('keeps the name as the agent wrote it', () => {
+  it('never says the "Agent …" name the VTA gives a requester', () => {
     const effects = hcpEffects().map((e) =>
-      e.kind === 'hcpClient' ? { ...e, detail: { ...(e.detail as object), name: 'A/B & <C>' } } : e
+      e.kind === 'hcpClient' ? { ...e, detail: { ...(e.detail as object), name: 'Agent …GJAZ8PEB' } } : e
     )
-    expect(requestLine(hcpApproval({ effects }), context, t)).toBe('“A/B & <C>” asks for access to your memories.')
+    const line = requestLine(hcpApproval({ effects }), context, t)
+    expect(line).toBe('Someone asks to read your profile')
+    expect(line).not.toMatch(/Agent|GJAZ8PEB/)
   })
 
   it('CONTROL: with no name to read, it is said as any other request', () => {
@@ -127,9 +139,50 @@ describe('a memory access request', () => {
     )
   })
 
-  it('exists in every language, with the name', () => {
-    for (const words of [en, fr, ptBr])
-      expect((words.Requests as Record<string, string>).AsksForMemoryAccess).toContain('{{name}}')
+  it('exists in every language, the minutes with their count', () => {
+    for (const words of [en, fr, ptBr]) {
+      const requests = words.Requests as Record<string, string>
+      for (const key of [
+        'Heading',
+        'WaitingHeading',
+        'SomeoneAsksToReadProfile',
+        'NamedAsksToReadProfile',
+        'ExpiresSoon',
+        'StateFailed',
+      ])
+        expect(typeof requests[key]).toBe('string')
+      expect(typeof requests.StateExpired).toBe('string')
+      expect(requests.ExpiresInMinutes_one).toContain('{{count}}')
+      expect(requests.ExpiresInMinutes_other).toContain('{{count}}')
+      // The old wording, with the agent's own name, is gone from every language.
+      expect(requests.AsksForMemoryAccess).toBeUndefined()
+    }
+  })
+})
+
+describe('when a waiting request expires', () => {
+  beforeAll(async () => {
+    await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } })
+  })
+  const t = i18n.t.bind(i18n)
+  const NOW = Date.parse('2026-12-06T18:50:00Z')
+  const at = (ms: number) => new Date(NOW + ms).toISOString()
+  const clock = (iso: string) => `at ${iso.slice(11, 16)}`
+
+  it('is said in minutes from now within the hour', () => {
+    expect(expiryWords(at(4 * 60 * 1000 + 30 * 1000), NOW, t, clock)).toBe('Expires in 4 min')
+    expect(expiryWords(at(60 * 1000), NOW, t, clock)).toBe('Expires in 1 min')
+    expect(expiryWords(at(59 * 60 * 1000), NOW, t, clock)).toBe('Expires in 59 min')
+  })
+
+  it('in its last minute, as less than a minute', () => {
+    expect(expiryWords(at(30 * 1000), NOW, t, clock)).toBe('Expires in less than a minute')
+  })
+
+  it('control: an hour or more off, and a time that does not read, as the time it expires', () => {
+    expect(expiryWords(at(60 * 60 * 1000), NOW, t, clock)).toBe('Expires at 19:50')
+    expect(expiryWords(at(3 * 24 * 60 * 60 * 1000), NOW, t, clock)).toBe('Expires at 18:50')
+    expect(expiryWords('not-a-time', NOW, t, (iso) => iso)).toBe('Expires not-a-time')
   })
 })
 
