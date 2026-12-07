@@ -8,13 +8,14 @@
  * - The one asking: this phone; else a device of this agent by the name My
  *   devices gives it (its own name, its label, or "A computer or other app"
  *   for a key such as pnm's); else as anyone else is named. Never the DID.
- * - A memory access request (HCP) is said as a site asking to read the
+ * - A memory access request (HCP) is said as someone asking to read the
  *   person's profile, never by the name the agent gives itself: the VTA names
  *   every requester "Agent …" and the last characters of its key, and a site
- *   uses a new key each visit, so that name tells the person nothing. The
- *   Requests row names it by a name this phone kept for its key, where there
- *   is one (`./readerNames.ts`). With effects that do not read, it is said as
- *   any other request.
+ *   uses a new key each visit, so that name tells the person nothing. Nor is
+ *   it called a site or an AI agent: only a scan says which (`kind` on a
+ *   connection), and a request has had none. The Requests row names it by a
+ *   name this phone kept for its key, where there is one (`./readerNames.ts`).
+ *   With effects that do not read, it is said as any other request.
  *
  * @module trust-tasks/screens/requestWords
  */
@@ -129,7 +130,7 @@ export function requestLine(
   t: TFunction
 ): string {
   if (approval.taskType === HCP_GRANTS_REQUEST && !approval.forAgent) {
-    if (readHcpEffects(approval)) return t('Requests.SiteAsksToReadProfile') as string
+    if (readHcpEffects(approval)) return t('Requests.SomeoneAsksToReadProfile') as string
   }
   const action = taskWords(approval.taskType, t)
   // Another person's agent, asking this phone as their approver: named by that person, never by a device of theirs.

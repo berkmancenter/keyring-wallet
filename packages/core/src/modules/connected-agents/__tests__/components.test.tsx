@@ -359,8 +359,8 @@ describe('ConnectedAgents words', () => {
       // records behind the agent-connect switch, and the list row's own rule for what it offers (`rowActions`, a pure
       // function in the list view's file). No words, and nothing drawn.
       'modules/trust-tasks/screens/VtaDevices.tsx -> listedAgents',
-      // A memory-access request in Requests is drawn as a site's card: the globe and colours a site reader has on Your
-      // profile (`agentStyle`, constants only). No words.
+      // A memory-access request in Requests is drawn as a reader's card, in the colours a reader has on Your profile,
+      // with the globe or the robot only as a kept connection's own `kind` says (`agentStyle`, constants only). No words.
       'modules/trust-tasks/screens/VtaRequests.tsx -> components/agentStyle',
       // A memory-access request in Requests opens the memory-access approval screen: the connect link that screen
       // finds the request by, written from the request (read, nothing changed). No words.
@@ -368,10 +368,11 @@ describe('ConnectedAgents words', () => {
       'modules/trust-tasks/screens/memoryAccessRequest.ts -> hcp/connectLink',
       'modules/trust-tasks/screens/memoryAccessRequest.ts -> hcp/types',
       // A memory-access request in Requests is titled by the name this phone kept for the requester's key at an
-      // earlier, number-checked connect: the HCP store listed, read only, nothing written. No words.
+      // earlier, number-checked connect, and marked by that connection's `kind`: the HCP store listed, read only, nothing
+      // written. No words.
       'modules/trust-tasks/screens/readerNames.ts -> hcp/store',
       'modules/trust-tasks/screens/readerNames.ts -> hcp/types',
-      // A memory access request in Requests says what it asks for, as a site asking to read the profile; it reads the
+      // A memory access request in Requests says what it asks for, as someone asking to read the profile; it reads the
       // request's effects (read, nothing changed).
       'modules/trust-tasks/screens/requestWords.ts -> hcp/approvals',
       'modules/trust-tasks/screens/requestWords.ts -> hcp/types',

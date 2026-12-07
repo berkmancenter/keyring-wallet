@@ -27,13 +27,14 @@ import {
 } from '../../connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
+import { AGENT_ICON, SITE_ICON } from '../../connected-agents/components/agentStyle'
 import MemoryAccessRow from '../../connected-agents/components/MemoryAccessRow'
 import { hcpText } from '../../connected-agents/hcp/copy'
 import { HcpConnectionStore } from '../../connected-agents/hcp/store'
 import type { HcpConnection } from '../../connected-agents/hcp/types'
 import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
 import { memoryAccessLink } from '../screens/memoryAccessRequest'
-import VtaRequests from '../screens/VtaRequests'
+import VtaRequests, { MemoryAccessRequestCard } from '../screens/VtaRequests'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
 
@@ -144,7 +145,7 @@ describe('a memory-access request in Requests', () => {
   })
 })
 
-describe('a memory-access row in Requests, as a site', () => {
+describe("a memory-access row in Requests, as a reader's card", () => {
   let navigation: { navigate: jest.Mock; replace: jest.Mock; goBack: jest.Mock; getState: jest.Mock }
   const connection = (over: Partial<HcpConnection> = {}): HcpConnection => ({
     id: CLIENT_VID,
@@ -195,17 +196,43 @@ describe('a memory-access row in Requests, as a site', () => {
   const row = (tree: Awaited<ReturnType<typeof show>>, handle = 'digest-1') =>
     within(tree.getByTestId(id(`MemoryAccessRequest_${handle}`)))
 
-  it('a name this phone kept for the key at an earlier connect is the title, with the globe and a chevron', async () => {
-    const tree = await show([agentNamed()], [connection()])
+  // Which mark the card draws, by the mark's test id: the globe, the robot, or the neutral reader's mark.
+  const MARKS = {
+    MemoryAccessRequestMarkSite: SITE_ICON,
+    MemoryAccessRequestMarkAgent: AGENT_ICON,
+    MemoryAccessRequestMark: 'account-eye',
+  }
+  const markOf = (card: ReturnType<typeof row>) =>
+    Object.entries(MARKS)
+      .filter(([key]) => card.queryByTestId(id(key), { includeHiddenElements: true }))
+      .map(([, icon]) => icon)
+      .join(',')
+  const spokenOf = (card: ReturnType<typeof row>) =>
+    card.getByTestId(id('MemoryAccessRequest')).props.accessibilityLabel as string
+
+  it('a name kept from a site\'s connection is the title, with the globe, "Website" and a chevron', async () => {
+    const tree = await show([agentNamed()], [connection({ kind: 'site' })])
     const card = row(tree)
     expect(card.getByTestId(id('RequestAsks'))).toHaveTextContent('Notes helper')
     expect(card.getByText('Requests.NamedAsksToReadProfile')).toBeTruthy()
-    expect(card.getByTestId(id('MemoryAccessRequestMark'), { includeHiddenElements: true })).toBeTruthy()
+    expect(markOf(card)).toBe(SITE_ICON)
     expect(card.queryByText(/GJAZ8PEB/)).toBeNull()
     // Read aloud as the card says it.
     expect(card.getByTestId(id('MemoryAccessRequest')).props.accessibilityLabel).toBe(
       'Notes helper, SignIn.Website, Requests.NamedAsksToReadProfile, ConnectedAgents.ReaderNameUnchecked, Requests.ExpiresInMinutes'
     )
+  })
+
+  it('control: a name kept from a connection that is not a site\'s has the robot and "AI agent", never the globe', async () => {
+    const tree = await show([agentNamed()], [connection()])
+    const card = row(tree)
+    expect(card.getByTestId(id('RequestAsks'))).toHaveTextContent('Notes helper')
+    expect(markOf(card)).toBe(AGENT_ICON)
+    expect(markOf(card)).not.toBe(SITE_ICON)
+    expect(spokenOf(card)).toBe(
+      'Notes helper, Rooms.AgentBadge, Requests.NamedAsksToReadProfile, ConnectedAgents.ReaderNameUnchecked, Requests.ExpiresInMinutes'
+    )
+    expect(spokenOf(card)).not.toMatch(/Website/)
   })
 
   it('a kept name is still said to be unchecked: it is only what someone typed', async () => {
@@ -215,12 +242,18 @@ describe('a memory-access row in Requests, as a site', () => {
     )
   })
 
-  it('control: a requester with no kept name is "A site asks to read your profile", with no "Agent …" in the title', async () => {
-    // A kept name for another key only.
-    const tree = await show([agentNamed()], [connection({ id: OTHER_VID })])
-    const title = row(tree).getByTestId(id('RequestAsks'))
-    expect(title).toHaveTextContent('Requests.SiteAsksToReadProfile')
+  it('control: a requester with no kept name is "Someone asks to read your profile", with a neutral mark: no "Agent …", no site, no agent', async () => {
+    // A kept name, of a site, for another key only.
+    const tree = await show([agentNamed()], [connection({ id: OTHER_VID, kind: 'site' })])
+    const card = row(tree)
+    const title = card.getByTestId(id('RequestAsks'))
+    expect(title).toHaveTextContent('Requests.SomeoneAsksToReadProfile')
     expect(title).not.toHaveTextContent(/Agent|GJAZ8PEB/)
+    // Neither the globe nor the robot, and nothing said or shown of a site or an agent.
+    expect(markOf(card)).toBe('account-eye')
+    expect(spokenOf(card)).toBe('Requests.SomeoneAsksToReadProfile, Requests.ExpiresInMinutes')
+    expect(spokenOf(card)).not.toMatch(/site|Website|AgentBadge/i)
+    expect(card.queryAllByText(/site|Website|AgentBadge/i, { includeHiddenElements: true })).toHaveLength(0)
     expect(row(tree).queryByTestId(id('MemoryAccessRequestUnchecked'))).toBeNull()
     // The technical name stays behind its toggle.
     expect(row(tree).getByTestId(id('RequestTaskToggle'))).toBeTruthy()
@@ -232,7 +265,7 @@ describe('a memory-access row in Requests, as a site', () => {
       [agentNamed()],
       [unchecked, connection({ id: CLIENT_VID, name: 'Old', listed: true, unchecked: true })]
     )
-    expect(row(tree).getByTestId(id('RequestAsks'))).toHaveTextContent('Requests.SiteAsksToReadProfile')
+    expect(row(tree).getByTestId(id('RequestAsks'))).toHaveTextContent('Requests.SomeoneAsksToReadProfile')
     tree.unmount()
     // Where that grant shows today, Your profile's row, it still says no number was checked.
     const reader = render(
@@ -260,7 +293,24 @@ describe('a memory-access row in Requests, as a site', () => {
     expect(row(later).getByTestId(id('MemoryAccessRequestExpires'))).toHaveTextContent('MyAgent.ApprovalExpires')
   })
 
-  it('earlier and expired rows are site cards with a state chip, and open nothing', async () => {
+  it("an earlier row's chip is its own status: a failed answer says so, and a status with no words has no chip", () => {
+    const card = (status: string) =>
+      render(
+        <BasicAppContext>
+          <MemoryAccessRequestCard approval={agentNamed({ status: status as VtiApproval['status'] })} shows="earlier" />
+        </BasicAppContext>
+      )
+    expect(card('failed').getByTestId(id('MemoryAccessRequestState'))).toHaveTextContent('Requests.StateFailed')
+    expect(card('expired').getByTestId(id('MemoryAccessRequestState'))).toHaveTextContent('Requests.StateExpired')
+    // control: neither "Declined" nor any chip for a status it does not know, nor for one still pending.
+    for (const status of ['withdrawn', 'pending']) {
+      const tree = card(status)
+      expect(tree.queryByTestId(id('MemoryAccessRequestState'))).toBeNull()
+      expect(tree.queryByText('MyAgent.Denied')).toBeNull()
+    }
+  })
+
+  it('earlier and expired rows are reader cards with a state chip, and open nothing', async () => {
     const tree = await show([
       agentNamed({ id: 'a', payloadDigest: 'approved1', status: 'approved' }),
       agentNamed({ id: 'd', payloadDigest: 'denied1', status: 'denied' }),

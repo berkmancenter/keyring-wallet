@@ -1321,7 +1321,6 @@
     "MemoryAccessNotice": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
     "MemoryAccessRequest": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
     "MemoryAccessRequestExpires": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
-    "MemoryAccessRequestMark": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
     "MemoryAccessRequestState": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
     "MemoryAccessRequestUnchecked": ["src/modules/trust-tasks/screens/VtaRequests.tsx"],
     "MemoryAccessRestore": ["src/modules/connected-agents/components/MemoryAccessNotice.tsx"],
@@ -3875,6 +3874,9 @@
     },
     {
       "src/modules/trust-tasks/screens/VtaLink.tsx": "VtaLinkIds.waitingForPhone"
+    },
+    {
+      "src/modules/trust-tasks/screens/VtaRequests.tsx": "mark.testId"
     },
     {
       "src/modules/trust-tasks/screens/VtaTrustedApprovers.tsx": "EnforcementCheckIds.checkPrompt"

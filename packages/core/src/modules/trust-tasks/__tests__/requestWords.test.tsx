@@ -118,9 +118,10 @@ describe('a memory access request', () => {
   const t = i18n.t.bind(i18n)
   const context = {}
 
-  it('is said as a site asking to read the profile, never by the name the agent gives itself', () => {
-    expect(requestLine(hcpApproval(), context, t)).toBe('A site asks to read your profile')
+  it('is said as someone asking to read the profile, never by the name the agent gives itself, nor as a site', () => {
+    expect(requestLine(hcpApproval(), context, t)).toBe('Someone asks to read your profile')
     expect(requestLine(hcpApproval(), context, t)).not.toContain('hcp-cli')
+    expect(requestLine(hcpApproval(), context, t)).not.toMatch(/site|agent/i)
   })
 
   it('never says the "Agent …" name the VTA gives a requester', () => {
@@ -128,7 +129,7 @@ describe('a memory access request', () => {
       e.kind === 'hcpClient' ? { ...e, detail: { ...(e.detail as object), name: 'Agent …GJAZ8PEB' } } : e
     )
     const line = requestLine(hcpApproval({ effects }), context, t)
-    expect(line).toBe('A site asks to read your profile')
+    expect(line).toBe('Someone asks to read your profile')
     expect(line).not.toMatch(/Agent|GJAZ8PEB/)
   })
 
@@ -141,7 +142,14 @@ describe('a memory access request', () => {
   it('exists in every language, the minutes with their count', () => {
     for (const words of [en, fr, ptBr]) {
       const requests = words.Requests as Record<string, string>
-      for (const key of ['Heading', 'WaitingHeading', 'SiteAsksToReadProfile', 'NamedAsksToReadProfile', 'ExpiresSoon'])
+      for (const key of [
+        'Heading',
+        'WaitingHeading',
+        'SomeoneAsksToReadProfile',
+        'NamedAsksToReadProfile',
+        'ExpiresSoon',
+        'StateFailed',
+      ])
         expect(typeof requests[key]).toBe('string')
       expect(typeof requests.StateExpired).toBe('string')
       expect(requests.ExpiresInMinutes_one).toContain('{{count}}')

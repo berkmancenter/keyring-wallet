@@ -9,7 +9,7 @@
  *
  * A memory-access request opens the memory-access approval screen (`HcpConnect`) when tapped, where that screen is in
  * this screen's stack (the My Agent tab with memory access on): {@link MemoryAccessRequestCard}. An earlier or expired
- * one is the same site's card, with its state as a chip.
+ * one is the same reader's card, with its state as a chip.
  *
  * The page has a heading, and what waits sits under "Waiting for you", apart from what came earlier.
  *
@@ -39,14 +39,14 @@ import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
 import { openVtaScreen } from '../module/vtiLinks'
 import { shownApprovals } from '../module/waitingRequests'
 
-import { AGENT_COLORS, SITE_ICON } from '../../connected-agents/components/agentStyle'
+import { AGENT_COLORS, AGENT_ICON, SITE_ICON } from '../../connected-agents/components/agentStyle'
 
 import { agentHomeScreen } from './agentHome'
 import { DidDetails } from './DidDetails'
 import { localDateTime } from './localTime'
 import { isMemoryAccessRequest, memoryAccessLink } from './memoryAccessRequest'
 import { OtherAgentsRequests } from './OtherAgentsRequests'
-import { useLocalReaderNames } from './readerNames'
+import { type KeptReader, useLocalReaderNames } from './readerNames'
 import { RequestCard, requestHandle, shortTask } from './RequestCard'
 import { expiryWords, requestLine } from './requestWords'
 import { requestsView } from './requestsView'
@@ -89,21 +89,39 @@ const cardStyles = StyleSheet.create({
   details: { paddingLeft: 52 },
 })
 
-/** An earlier or expired memory-access request's state, as a chip: green once approved, grey otherwise. */
-const STATE_CHIP = {
+/**
+ * An earlier or expired memory-access request's state, as a chip, by the approval's own status: green once approved,
+ * grey otherwise, amber when the answer did not reach the agent. A status not here (`pending`, or one Keyring does not
+ * know) has no chip: never a word it did not say.
+ */
+const STATE_CHIP: Readonly<Record<string, { key: string; bg: string; fg: string }>> = {
   approved: { key: 'MyAgent.Approved', bg: AGENT_COLORS.okBg, fg: AGENT_COLORS.okText },
   denied: { key: 'MyAgent.Denied', bg: AGENT_COLORS.quietBg, fg: AGENT_COLORS.quietText },
   expired: { key: 'Requests.StateExpired', bg: AGENT_COLORS.quietBg, fg: AGENT_COLORS.quietText },
-} as const
+  failed: { key: 'Requests.StateFailed', bg: AGENT_COLORS.warnBg, fg: AGENT_COLORS.warnText },
+}
 
 /**
- * A memory-access request in Requests, as a site's card: the globe Keyring draws for a site reader, a title, a line,
- * and, while it waits, a chevron: the row opens the memory-access approval screen. An earlier or expired one says its
- * state as a chip and opens nothing.
+ * The mark beside a memory-access request: a site's globe or an AI agent's robot only when the name kept for its key
+ * comes from a connection that says which (`kind`, set by a scan); with no kept name, a neutral reader's mark, since
+ * a request never says whether a site or an agent asks.
+ */
+const markOf = (kept: KeptReader | undefined): { icon: string; testId: string; words?: string } =>
+  !kept
+    ? { icon: 'account-eye', testId: 'MemoryAccessRequestMark' }
+    : kept.kind === 'site'
+      ? { icon: SITE_ICON, testId: 'MemoryAccessRequestMarkSite', words: 'SignIn.Website' }
+      : { icon: AGENT_ICON, testId: 'MemoryAccessRequestMarkAgent', words: 'Rooms.AgentBadge' }
+
+/**
+ * A memory-access request in Requests, as a reader's card (the card a reader has on Your profile): a mark, a title, a
+ * line, and, while it waits, a chevron: the row opens the memory-access approval screen. An earlier or expired one says
+ * its state as a chip and opens nothing.
  *
  * The title is the name this phone kept for the requester's key at an earlier connect (`names`, from
- * `useLocalReaderNames`), else "A site asks to read your profile": never the name the agent gives itself ("Agent …" and
- * the end of its key), which says nothing to the person. A kept name is still only a name someone typed, so the card
+ * `useLocalReaderNames`), with that connection's own site-or-agent mark ({@link markOf}); else "Someone asks to read
+ * your profile" and a neutral mark: never the name the agent gives itself ("Agent …" and the end of its key), which
+ * says nothing to the person, and never "site" or "agent", which a request cannot tell. A kept name is still only a name someone typed, so the card
  * says it is not checked. The task's technical name stays behind "Technical name". Its test ids carry the request's
  * handle, as the request card's do.
  */
@@ -115,32 +133,27 @@ export const MemoryAccessRequestCard: React.FC<{
   /** The time its expiry is said from (the screen's clock); now when left out. */
   now?: number
   /** The names this phone kept for requester keys, by key. */
-  names?: Readonly<Record<string, string>>
+  names?: Readonly<Record<string, KeptReader>>
 }> = ({ approval, shows = 'waiting', onOpen, now, names }) => {
   const { t } = useTranslation()
   const state = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
   const handle = requestHandle(approval)
-  const name = names?.[approval.requester]
+  const kept = names?.[approval.requester]
+  const name = kept?.name
+  const mark = markOf(kept)
   const title = name ?? requestLine(approval, { managerDid: state.managerDid, knownDevices: state.knownDevices }, t)
   const what = name ? t('Requests.NamedAsksToReadProfile') : undefined
   const unchecked = name ? t('ConnectedAgents.ReaderNameUnchecked') : undefined
-  const chip =
-    shows === 'waiting'
-      ? undefined
-      : shows === 'expired'
-        ? STATE_CHIP.expired
-        : approval.status === 'approved'
-          ? STATE_CHIP.approved
-          : STATE_CHIP.denied
+  const chip = shows === 'waiting' ? undefined : shows === 'expired' ? STATE_CHIP.expired : STATE_CHIP[approval.status]
   const stateWords = chip ? t(chip.key) : undefined
   const expires = shows === 'waiting' ? expiryWords(approval.expiresAt, now ?? Date.now(), t, localDateTime) : undefined
-  const spoken = [title, name ? t('SignIn.Website') : undefined, what, unchecked, expires ?? stateWords]
+  const spoken = [title, mark.words ? t(mark.words) : undefined, what, unchecked, expires ?? stateWords]
     .filter(Boolean)
     .join(', ')
   const body = (
     <>
       <View style={cardStyles.mark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon name={SITE_ICON} size={24} color={AGENT_COLORS.muted} testID={testIdWithKey('MemoryAccessRequestMark')} />
+        <Icon name={mark.icon} size={24} color={AGENT_COLORS.muted} testID={testIdWithKey(mark.testId)} />
       </View>
       <View style={cardStyles.who}>
         <ThemedText style={cardStyles.title} testID={testIdWithKey('RequestAsks')}>
@@ -200,7 +213,8 @@ export const MemoryAccessRequestCard: React.FC<{
 }
 
 /** Whether Requests draws `approval` as a {@link MemoryAccessRequestCard}: a memory-access request of this person's own agent. */
-export const drawnAsSite = (approval: VtiApproval): boolean => isMemoryAccessRequest(approval) && !approval.forAgent
+export const drawnAsReaderCard = (approval: VtiApproval): boolean =>
+  isMemoryAccessRequest(approval) && !approval.forAgent
 
 /**
  * The screen Requests goes back to when nothing is under it: the AI agents in the My Agent tab's stack (agent connect
@@ -462,7 +476,7 @@ const VtaRequests: React.FC = () => {
         {view.expired.length > 0 ? (
           <View style={styles.section}>
             {view.expired.map((approval) =>
-              drawnAsSite(approval) ? (
+              drawnAsReaderCard(approval) ? (
                 <MemoryAccessRequestCard key={approval.id} approval={approval} shows="expired" names={readerNames} />
               ) : (
                 <View key={approval.id} style={styles.card}>
@@ -479,7 +493,7 @@ const VtaRequests: React.FC = () => {
               {t('Requests.Earlier')}
             </ThemedText>
             {view.earlier.map((approval) =>
-              drawnAsSite(approval) ? (
+              drawnAsReaderCard(approval) ? (
                 <MemoryAccessRequestCard key={approval.id} approval={approval} shows="earlier" names={readerNames} />
               ) : (
                 <View key={approval.id} style={styles.card}>
