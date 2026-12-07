@@ -43,12 +43,26 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingVertical: 14 },
   rowRule: { borderTopWidth: 1, borderTopColor: '#E7E7E9' },
-  rowText: { flex: 1, fontFamily: 'SourceSans3-Regular', fontSize: 18, lineHeight: 25, color: AGENT_COLORS.text },
+  rowTexts: { flex: 1, gap: 2 },
+  rowText: { fontFamily: 'SourceSans3-Regular', fontSize: 18, lineHeight: 25, color: AGENT_COLORS.text },
   quiet: { fontFamily: 'SourceSans3-Regular', fontSize: 16, lineHeight: 22, color: AGENT_COLORS.muted },
   retry: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   retryText: { fontFamily: 'SourceSans3-Bold', fontSize: 17, color: AGENT_COLORS.primary },
-  // An opened read's notes, under its row, in from the row's icon.
-  notes: { paddingLeft: 40, paddingBottom: 14, gap: 12 },
+  // On a read that looks the same as another (same title, same minute): which one it is, and its note count.
+  rowHint: { fontFamily: 'SourceSans3-Regular', fontSize: 16, lineHeight: 22, color: AGENT_COLORS.muted },
+  // An opened read's notes, under its row, in from the row's icon: their own muted, quoted block, so they read as what
+  // was read and not as more of the row's own words.
+  notes: {
+    marginLeft: 40,
+    marginBottom: 14,
+    padding: 12,
+    gap: 16,
+    backgroundColor: AGENT_COLORS.quietBg,
+    borderRadius: 8,
+    borderLeftWidth: 3,
+    borderLeftColor: AGENT_COLORS.edge,
+  },
+  notesLabel: { fontFamily: 'SourceSans3-Bold', fontSize: 14, lineHeight: 20, color: AGENT_COLORS.muted },
   note: { gap: 2 },
   noteLoading: { alignSelf: 'flex-start' },
   noteTitle: { fontFamily: 'SourceSans3-Bold', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
@@ -71,6 +85,27 @@ export const WHAT_IT_SAW_ICONS: Record<WhatItSawRow['key'], string> = {
   WhatItSawRevoked: 'close-circle-outline',
   WhatItSawTold: 'bell-outline',
   WhatItSawNotTold: 'bell-off-outline',
+}
+
+/**
+ * The hint under a read that looks the same as another: "Same minute: read 1 of 2 · 3 notes read". Undefined for any
+ * other row. `separator` joins its two parts: the middle dot on screen, but a comma in the spoken label, which a screen
+ * reader would otherwise say as "middle dot".
+ */
+export function whatItSawClashHint(
+  row: WhatItSawRow,
+  words: (line: Parameters<typeof hcpWhatItSawText>[0]) => string,
+  separator = ' \u00B7 '
+): string | undefined {
+  if (!('clash' in row) || row.clash === undefined) return undefined
+  const { n, of, noteCount } = row.clash
+  const nth = words({ key: 'WhatItSawReadNth', params: { n, of } })
+  if (noteCount === undefined) return nth
+  const notes =
+    noteCount === 1
+      ? words({ key: 'WhatItSawNotesOne' })
+      : words({ key: 'WhatItSawNotesMany', params: { count: noteCount } })
+  return `${nth}${separator}${notes}`
 }
 
 /** The time parameters of every line of the view: each is an ISO-8601 instant the screen formats. */
@@ -257,7 +292,22 @@ const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, o
         {hasRowsCard ? (
           <View style={styles.card} testID={testIdWithKey('HcpWhatItSawRows')}>
             {view.rows.map((row, i) => {
+              const hint = whatItSawClashHint(row, words)
               const text = words(row)
+              // The row said aloud with its hint, so two reads that look the same sound different too. The hint's dot
+              // becomes a comma here: a screen reader says a middle dot aloud.
+              const spokenHint = hint ? whatItSawClashHint(row, words, ', ') : undefined
+              const label = spokenHint ? `${text}. ${spokenHint}` : text
+              const rowBody = (
+                <View style={styles.rowTexts}>
+                  <ThemedText style={styles.rowText}>{text}</ThemedText>
+                  {hint ? (
+                    <ThemedText style={styles.rowHint} testID={testIdWithKey('HcpWhatItSawRowHint')}>
+                      {hint}
+                    </ThemedText>
+                  ) : null}
+                </View>
+              )
               const rowNotes = 'notes' in row ? row.notes : undefined
               const icon = (
                 <Icon
@@ -274,11 +324,11 @@ const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, o
                     key={`${i}-${row.key}`}
                     style={[styles.row, i > 0 && styles.rowRule]}
                     accessible
-                    accessibilityLabel={text}
+                    accessibilityLabel={label}
                     testID={testIdWithKey('HcpWhatItSawRow')}
                   >
                     {icon}
-                    <ThemedText style={styles.rowText}>{text}</ThemedText>
+                    {rowBody}
                   </View>
                 )
               }
@@ -291,12 +341,12 @@ const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, o
                     style={styles.row}
                     onPress={() => toggle(i, rowNotes)}
                     accessibilityRole="button"
-                    accessibilityLabel={text}
+                    accessibilityLabel={label}
                     accessibilityState={{ expanded }}
                     testID={testIdWithKey('HcpWhatItSawRow')}
                   >
                     {icon}
-                    <ThemedText style={styles.rowText}>{text}</ThemedText>
+                    {rowBody}
                     <Icon
                       name={expanded ? 'chevron-up' : 'chevron-down'}
                       size={24}
@@ -306,6 +356,13 @@ const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, o
                   </TouchableOpacity>
                   {expanded ? (
                     <View style={styles.notes} testID={testIdWithKey('HcpWhatItSawNotes')}>
+                      <ThemedText
+                        style={styles.notesLabel}
+                        accessibilityRole="header"
+                        testID={testIdWithKey('HcpWhatItSawNotesLabel')}
+                      >
+                        {words({ key: 'WhatItSawAction' })}
+                      </ThemedText>
                       {shown.map((note) => (
                         <NoteLine
                           key={whatItSawNoteKey(note)}

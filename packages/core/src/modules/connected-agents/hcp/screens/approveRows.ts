@@ -154,10 +154,10 @@ export function forWords(expiresAt: string, hcp: HcpWords, now: number): string 
 
 /**
  * Done's line while the grant's own end is not known yet: how long, as the approve screen's "For" line says it (the
- * same length and rounding), "Connected for 2 hours". Undefined where the length cannot be said.
+ * same length and rounding), "<name> can read your profile for 2 hours". Undefined where the length cannot be said.
  */
-export function connectedForWords(expiresAt: string, hcp: HcpWords, now: number): string | undefined {
-  return lengthWords(expiresAt, hcp, now, CONNECTED_FOR_KEYS)
+export function connectedForWords(expiresAt: string, hcp: HcpWords, now: number, name: string): string | undefined {
+  return lengthWords(expiresAt, hcp, now, READS_FOR_KEYS, { name })
 }
 
 /** The four keys a length is said with: one hour, hours, one minute, minutes. */
@@ -168,23 +168,29 @@ const FOR_KEYS: LengthKeys = {
   minute: 'ApproveForMinute',
   minutes: 'ApproveForMinutes',
 }
-const CONNECTED_FOR_KEYS: LengthKeys = {
-  hour: 'ConnectedForHour',
-  hours: 'ConnectedForHours',
-  minute: 'ConnectedForMinute',
-  minutes: 'ConnectedForMinutes',
+const READS_FOR_KEYS: LengthKeys = {
+  hour: 'ReadsForHour',
+  hours: 'ReadsForHours',
+  minute: 'ReadsForMinute',
+  minutes: 'ReadsForMinutes',
 }
 
 /** The length from `now` to `expiresAt`, in the largest unit that reads, rounded, with the singular for 1. */
-function lengthWords(expiresAt: string, hcp: HcpWords, now: number, keys: LengthKeys): string | undefined {
+function lengthWords(
+  expiresAt: string,
+  hcp: HcpWords,
+  now: number,
+  keys: LengthKeys,
+  extra: Record<string, string> = {}
+): string | undefined {
   const end = Date.parse(expiresAt)
   if (Number.isNaN(end) || end <= now) return undefined
   const minutes = Math.max(1, Math.round((end - now) / 60_000))
   if (minutes < 60) {
-    return minutes === 1 ? hcp(keys.minute) : hcp(keys.minutes, { n: String(minutes) })
+    return minutes === 1 ? hcp(keys.minute, extra) : hcp(keys.minutes, { ...extra, n: String(minutes) })
   }
   const hours = Math.round(minutes / 60)
-  return hours === 1 ? hcp(keys.hour) : hcp(keys.hours, { n: String(hours) })
+  return hours === 1 ? hcp(keys.hour, extra) : hcp(keys.hours, { ...extra, n: String(hours) })
 }
 
 /**

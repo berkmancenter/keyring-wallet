@@ -253,8 +253,9 @@ export type MyAgentStackParams = {
    * said `_c=site` (a website, not an AI agent). Both only from that code, and only as the code's own word.
    * `fromOwnScan`: set only by the AI agents camera's scan on this phone (the approve warning goes under Details);
    * never by Requests, a pasted link or a link from outside. A request held for a scan folds the warning too.
+   * `fromRequests`: set only by Requests, where nothing was scanned: the name is not asked for (HcpConnectScreen).
    */
-  [Screens.HcpConnect]: { link: string; site?: true; label?: string; fromOwnScan?: true }
+  [Screens.HcpConnect]: { link: string; site?: true; label?: string; fromOwnScan?: true; fromRequests?: true }
   // The HCP lane's new memory, for the agent named (HCP switch on only).
   [Screens.HcpNewMemory]: { id?: string; name?: string } | undefined
   // What the HCP agent named read, and what happened to its grant (HCP switch on only).

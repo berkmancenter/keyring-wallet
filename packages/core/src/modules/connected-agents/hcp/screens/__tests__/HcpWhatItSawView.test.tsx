@@ -2,11 +2,11 @@
  * Agent connect, "What <name> saw" on the HCP lane as a view (step 7.29, C4; backlog 4 part 11; canvas frame 53).
  * A view only: nothing here reads the VTA.
  */
-import { act, fireEvent, render } from '@testing-library/react-native'
+import { act, fireEvent, render, within } from '@testing-library/react-native'
 import { readFileSync } from 'fs'
 import path from 'path'
 import React, { useMemo, useSyncExternalStore } from 'react'
-import { ActivityIndicator } from 'react-native'
+import { ActivityIndicator, StyleSheet } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { BasicAppContext } from '../../../../../../__tests__/helpers/app'
@@ -210,12 +210,17 @@ describe('HcpWhatItSawView: the notes a read disclosed', () => {
   const GRANT = WHAT_IT_SAW_AGENT.grantIds[0]
   const note = (n: number) => `urn:uuid:00000000-0000-4000-9000-${String(n).padStart(12, '0')}`
   const until = '2026-11-27T12:30:00.000Z'
-  const readOf = (n: number, timestamp: string, entries: number[]): HcpAuditEvent => ({
+  const readOf = (
+    n: number,
+    timestamp: string,
+    entries: number[],
+    category = 'general_preferences'
+  ): HcpAuditEvent => ({
     eventId: `urn:uuid:00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
     eventType: 'context.read',
     timestamp,
     grantId: GRANT,
-    categories: ['general_preferences'],
+    categories: [category],
     purpose: 'https://registry.trustoverip.org/dtg/purpose/personalisation/1',
     outcome: null,
     disclosed: entries.map((e) => ({ entryId: note(e), version: 1, useUntil: until })),
@@ -268,6 +273,145 @@ describe('HcpWhatItSawView: the notes a read disclosed', () => {
     await settle()
   }
   const W = (key: keyof typeof WHAT_IT_SAW_COPY) => WHAT_IT_SAW_COPY[key].en
+
+  it('an opened read draws its notes in their own block, under the label "What it read"', async () => {
+    const vta = notesPort()
+    const tree = show(<Harness view={notesView()} port={vta.port} />)
+    await settle()
+    // control: closed, there is no block and no label.
+    expect(tree.queryByTestId(id('HcpWhatItSawNotesLabel'))).toBeNull()
+    await openRow(tree, 0)
+    const block = tree.getByTestId(id('HcpWhatItSawNotes'))
+    expect(StyleSheet.flatten(block.props.style)).toMatchObject({ borderLeftWidth: 3, borderRadius: 8, gap: 16 })
+    expect(StyleSheet.flatten(block.props.style).backgroundColor).toBeTruthy()
+    expect(tree.getByTestId(id('HcpWhatItSawNotesLabel'))).toHaveTextContent(W('WhatItSawAction'))
+    // The label comes before the first note.
+    const kids = block.children.map((c) => (typeof c === 'object' && 'props' in c ? c.props.testID : undefined))
+    expect(kids.indexOf(id('HcpWhatItSawNotesLabel'))).toBe(0)
+  })
+
+  describe('two reads that look the same', () => {
+    const twice = (): ViewModel => {
+      const v = hcpWhatItSawView(
+        WHAT_IT_SAW_AGENT,
+        {
+          events: [readOf(1, '2026-11-27T11:20:10.000Z', [1, 2]), readOf(2, '2026-11-27T11:20:40.000Z', [3])],
+          cut: false,
+        },
+        { ok: true, value: undefined },
+        WHAT_IT_SAW_NOW
+      )
+      if ('off' in v) throw new Error('off')
+      return v
+    }
+
+    it('each row says which read it is and how many notes, and opens its own notes', async () => {
+      const vta = notesPort()
+      const tree = show(<Harness view={twice()} port={vta.port} />)
+      await settle()
+      const hints = tree.getAllByTestId(id('HcpWhatItSawRowHint'))
+      expect(hints.map((h) => h.props.children)).toEqual([
+        'Same minute: read 2 of 2 \u00B7 1 note read',
+        'Same minute: read 1 of 2 \u00B7 2 notes read',
+      ])
+      const label = tree.getAllByTestId(id('HcpWhatItSawRow'))[0].props.accessibilityLabel as string
+      expect(label).toContain('Same minute: read 2 of 2, 1 note read')
+      // Said aloud with a comma: a screen reader would read the middle dot out.
+      expect(label).not.toContain('\u00B7')
+      await openRow(tree, 1)
+      expect(vta.calls.map((c) => c.entryId)).toEqual([1, 2].map(note))
+    })
+
+    // The reads, newest first on the screen, of the given notes and categories: `at` is the second in one minute.
+    const interleaved = (reads: { at: number; category: string; entries: number[] }[]): ViewModel => {
+      const v = hcpWhatItSawView(
+        WHAT_IT_SAW_AGENT,
+        {
+          events: reads.map((r, i) =>
+            readOf(i + 1, `2026-11-27T11:20:${String(r.at).padStart(2, '0')}.000Z`, r.entries, r.category)
+          ),
+          cut: false,
+        },
+        { ok: true, value: undefined },
+        WHAT_IT_SAW_NOW
+      )
+      if ('off' in v) throw new Error('off')
+      return v
+    }
+    const hintsOf = (tree: ReturnType<typeof show>) =>
+      tree.getAllByTestId(id('HcpWhatItSawRow')).map((row) => {
+        const hint = within(row).queryByTestId(id('HcpWhatItSawRowHint'))
+        return hint ? String(hint.props.children) : null
+      })
+
+    it('A, B, A in one minute: the two A reads are 1 of 2 and 2 of 2, and B (read once) carries no hint', async () => {
+      const tree = show(
+        <Harness
+          view={interleaved([
+            { at: 10, category: 'general_preferences', entries: [1] },
+            { at: 20, category: 'work_context', entries: [2] },
+            { at: 30, category: 'general_preferences', entries: [3] },
+          ])}
+          port={notesPort().port}
+        />
+      )
+      await settle()
+      // Newest first: the later A, then B, then the earlier A.
+      expect(hintsOf(tree)).toEqual([
+        'Same minute: read 2 of 2 \u00B7 1 note read',
+        null,
+        'Same minute: read 1 of 2 \u00B7 1 note read',
+      ])
+    })
+
+    it('two groups interleaved (A, B, A, B) each count their own reads, the oldest of each being 1', async () => {
+      const tree = show(
+        <Harness
+          view={interleaved([
+            { at: 5, category: 'general_preferences', entries: [1] },
+            { at: 15, category: 'work_context', entries: [2] },
+            { at: 25, category: 'general_preferences', entries: [3] },
+            { at: 35, category: 'work_context', entries: [4] },
+          ])}
+          port={notesPort().port}
+        />
+      )
+      await settle()
+      expect(hintsOf(tree)).toEqual([
+        'Same minute: read 2 of 2 \u00B7 1 note read',
+        'Same minute: read 2 of 2 \u00B7 1 note read',
+        'Same minute: read 1 of 2 \u00B7 1 note read',
+        'Same minute: read 1 of 2 \u00B7 1 note read',
+      ])
+    })
+
+    it('control: reads in different minutes carry no hint', async () => {
+      const tree = show(<Harness view={notesView()} port={notesPort().port} />)
+      await settle()
+      expect(tree.queryByTestId(id('HcpWhatItSawRowHint'))).toBeNull()
+    })
+  })
+
+  it('a note that looks like markdown or HTML is drawn exactly as written, with nothing in it to press', async () => {
+    const written = '**bold** [x](https://e.x) <b>hi</b>'
+    const vta = notesPort((entryId, version) => text(entryId, version ?? 1, written))
+    const tree = show(<Harness view={notesView([1], [])} port={vta.port} />)
+    await settle()
+    await openRow(tree, 0)
+    const body = tree.getByTestId(id('HcpWhatItSawNote'))
+    // The whole text is one plain string in a Text: no bold or link parts, no tag removed.
+    expect(within(body).getByText(written)).toBeTruthy()
+    expect(within(body).queryByText('bold')).toBeNull()
+    expect(within(body).queryByText('hi')).toBeNull()
+    // Nothing inside it can be pressed or acts as a link or button.
+    expect(body.findAll((n) => typeof n.props.onPress === 'function' || n.props.accessibilityRole === 'link')).toEqual(
+      []
+    )
+    expect(within(body).queryAllByRole('link')).toEqual([])
+    expect(within(body).queryAllByRole('button')).toEqual([])
+    fireEvent.press(within(body).getByText(written))
+    expect(tree.getAllByTestId(id('HcpWhatItSawNote'))).toHaveLength(1)
+  })
 
   it('fetches nothing until a read is opened, then only its first five, the rest on "Show all", never twice', async () => {
     const vta = notesPort()

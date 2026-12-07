@@ -40,7 +40,7 @@ export interface HcpConnectFlowViewProps {
   /**
    * The grant's own end as the VTA recorded it (the stored connection's `grantExpiresAt`, the end the agent list, the
    * details and What it read show), formatted for this phone: Done's "Connected until". Left out while that end is not
-   * known yet: Done then says how long instead ("Connected for 2 hours", the approve screen's length and rounding), never
+   * known yet: Done then says how long instead ("<name> can read your profile for 2 hours", the approve screen's length and rounding), never
    * a time guessed from the request.
    */
   until?: string
@@ -64,7 +64,7 @@ export interface HcpConnectFlowViewProps {
   fromOwnScan?: boolean
   /** The phone's lock, which Approve names (HcpApproveView's `lockKind`). */
   lockKind?: OwnerLockKind
-  /** The phone's clock for how long: the approve screen's "For" row (HcpApproveView's `now`) and Done's "Connected for". */
+  /** The phone's clock for how long: the approve screen's "For" row (HcpApproveView's `now`) and Done's "<name> can read your profile for". */
   now?: () => number
   /** The name the scanned code gave for itself (HcpApproveView's `selfName`). */
   selfName?: string
@@ -202,9 +202,12 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
         <ConnectedView
           name={name}
           until={until}
-          untilLine={until ? undefined : connectedForWords(state.view.expiresAt, hcp, (now ?? Date.now)())}
+          untilLine={until ? undefined : connectedForWords(state.view.expiresAt, hcp, (now ?? Date.now)(), name)}
           onSeeDetails={onSeeDetails}
           showAgentTag={false}
+          // A site (its code said `_c=site`, or, opened from Requests, a kept scanned site connection for its key) shows the
+          // globe, as its details do.
+          kind={state.view.kind === 'site' ? 'site' : 'agent'}
         />
       )
     case 'expired':

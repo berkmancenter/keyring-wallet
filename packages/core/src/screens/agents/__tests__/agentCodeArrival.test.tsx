@@ -3,15 +3,20 @@
  * (`useAgentCodeArrival`). Until then the code waits, and is never dropped.
  */
 import { act, renderHook } from '@testing-library/react-native'
+import Toast from 'react-native-toast-message'
 
 import { Screens } from '../../../types/navigators'
 import { heldAgentCode, holdAgentCode, openAgentCode, takeAgentCode } from '../../../modules/connected-agents/agentCode'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
-import { connectRouteOf, openConnectFor } from '../connectRoute'
+import { setVtaAskEnabled } from '../../../modules/trust-tasks/module/vtaAskFlow'
+import * as vtiLinks from '../../../modules/trust-tasks/module/vtiLinks'
+import { KeyringLinkError, myAgentLinkRoute, routeKeyringAgentLink } from '../../../modules/trust-tasks/module/vtiLinks'
+import { connectRouteOf, openConnectFor, openWaitingVtaAsk } from '../connectRoute'
 import { useAgentCodeArrival } from '../useAgentCodeArrival'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
+jest.mock('react-native-toast-message', () => ({ __esModule: true, default: { show: jest.fn(), hide: jest.fn() } }))
 let mockVta: string | undefined = 'did:webvh:abc:vta.example'
 let mockRestored = true
 let mockServed: { vtaDid?: string; served: string; asks: number } = { served: 'notServed', asks: 1 }
@@ -213,4 +218,114 @@ it('the words go when closed', () => {
   const { result } = arrive({ lane: 'base', shown: true })
   act(() => result.current.dismiss())
   expect(result.current.refusal).toBeUndefined()
+})
+
+// The lead's phone (12-06): "Connect an agent"'s scanner, pointed at a site's "which VTA?" code, said "This isn't a code
+// for connecting an agent". It opens the screen the main scanner opens for that code, through the main scanner's entry.
+describe('a site\'s "which VTA?" code on the AI agents scanner', () => {
+  const SITE =
+    'did:peer:2.Ez6LSqnPsQ1h1ZeJL4T5UojRfbiUMVTqnJ8M3yY9HHriE5tDx.Vz6MknXiLdXEHE9n8JM8x1dmkqucrVVZrYFFZFEoFa1He4FEs'
+  const vtaAsk = () =>
+    `https://link.trustoverip.org/t#_from=${SITE}&_id=OQyt0-RiESmbfGEqFQ0bpw&_exp=${Math.floor(Date.now() / 1000) + 300}&_label=Test%20site&_type=/vti/flow/vta-ask/0.1`
+  const AGENT = {} as never
+  // Each scan is its own screen: the scan id is new each time, and nothing else may differ.
+  const withoutScanId = (calls: unknown[][]) =>
+    JSON.parse(JSON.stringify(calls).replace(/"scanId":"[^"]+"/g, '"scanId":"*"'))
+  /** The main scanner's route for `text`: its entry, and its route to the screen (utils/helpers.ts). */
+  const mainScanner = async (text: string) => {
+    const main = { navigate: jest.fn() }
+    await routeKeyringAgentLink(text, AGENT, (destination) => {
+      const { name, params } = myAgentLinkRoute(destination)
+      main.navigate(name, params)
+    })
+    return main.navigate.mock.calls
+  }
+
+  beforeEach(() => setVtaAskEnabled(true))
+  afterAll(() => setVtaAskEnabled(true))
+
+  it('opens the "which VTA?" screen, with the route and params the main scanner gives it', async () => {
+    const code = vtaAsk()
+    expect(connectRouteOf(code)).toBe('vtaAsk')
+    openConnectFor(navigation as never, code, { fromOwnScan: true, agent: AGENT })
+    const main = await mainScanner(code)
+    expect(main).toHaveLength(1)
+    expect(withoutScanId(navigation.navigate.mock.calls)).toEqual(withoutScanId(main))
+    // The screen it reaches, with the code: VtaAsk, as the main scanner's.
+    expect(JSON.stringify(navigation.navigate.mock.calls[0])).toContain(`"screen":"${Screens.VtaAsk}"`)
+    expect(JSON.stringify(navigation.navigate.mock.calls[0])).toContain(JSON.stringify(code))
+    expect(navigation.navigate).not.toHaveBeenCalledWith(Screens.ConnectAgent, expect.anything())
+  })
+
+  it('pasted too, and a code that waited for the tab is dropped for it', () => {
+    openAgentCode(BASE, outside, 'outside')
+    openConnectFor(navigation as never, ` ${vtaAsk()} `, { agent: AGENT })
+    expect(navigation.navigate).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(navigation.navigate.mock.calls[0])).toContain(`"screen":"${Screens.VtaAsk}"`)
+    expect(heldAgentCode()).toBeUndefined()
+  })
+
+  it.each([
+    ['a real pairing code', BASE, Screens.ConnectAgent],
+    ['an HCP connect code', HCP, Screens.HcpConnect],
+  ])('control: %s still takes its own path', (_what, code, screen) => {
+    expect(connectRouteOf(code)).not.toBe('vtaAsk')
+    openConnectFor(navigation as never, code, { agent: AGENT })
+    expect(navigation.navigate.mock.calls).toEqual([[screen, { link: code }]])
+  })
+
+  it('control: with the "which VTA?" switch off, the main scanner does not open it either, and it takes the base path', async () => {
+    setVtaAskEnabled(false)
+    const code = vtaAsk()
+    await expect(mainScanner(code)).rejects.toThrow()
+    expect(connectRouteOf(code)).toBe('base')
+    openConnectFor(navigation as never, code, { agent: AGENT })
+    expect(navigation.navigate.mock.calls).toEqual([[Screens.ConnectAgent, { link: code }]])
+  })
+  it('without the agent yet: it waits, never takes the base path, and opens once the agent is ready', async () => {
+    const code = vtaAsk()
+    openConnectFor(navigation as never, code)
+    expect(navigation.navigate).not.toHaveBeenCalled()
+    openWaitingVtaAsk(undefined)
+    expect(navigation.navigate).not.toHaveBeenCalled()
+    openWaitingVtaAsk(AGENT)
+    expect(withoutScanId(navigation.navigate.mock.calls)).toEqual(withoutScanId(await mainScanner(code)))
+    // Once: nothing waits after it opened.
+    openWaitingVtaAsk(AGENT)
+    expect(navigation.navigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('control: a code read after the waiting one replaces it', () => {
+    openConnectFor(navigation as never, vtaAsk())
+    openConnectFor(navigation as never, BASE)
+    openWaitingVtaAsk(AGENT)
+    expect(navigation.navigate.mock.calls).toEqual([[Screens.ConnectAgent, { link: BASE }]])
+  })
+
+  it("a code the main scanner's entry refuses says so, in the main scanner's words, and opens nothing", async () => {
+    const show = jest.mocked(Toast.show)
+    show.mockClear()
+    const refused = jest
+      .spyOn(vtiLinks, 'routeKeyringAgentLink')
+      .mockRejectedValue(new KeyringLinkError('This code has expired. Ask for a new one.'))
+    try {
+      openConnectFor(navigation as never, vtaAsk(), { agent: AGENT })
+      await act(async () => undefined)
+      expect(refused).toHaveBeenCalledTimes(1)
+      expect(navigation.navigate).not.toHaveBeenCalled()
+      expect(show).toHaveBeenCalledTimes(1)
+      expect(show.mock.calls[0][0]).toMatchObject({ type: 'warn', text2: 'This code has expired. Ask for a new one.' })
+    } finally {
+      refused.mockRestore()
+    }
+  })
+
+  it('control: a code the entry opens shows no such words', async () => {
+    const show = jest.mocked(Toast.show)
+    show.mockClear()
+    openConnectFor(navigation as never, vtaAsk(), { agent: AGENT })
+    await act(async () => undefined)
+    expect(navigation.navigate).toHaveBeenCalledTimes(1)
+    expect(show).not.toHaveBeenCalled()
+  })
 })

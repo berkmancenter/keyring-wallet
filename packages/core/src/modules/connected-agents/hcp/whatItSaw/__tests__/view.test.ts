@@ -533,3 +533,66 @@ describe('hcpWhatItSawView', () => {
     })
   })
 })
+
+describe('hcpWhatItSawView: reads that look the same', () => {
+  const NOTE = (n: number) => `urn:uuid:6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c${String(n).padStart(2, '0')}`
+  const read = (timestamp: string, entries: number[] = [], category = 'general_preferences') =>
+    auditEvent('context.read', timestamp, {
+      categories: [category],
+      purpose: PERSONALISATION,
+      disclosed: entries.map((n) => ({ entryId: NOTE(n), version: 1, useUntil: '2026-11-27T11:05:00.000Z' })),
+    })
+  const rowsOf = async (events: unknown[]) =>
+    asView(hcpWhatItSawView(AGENT, await auditUnchecked(events), await summaryOf(), NOW)).rows
+
+  it('two reads of one title in one minute are read 1 of 2 (the older) and read 2 of 2, with their note counts', async () => {
+    const rows = await rowsOf([read('2026-11-27T07:52:10.000Z', [1, 2]), read('2026-11-27T07:52:40.000Z', [3])])
+    // Newest first, as always.
+    expect(rows.map((r) => ('clash' in r ? r.clash : undefined))).toEqual([
+      { n: 2, of: 2, noteCount: 1 },
+      { n: 1, of: 2, noteCount: 2 },
+    ])
+  })
+
+  it('no note count when a clashing read named no note', async () => {
+    const rows = await rowsOf([read('2026-11-27T07:52:10.000Z'), read('2026-11-27T07:52:40.000Z')])
+    expect(rows.map((r) => ('clash' in r ? r.clash : undefined))).toEqual([
+      { n: 2, of: 2 },
+      { n: 1, of: 2 },
+    ])
+  })
+
+  it('three in a minute are 1 of 3 to 3 of 3', async () => {
+    const rows = await rowsOf([
+      read('2026-11-27T07:52:01.000Z'),
+      read('2026-11-27T07:52:02.000Z'),
+      read('2026-11-27T07:52:03.000Z'),
+    ])
+    expect(rows.map((r) => ('clash' in r ? r.clash?.n : undefined))).toEqual([3, 2, 1])
+  })
+
+  // controls: nothing is marked when the rows can already be told apart.
+  it('control: another minute, another category, or a lone read is not marked', async () => {
+    const rows = await rowsOf([
+      read('2026-11-27T07:52:10.000Z'),
+      read('2026-11-27T07:53:10.000Z'),
+      read('2026-11-27T07:53:20.000Z', [], 'work_context'),
+    ])
+    for (const r of rows) expect('clash' in r).toBe(false)
+  })
+
+  it('control: Connected and Revoked rows at one minute are never marked', async () => {
+    const rows = await rowsOf([
+      auditEvent('grant.issued', '2026-11-27T07:52:10.000Z'),
+      auditEvent('grant.issued', '2026-11-27T07:52:20.000Z'),
+    ])
+    for (const r of rows) expect('clash' in r).toBe(false)
+  })
+
+  it('says the hint in each language', () => {
+    const line = { key: 'WhatItSawReadNth' as const, params: { n: 1, of: 2 } }
+    expect(hcpWhatItSawText(line, 'en')).toBe('Same minute: read 1 of 2')
+    expect(hcpWhatItSawText(line, 'fr')).toBe('Même minute : lecture 1 sur 2')
+    expect(hcpWhatItSawText(line, 'ptBr')).toBe('Mesmo minuto: leitura 1 de 2')
+  })
+})

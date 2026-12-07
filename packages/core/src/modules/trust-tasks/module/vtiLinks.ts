@@ -249,7 +249,7 @@ function sharedConnectToOpen(text: string): boolean {
  * Whether a trigger link opens the "which VTA?" screen: only with its switch on (the reader does not know the flow
  * otherwise), and only for a link the reader accepts. Read offline; nothing is sent until the person taps Yes.
  */
-function vtaAskToOpen(text: string): boolean {
+export function vtaAskToOpen(text: string): boolean {
   if (!isVtaAskEnabled()) return false
   const action = triggerAction(readTrigger(text))
   return action.kind === 'proceed' && action.flow === 'vta-ask'

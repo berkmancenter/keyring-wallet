@@ -41,6 +41,9 @@ export type WhatItSawCopyKey =
   | 'WhatItSawNoteDeleted'
   | 'WhatItSawNoteFailed'
   | 'WhatItSawShowAll'
+  | 'WhatItSawReadNth'
+  | 'WhatItSawNotesOne'
+  | 'WhatItSawNotesMany'
 
 /** The refusal: the same read fails the same way every time, so it never offers another attempt. */
 export const WHAT_IT_SAW_REFUSAL_KEYS = ['WhatItSawRefused'] as const satisfies readonly WhatItSawCopyKey[]
@@ -192,6 +195,26 @@ export const WHAT_IT_SAW_COPY: Record<
     en: 'Show all',
     fr: 'Tout afficher',
     ptBr: 'Mostrar tudo',
+    source: 'PROPOSED',
+  },
+  // On a read row that shares its title and minute with another read (a site that asked twice in one visit): which one
+  // of them this is, and how many notes it read. The question itself never reaches the VTA, so it is not said.
+  WhatItSawReadNth: {
+    en: 'Same minute: read {{n}} of {{of}}',
+    fr: 'Même minute : lecture {{n}} sur {{of}}',
+    ptBr: 'Mesmo minuto: leitura {{n}} de {{of}}',
+    source: 'PROPOSED',
+  },
+  WhatItSawNotesOne: {
+    en: '1 note read',
+    fr: '1 note lue',
+    ptBr: '1 nota lida',
+    source: 'PROPOSED',
+  },
+  WhatItSawNotesMany: {
+    en: '{{count}} notes read',
+    fr: '{{count}} notes lues',
+    ptBr: '{{count}} notas lidas',
     source: 'PROPOSED',
   },
 }

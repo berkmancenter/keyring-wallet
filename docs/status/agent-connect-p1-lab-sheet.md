@@ -479,7 +479,8 @@ Each row has the same fields. "Merged" lists only pull requests merged into `fea
 - **Merged:** #1169 (the vectors with `source`), #1123.
 - **Missing:** the plugin's gate in RM4; the readers. Merged since `751580918`: the gate's room conditions, fb-P1h
   (#1199, the re-created #1167).
-- **Status:** Not done.
+- **Status:** Partly done: the fixed reply (`others-reply.json`) is `{ "reviewed": "2026-12-06" }` for fr and pt-br, on the
+  maintainer's note that both were approved that day with neither text changed. The other fr and pt-br strings stay PROPOSED.
 
 ### L19. The P1 screens walked and screenshotted, as step 10a does
 

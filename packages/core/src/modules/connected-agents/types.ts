@@ -8,6 +8,7 @@
  */
 
 import type { AgentPurpose } from './pairing'
+import type { HostClaim } from './hostClaim'
 
 /**
  * A row's status, in §6's order: "Connected" (a persistent agent), "Connected until <time>" (a temporary one),
@@ -156,6 +157,13 @@ export type AgentConnection = {
    * only: nothing else of the old record is kept (`driver.ts`).
    */
   previousRevokedAt?: string
+  /**
+   * What the agent last said it runs on: the `host` member of its heartbeat at 1.1 (`hostClaim.ts`). Display only, its
+   * own claim, never used to decide anything. `chat/control.ts` stores it cleaned (`readHostClaim`) from a heartbeat at
+   * 1.1, and a newer heartbeat without a usable `host` (at 1.0 or 1.1) clears it. Keyring cleans it again when it is
+   * drawn, so whatever a record holds is read through `readHostClaim`.
+   */
+  hostClaim?: HostClaim
 }
 
 /**
@@ -207,4 +215,6 @@ export type AgentView = {
    * row shares, so two agents of one name can be told apart.
    */
   createdAt?: string
+  /** What the agent says it runs on, cleaned (`hostClaim.ts`): display only. Absent when it said nothing drawable. */
+  hostClaim?: HostClaim
 }

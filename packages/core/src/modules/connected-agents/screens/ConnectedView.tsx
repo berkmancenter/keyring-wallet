@@ -85,7 +85,7 @@ export interface ConnectedViewProps {
   until?: string
   /**
    * A line drawn in place of "Connected until <time>." when there is no `until`: the memory-access Done says how long
-   * ("Connected for 2 hours") until the grant's own end is known. Left out, as before: the base Done never passes it.
+   * ("<name> can read your profile for 2 hours") until the grant's own end is known. Left out, as before: the base Done never passes it.
    */
   untilLine?: string
   /**

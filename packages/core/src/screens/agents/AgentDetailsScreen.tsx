@@ -702,6 +702,7 @@ const AgentDetailsScreen: React.FC<AgentDetailsScreenProps> = ({ navigation, rou
     <AgentDetailsView
       {...p1}
       profileAccess={profileAccess}
+      hostClaim={agent.hostClaim}
       agent={{ ...row, ownerName: ownerName ?? agent.ownerName ?? '' }}
       counts={counts}
       warnAbove={MEMORY_COUNT_WARNING}
