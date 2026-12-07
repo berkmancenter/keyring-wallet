@@ -15,6 +15,7 @@ import { AGENT_COLORS } from '../components/agentStyle'
 import MemoryAccessNotice, { NoticeMemory } from '../components/MemoryAccessNotice'
 
 import { AgentRowData, rowActions } from './AgentListView'
+import type { HostClaim } from '../hostClaim'
 
 /** One memory's count, read once when the details open (§3.15, step 7.7); never on a timer. */
 export type MemoryCountData = {
@@ -110,6 +111,11 @@ export interface AgentDetailsViewProps {
    * neither, nothing is drawn.
    */
   profileAccess?: ProfileAccessData
+  /**
+   * What the agent says it runs on (`hostClaim.ts`): "It says it runs on <model> (<product>)." under the header, or
+   * "It says it runs on <product>." with no model. Its own claim, so the words say so; display only. Absent, no line.
+   */
+  hostClaim?: HostClaim
 }
 
 export type { AgentActionLine, AgentActionLineKey, AgentActionName } from '../components/AgentActionNotice'
@@ -190,6 +196,7 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
   namesFailed,
   onRetryNames,
   profileAccess,
+  hostClaim,
 }) => {
   const { t } = useTranslation()
   // Each pending memory has its own "Try again": the phone check's line is drawn under the one that was pressed.
@@ -251,6 +258,13 @@ const AgentDetailsView: React.FC<AgentDetailsViewProps> = ({
           ) : null}
           {handle ? (
             <ThemedText style={styles.mention}>{t('ConnectedAgents.MentionInRooms', { handle, ...RAW })}</ThemedText>
+          ) : null}
+          {hostClaim ? (
+            <ThemedText style={styles.small} testID={testIdWithKey('AgentDetailsHostClaim')}>
+              {hostClaim.model
+                ? t('ConnectedAgents.RunsOnModel', { model: hostClaim.model, product: hostClaim.product, ...RAW })
+                : t('ConnectedAgents.RunsOn', { product: hostClaim.product, ...RAW })}
+            </ThemedText>
           ) : null}
           <View style={{ paddingTop: 4 }}>{chip}</View>
         </View>

@@ -121,6 +121,7 @@
     "AgentDetailsCountWarning": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsExtend": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsExtendLine": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
+    "AgentDetailsHostClaim": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsKeepConnected": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsKeepConnectedHelper": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],
     "AgentDetailsKeepConnectedLine": ["src/modules/connected-agents/screens/AgentDetailsView.tsx"],

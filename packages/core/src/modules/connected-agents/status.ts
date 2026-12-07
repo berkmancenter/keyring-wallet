@@ -5,7 +5,9 @@
  * @module connected-agents/status
  */
 
+import { readHostClaim } from './hostClaim'
 import { belongsToOtherVta } from './revoke'
+import type { HostClaim } from './hostClaim'
 import type { AgentConnection, AgentStatus, AgentView, MemoryRef } from './types'
 
 /** What the last reconcile learned about the agent; absent when none has run since the app started. */
@@ -126,7 +128,14 @@ export function viewOf(
     ...(belongsToOtherVta(record, opts.vtaDid) ? { otherVta: true } : {}),
     ...((record.rooms ?? []).length > 0 ? { hasRooms: true } : {}),
     ...(record.createdAt ? { createdAt: record.createdAt } : {}),
+    ...withHostClaim(record.hostClaim),
   }
+}
+
+/** The agent's claim of what it runs on, read again through `readHostClaim`: a record is never trusted to hold it clean. */
+const withHostClaim = (raw: unknown): { hostClaim?: HostClaim } => {
+  const hostClaim = readHostClaim(raw)
+  return hostClaim ? { hostClaim } : {}
 }
 
 /** The contacts source for `ListContacts` (§3.14, #1060 finding 10): agents with access, sorted by name. */

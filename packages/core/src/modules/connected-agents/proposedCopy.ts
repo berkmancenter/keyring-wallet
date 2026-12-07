@@ -185,6 +185,9 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   DeleteItemBodyAgents:
     "step 7.31 part 3 (12-05): the item delete's body, after D68; §6's earlier body named sites and tools, which read no memory",
   MemoryItemDeleteFailed: 'step 7.31 part 3 (12-05): an item delete that did not go through; the item stays listed',
+  RunsOn:
+    "heartbeat 1.1 (12-06): the agent's own claim of what it runs on, on its details; display only, its words say it is the agent's",
+  RunsOnModel: 'heartbeat 1.1 (12-06): as above, with the model',
 }
 
 /**
