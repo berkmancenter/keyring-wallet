@@ -23,7 +23,8 @@
  * AGENT_NAME (default "Lab agent"), GRANTER_DID or ADMIN_SEED_FILE and VTA_BASE_URL (the granter, above), DEVICE_PIN
  * with USE_PIN_AT ("x,y": the system prompt's Use PIN button, lib/fingerprint.mjs pinCommands) to answer the prompt
  * with the device PIN first and touch the fingerprint only if it stays up (lab.config.json emulator.promptAnswer), and
- * the harness's usual ones (APPIUM_PORT, E2E_RUN_DIR, E2E_APP_ID).
+ * the harness's usual ones (APPIUM_PORT, E2E_RUN_DIR, E2E_APP_ID). PAIR_FORCE=1 runs `pair --force`, as after a reset
+ * when the home still holds a finished pairing (the classroom leg's pair-force-ok): it replaces that pairing.
  *
  * Output: `LAB-PAIR <json>` on its last line and pair-result.json in the run directory, with the terminal's text in
  * pair-terminal.txt. Exit 0 paired; 3 when the pairing waits on the local lab community (the phone holds no persona,
@@ -55,9 +56,10 @@ const FINGER = process.env.FINGER || "1";
 const AGENT_NAME = process.env.AGENT_NAME || "Lab agent";
 const DEVICE_PIN = process.env.DEVICE_PIN || "";
 const USE_PIN_AT = process.env.USE_PIN_AT ? process.env.USE_PIN_AT.split(",").map(Number) : null;
+const FORCE = process.env.PAIR_FORCE === "1";
 const GRANTER = { given: process.env.GRANTER_DID || "", adminSeedFile: process.env.ADMIN_SEED_FILE || "", baseUrl: process.env.VTA_BASE_URL || "" };
 
-const result = { outcome: "failed", numberAsked: null, numberTyped: null, flow: null, granterDid: null, granterSource: null, notes: [] };
+const result = { outcome: "failed", numberAsked: null, numberTyped: null, flow: null, granterDid: null, granterSource: null, force: FORCE, notes: [] };
 let terminal = "";
 let pairProc;
 
@@ -120,12 +122,12 @@ async function findGranter() {
 
 /**
  * Start the plugin's `pair`, as typed at a terminal; it asks for the VTA's DID again, and is answered as a person would.
- * The one flag beyond `--vta-did` is the declared granter (D51), when there is one.
+ * The flags beyond `--vta-did` are the declared granter (D51), when there is one, and `--force` with PAIR_FORCE=1.
  */
 function startPair(granterDid) {
   mkdirSync(PAIR_HOME, { recursive: true });
   const env = pluginEnv(PAIR_HOME);
-  const p = spawn(PAIR_BIN, ["pair", "--vta-did", VTA_DID].concat(granterArgs(granterDid)), { env, stdio: ["pipe", "pipe", "pipe"] });
+  const p = spawn(PAIR_BIN, ["pair", ...(FORCE ? ["--force"] : []), "--vta-did", VTA_DID].concat(granterArgs(granterDid)), { env, stdio: ["pipe", "pipe", "pipe"] });
   let answered = false;
   const take = (chunk) => {
     terminal += chunk.toString();

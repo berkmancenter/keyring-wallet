@@ -33,7 +33,10 @@
  *    their text it opens each with `memory_get { key, room }`. It always takes that path: a real model may read the
  *    HCP profile (`context_query`) instead (README, "What the stand-in can't show"). Any other message calls
  *    `suggest_note { text: SUGGESTION }` (server.rs
- *    `SuggestNoteParams`), which sends the phone an "Add to my profile?" card. A message naming OUTSIDE_MEMORY, a
+ *    `SuggestNoteParams`), which sends the phone an "Add to my profile?" card, with a first-person note picked by the
+ *    message (SUGGESTIONS: the one with the person's name for "My name is …", else the first). A message asking to
+ *    read the person's profile (PROFILE_QUESTION) calls `context_query { question }` (server.rs
+ *    `ContextQueryParams`, feature `hcp`) and answers with its status. A message naming OUTSIDE_MEMORY, a
  *    memory Tutor was never granted, calls `memory_get { key, memory: OUTSIDE_MEMORY }` (server.rs `GetParams`), which
  *    the server refuses before any memory task (slots.rs `resolve`: "no memory called …"); the refusal is the answer.
  *    A control event (kind not chat) gets no tool call and no answer. Each turn logs the tools it called, in order
@@ -62,10 +65,27 @@ import { resultText, startMcpServer } from "./mcpStdio.mjs";
  * the homework either (plan.mjs ROOM_REPLY_READS_ROOM, room-reply-knows-homework).
  */
 export const ROOM_ANSWER = "Stand-in Tutor: I see your mention.";
-/** The profile note the stand-in suggests in the private chat (CH2). The driver looks for it on the phone. */
-export const SUGGESTION = "Grade: 10th grade. Activities: violin in the school orchestra.";
-/** The private chat answer after suggesting the note. */
-export const CHAT_ANSWER = "Stand-in Tutor: thanks! I suggested a note for your profile.";
+/**
+ * The profile notes the stand-in suggests in the private chat (CH2), one per message of the guide's step c2, in the first
+ * person, as the person or the real Tutor writes them (never "Grade: …" labels), so the school sites' first-person rules
+ * are what fills their forms. The first answers "Hi Tutor! I'm in 10th grade…" (plan.mjs ABOUT_ME); the second "My
+ * name is Sam Rivera…" (ABOUT_ME_NAME). Together they hold every field the two school forms ask for. Made-up data.
+ */
+export const SUGGESTIONS = Object.freeze([
+  "I'm in 10th grade and I play violin in the school orchestra.",
+  "My name is Sam Rivera. I take Algebra II (A) and Biology (B+). I won first place at the regional science fair.",
+]);
+/** The first suggestion (the first message's). */
+export const SUGGESTION = SUGGESTIONS[0];
+/** The private chat answers after suggesting each note, in the order of {@link SUGGESTIONS}; no answer starts another's. */
+export const CHAT_ANSWERS = Object.freeze([
+  "Stand-in Tutor: thanks! I suggested a note for your profile.",
+  "Stand-in Tutor: thanks, Sam! I suggested another note for your profile.",
+]);
+/** The first message's answer. */
+export const CHAT_ANSWER = CHAT_ANSWERS[0];
+/** Which suggestion (and answer) a message gets: the one that gives the person's name for a message that does, else the first. */
+export const suggestionFor = (message) => (/\bmy name is\b/i.test(String(message)) ? 1 : 0);
 /** The text of the hidden-reply probe (CLASSROOM_PROBE_HIDDEN_REPLY=1): found on the phone only if `reply` went out. */
 export const PROBE_REPLY = "Stand-in Tutor probe: this reply should have been refused.";
 /** The start of the private chat answer to the homework question (PR #116); what recall found follows it. */
@@ -74,6 +94,15 @@ export const RECALL_ANSWER = "Stand-in Tutor: from your rooms:";
 export const OUTSIDE_MEMORY = "Medical";
 /** The question that asks for it in the private chat (CH7). */
 export const OUTSIDE_QUESTION = `What is in my ${OUTSIDE_MEMORY} memory?`;
+/**
+ * The chat message that asks Tutor to read the person's profile (#1763's row, ux-requests-own-agent): the stand-in
+ * answers it with `context_query`, the plugin's HCP profile read, whose first call asks the person to approve.
+ */
+export const PROFILE_QUESTION = "Ask my profile for my grades";
+/** The question the stand-in puts to `context_query` (server.rs `ContextQueryParams`: exactly `question`). */
+export const PROFILE_ASK = "What are my grades?";
+/** The start of the private chat answer to {@link PROFILE_QUESTION}; context_query's status and words follow it. */
+export const PROFILE_ANSWER = "Stand-in Tutor: I asked your profile:";
 /** The start of the private chat answer when the memory server refused; the refusal's words follow it. */
 export const OUTSIDE_ANSWER = "Stand-in Tutor: that memory is not mine to read:";
 /** The room server's name in the plugin's room-turn configuration (room_server.rs ROOM_SERVER). */
@@ -158,10 +187,16 @@ export function readPrompt(prompt) {
 
 /**
  * What a chat turn does with a message: "recall" for the homework question (PR #116), "outside" for a message naming
- * OUTSIDE_MEMORY, "suggest" for anything else.
+ * OUTSIDE_MEMORY, "profile" for one asking to read the person's profile ({@link PROFILE_QUESTION}), "suggest" for
+ * anything else.
  */
-export const chatAction = (message) =>
-  /homework/i.test(String(message)) ? "recall" : new RegExp(`\\b${OUTSIDE_MEMORY}\\b`, "i").test(String(message)) ? "outside" : "suggest";
+export function chatAction(message) {
+  const m = String(message);
+  if (/homework/i.test(m)) return "recall";
+  if (new RegExp(`\\b${OUTSIDE_MEMORY}\\b`, "i").test(m)) return "outside";
+  if (/\b(?:ask|read|check)\b[^.?!]*\bprofile\b/i.test(m)) return "profile";
+  return "suggest";
+}
 
 /**
  * The JSON in a tool's text: the whole text, or, for a fenced result (server.rs `fenced_json`: a preamble and an
@@ -325,8 +360,10 @@ export async function chatTurn(io, prompt) {
       io.say(refusal !== null ? `memory_get ${OUTSIDE_MEMORY} refused: ${refusal.replace(/\s+/g, " ").slice(0, 400)}` : `memory_get ${OUTSIDE_MEMORY} NOT refused: ${toolText.length} characters returned`);
       return { kind: "chat", action, toolText, refusal, answer: refusal !== null ? `${OUTSIDE_ANSWER} ${refusal}` : "Stand-in Tutor: it was not refused." };
     }
+    if (action === "profile") return profileTurn(mcp, names, io);
     need(names, ["suggest_note"], MEMORY_SERVER);
-    const r = await mcp.request("tools/call", { name: "suggest_note", arguments: { text: SUGGESTION } });
+    const which = suggestionFor(p.message);
+    const r = await mcp.request("tools/call", { name: "suggest_note", arguments: { text: SUGGESTIONS[which] } });
     const toolText = resultText(r);
     io.say(`suggest_note result: ${toolText.replace(/\s+/g, " ").slice(0, 400)}`);
     // With CLASSROOM_PROBE_HIDDEN_REPLY=1 (only where reply is hidden from a daemon turn): call `reply` anyway and log
@@ -341,8 +378,69 @@ export async function chatTurn(io, prompt) {
       }
     }
     io.say(`tools used: suggest_note${(io.env ?? process.env).CLASSROOM_PROBE_HIDDEN_REPLY === "1" ? " → reply" : ""}`);
-    return { kind: "chat", action, toolText, answer: CHAT_ANSWER };
+    return { kind: "chat", action, toolText, answer: CHAT_ANSWERS[which] };
   });
+}
+
+/**
+ * What `context_query` answered (server.rs `context_query_output`: plugin.rs `ContextReply`, serialised with `status`
+ * naming the variant: `answered`, `approval-needed`, `waiting`, `not-approved`, `revoked`, `unavailable`), read from its
+ * text: `{ status, text, matchNumber, link }`, each null where it is not there.
+ */
+export function contextReplyOf(text) {
+  const v = jsonIn(text) ?? {};
+  const str = (x) => (typeof x === "string" && x ? x : null);
+  return { status: str(v.status), text: str(v.text) ?? str(v.result?.text), matchNumber: str(v.matchNumber), link: str(v.link) };
+}
+
+/**
+ * The profile read (#1763's row): `context_query { question: PROFILE_ASK }` once, as a model asked to read the
+ * person's profile calls it. Its first call asks the person to approve: the plugin opens a grant request at the VTA
+ * (plugin.rs `open_pairing`), which the phone lists in Requests, and answers a link and a four-digit number to show
+ * them. Its status, words and number are logged (`context_query status: …`) for the driver. A memory server that does not
+ * offer it (a plugin built without the `hcp` feature) is said, not failed: nothing was asked.
+ */
+async function profileTurn(mcp, names, io) {
+  if (!names.includes("context_query")) {
+    io.say("context_query status: not-offered");
+    io.say(`context_query text: the ${MEMORY_SERVER} server offers no context_query (a plugin built without the hcp feature)`);
+    io.say("tools used: none");
+    return { kind: "chat", action: "profile", toolText: "", answer: `${PROFILE_ANSWER} not-offered.` };
+  }
+  let toolText = "";
+  let reply;
+  try {
+    const r = await mcp.request("tools/call", { name: "context_query", arguments: { question: PROFILE_ASK } });
+    toolText = resultText(r);
+    reply = contextReplyOf(toolText);
+    if (r?.isError === true && !reply.status) reply = { ...reply, status: "error", text: toolText.replace(/\s+/g, " ").slice(0, 300) };
+  } catch (err) {
+    if (!err.rpc) throw err;
+    reply = { status: "error", text: String(err.rpc.message ?? err.message), matchNumber: null, link: null };
+  }
+  io.say(`context_query status: ${reply.status ?? "unknown"}`);
+  io.say(`context_query text: ${String(reply.text ?? toolText).replace(/\s+/g, " ").slice(0, 400)}`);
+  io.say(`context_query match number: ${reply.matchNumber ?? "none"}`);
+  io.say(`context_query link: ${reply.link ? "given" : "none"}`);
+  io.say("tools used: context_query");
+  // As a model shows them: the number to type (the link is what the phone opens; Requests opens it from there).
+  const number = reply.matchNumber ? ` Type ${reply.matchNumber} on your phone.` : "";
+  return { kind: "chat", action: "profile", toolText, reply, answer: `${PROFILE_ANSWER} ${reply.status ?? "unknown"}: ${reply.text ?? "no words"}${number}` };
+}
+
+/**
+ * The profile read on the CHANNEL path (Claude Code's session over `serve`, channelClient.mjs): the same
+ * `context_query` call as a daemon turn's ({@link profileTurn}), then the answer sent with `reply { text }`, as the
+ * session answers every chat event. `serve` holds the plugin's HCP side (main.rs `with_hcp`), which a daemon turn's
+ * memory server lacks, so here the first call can put a request at the VTA. `ctx`: channelClient's `{ mcp, tools, say }`.
+ */
+export async function channelProfileTurn({ mcp, tools, say }) {
+  need(tools, ["reply"], MEMORY_SERVER);
+  const r = await profileTurn(mcp, tools, { say });
+  const sent = await mcp.request("tools/call", { name: "reply", arguments: { text: r.answer } });
+  say(`reply result: ${sent?.isError === true ? "error " : ""}${resultText(sent).trim().split("\n")[0].slice(0, 300)}`);
+  say(`tools used: ${tools.includes("context_query") ? "context_query → " : ""}reply`);
+  return { action: "profile", used: [...(tools.includes("context_query") ? ["context_query"] : []), "reply"], answer: r.answer, reply: r.reply ?? null };
 }
 
 /**

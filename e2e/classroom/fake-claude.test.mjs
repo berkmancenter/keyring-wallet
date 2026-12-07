@@ -9,7 +9,35 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { answerable, CHAT_ANSWER, chatAction, contextOf, countOf, OUTSIDE_QUESTION, inboxEvents, MEMORY_SERVER, parseArgs, pickServer, readPrompt, recallTexts, RECALL_ANSWER, ROOM_ANSWER, ROOM_SERVER, SUGGESTION, turnKind, UNREADABLE } from "./fake-claude.mjs";
+import {
+  answerable,
+  CHAT_ANSWER,
+  CHAT_ANSWERS,
+  channelProfileTurn,
+  chatAction,
+  contextOf,
+  contextReplyOf,
+  countOf,
+  OUTSIDE_QUESTION,
+  inboxEvents,
+  MEMORY_SERVER,
+  parseArgs,
+  pickServer,
+  PROFILE_ANSWER,
+  PROFILE_ASK,
+  PROFILE_QUESTION,
+  readPrompt,
+  recallTexts,
+  RECALL_ANSWER,
+  ROOM_ANSWER,
+  ROOM_SERVER,
+  SUGGESTION,
+  SUGGESTIONS,
+  suggestionFor,
+  turnKind,
+  UNREADABLE,
+} from "./fake-claude.mjs";
+import { ABOUT_ME, ABOUT_ME_NAME, ROOM_QUESTION } from "./plan.mjs";
 import { lineReader, resultText } from "./mcpStdio.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -168,7 +196,7 @@ const HOMEWORK = "Homework: read chapter 3 and answer questions 1-5 by Friday.";
 const chatPrompt = (message, kind = "keyring/agent/chat/1.0") =>
   `This is a message from the user's Keyring app, verified as theirs. …\n\nkind: ${kind}\nsenderRole: owner\nfromDid: did:key:z6MkOwnerChat\n\n<<<\n${message}\n>>>\n`;
 
-function runChat(t, { message, kind, tools = "suggest_note,memory_recall", recall } = {}) {
+function runChat(t, { message, kind, tools = "suggest_note,memory_recall", recall, context } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "fake-claude-chat-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const log = path.join(dir, "server.jsonl");
@@ -180,7 +208,13 @@ function runChat(t, { message, kind, tools = "suggest_note,memory_recall", recal
         [MEMORY_SERVER]: {
           command: process.execPath,
           args: [SERVER, "memory-bridge", "--config", path.join(dir, "config.json")],
-          env: { VTA_AGENT_MEMORY_ROLE: "daemon-turn", FAKE_ROOM_LOG: log, FAKE_ROOM_TOOLS: tools, ...(recall ? { FAKE_RECALL: JSON.stringify(recall) } : {}) },
+          env: {
+            VTA_AGENT_MEMORY_ROLE: "daemon-turn",
+            FAKE_ROOM_LOG: log,
+            FAKE_ROOM_TOOLS: tools,
+            ...(recall ? { FAKE_RECALL: JSON.stringify(recall) } : {}),
+            ...(context ? { FAKE_CONTEXT: JSON.stringify(context) } : {}),
+          },
         },
       },
     }),
@@ -201,6 +235,55 @@ test("a chat turn about the person: suggest_note { text } once, and stdout is th
   assert.deepEqual(calls.filter((c) => c.name).map((c) => [c.name, c.arguments]), [["suggest_note", { text: SUGGESTION }]]);
   assert.match(homeLog, /suggest_note result: Suggested to the person/);
   assert.match(homeLog, / tools used: suggest_note$/m);
+});
+
+test("guide step c2: the second message (the person's name) gets the second first-person note, and its own answer", (t) => {
+  // The guide's two messages, in its words; each gets its own note, written as the person would ("I …", "My name is …").
+  assert.equal(ABOUT_ME, "Hi Tutor! I'm in 10th grade and I play violin in the school orchestra.");
+  assert.equal(ABOUT_ME_NAME, "My name is Sam Rivera. I take Algebra II (A) and Biology (B+), and I won first place at the regional science fair.");
+  const { r, calls, homeLog } = runChat(t, { message: ABOUT_ME_NAME });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${CHAT_ANSWERS[1]}\n`);
+  assert.deepEqual(calls.filter((c) => c.name).map((c) => [c.name, c.arguments]), [["suggest_note", { text: SUGGESTIONS[1] }]]);
+  assert.match(homeLog, / tools used: suggest_note$/m);
+  assert.deepEqual([suggestionFor(ABOUT_ME), suggestionFor(ABOUT_ME_NAME)], [0, 1]);
+  // First person, never a label ("Grade: …"), so the school sites' first-person rules fill the forms.
+  for (const note of SUGGESTIONS) {
+    assert.match(note, /^(I'm|My name is) /);
+    assert.doesNotMatch(note, /\b(Name|Grade|Courses|Activities|Awards):/);
+  }
+  // The driver waits for each answer by its start: neither may start the other.
+  assert.ok(!CHAT_ANSWERS[1].startsWith(CHAT_ANSWERS[0]) && !CHAT_ANSWERS[0].startsWith(CHAT_ANSWERS[1]));
+});
+
+test("#1763: a message asking to read the profile calls context_query { question } once; its status and number are logged", (t) => {
+  const tools = "suggest_note,memory_recall,context_query";
+  // A daemon turn's memory server has no HCP side (turn_memory.rs serves MemoryMcp::new, with no with_hcp): the
+  // default answer. Nothing reaches the phone, and the log says so.
+  const none = runChat(t, { message: PROFILE_QUESTION, tools });
+  assert.equal(none.r.status, 0, none.r.stderr);
+  assert.deepEqual(none.calls.filter((c) => c.name).map((c) => [c.name, c.arguments]), [["context_query", { question: PROFILE_ASK }]]);
+  assert.equal(none.r.stdout, `${PROFILE_ANSWER} unavailable: This agent has no HCP Context Client.\n`);
+  assert.match(none.homeLog, / context_query status: unavailable$/m);
+  assert.match(none.homeLog, / context_query text: This agent has no HCP Context Client\.$/m);
+  assert.match(none.homeLog, / tools used: context_query$/m);
+  // Where the plugin has an HCP side (serve), the first call asks for the person's approval: a link and a number.
+  const approval = { status: "approval-needed", text: "The person must approve this on their phone…", link: "https://link.trustoverip.org/t#_from=did:key:z6Mk&_id=0&_type=/vti/flow/hcp-connect/0.1", matchNumber: "4821" };
+  const asked = runChat(t, { message: PROFILE_QUESTION, tools, context: approval });
+  assert.equal(asked.r.stdout, `${PROFILE_ANSWER} approval-needed: ${approval.text} Type 4821 on your phone.\n`);
+  assert.match(asked.homeLog, / context_query status: approval-needed$/m);
+  assert.match(asked.homeLog, / context_query match number: 4821$/m);
+  assert.match(asked.homeLog, / context_query link: given$/m);
+  // CONTROL: a plugin built without hcp offers no context_query: nothing is called, the turn still answers, and says so.
+  const off = runChat(t, { message: PROFILE_QUESTION, tools: "suggest_note,memory_recall" });
+  assert.equal(off.r.status, 0, off.r.stderr);
+  assert.equal(off.calls.filter((c) => c.name).length, 0);
+  assert.match(off.homeLog, / context_query status: not-offered$/m);
+  assert.equal(off.r.stdout, `${PROFILE_ANSWER} not-offered.\n`);
+  // contextReplyOf reads each shape; a fenced answer too.
+  assert.deepEqual(contextReplyOf(JSON.stringify(approval)), { status: "approval-needed", text: approval.text, matchNumber: "4821", link: approval.link });
+  assert.deepEqual(contextReplyOf(JSON.stringify({ status: "answered", result: { text: "2 entries" } })), { status: "answered", text: "2 entries", matchNumber: null, link: null });
+  assert.deepEqual(contextReplyOf("not json"), { status: null, text: null, matchNumber: null, link: null });
 });
 
 test("a chat turn about the homework (PR #116): memory_recall over the rooms, and what it returned is in the log and the reply", (t) => {
@@ -255,7 +338,15 @@ test("readPrompt, chatAction, turnKind and recallTexts read what they are given"
   assert.equal(p.senderRole, "owner");
   assert.match(p.message, /line one\nline two/);
   assert.equal(chatAction("What HOMEWORK did my teacher post?"), "recall");
+  // The guide's private room question (5.5) still goes to the room recall.
+  assert.equal(ROOM_QUESTION, "Look in my class room: what homework did my teacher post?");
+  assert.equal(chatAction(ROOM_QUESTION), "recall");
   assert.equal(chatAction("I play violin"), "suggest");
+  assert.equal(chatAction(PROFILE_QUESTION), "profile");
+  // CONTROL: neither of the guide's two messages about the person reads the profile, nor does a mention of it alone.
+  assert.equal(chatAction(ABOUT_ME), "suggest");
+  assert.equal(chatAction(ABOUT_ME_NAME), "suggest");
+  assert.equal(chatAction("Add this to my profile: I like chess"), "suggest");
   assert.equal(chatAction(OUTSIDE_QUESTION), "outside");
   // CONTROL: the word inside another word is not the memory's name.
   assert.equal(chatAction("I like paramedical shows"), "suggest");
@@ -274,4 +365,30 @@ test("readPrompt, chatAction, turnKind and recallTexts read what they are given"
   assert.equal(countOf(JSON.stringify({ count: 0, memories: [] })), 0);
   assert.equal(countOf(JSON.stringify({ results: [1, 2, 3] })), 3);
   assert.equal(countOf("not json"), null);
+});
+
+test("#1763 on the channel path: context_query, then its answer sent with reply; no reply offered fails before any call", async () => {
+  const calls = [];
+  const approval = { status: "approval-needed", text: "Approve on your phone.", link: "https://link.trustoverip.org/t#x", matchNumber: "1234" };
+  const mcp = {
+    request: async (method, params) => {
+      calls.push([params.name, params.arguments]);
+      if (params.name === "context_query") return { content: [{ type: "text", text: JSON.stringify(approval) }] };
+      return { content: [{ type: "text", text: "queued" }] };
+    },
+  };
+  const lines = [];
+  const r = await channelProfileTurn({ mcp, tools: ["context_query", "reply"], say: (l) => lines.push(l) });
+  const answer = `${PROFILE_ANSWER} approval-needed: Approve on your phone. Type 1234 on your phone.`;
+  assert.deepEqual(calls, [
+    ["context_query", { question: PROFILE_ASK }],
+    ["reply", { text: answer }],
+  ]);
+  assert.equal(r.answer, answer);
+  assert.ok(lines.includes("context_query match number: 1234"));
+  assert.equal(lines.at(-1), "tools used: context_query → reply");
+  // CONTROL: a session with no reply tool fails before any call.
+  calls.length = 0;
+  await assert.rejects(channelProfileTurn({ mcp, tools: ["context_query"], say: () => undefined }), /offers no reply/);
+  assert.equal(calls.length, 0);
 });

@@ -76,24 +76,34 @@ export const isEnded = (s) => s?.phase === "ended" && s.ended?.reason === "revok
 export const isUnavailable = (s) => s?.phase === "failed" && /unavailable/i.test(`${s.failure?.code ?? ""} ${s.failure?.words ?? ""}`);
 
 /**
- * The school form filled from the profile (the site's `fields`, school.mjs): every field the school asks for (`wanted`)
- * is there with a value, and that value is in the note it came from. `{ ok, detail }`.
+ * The form is settled: the site has read, and its model (when one is set up, `ai`) is not reading the notes now
+ * (`filling`). Read before this, the rules' form can be replaced by the model's a moment later.
+ */
+export const formSettled = (s) => hasRead(s) && s?.filling !== true;
+
+/**
+ * The school form filled from the profile (the site's `fields`, school.mjs `formOf`): every field the school asks for
+ * (`wanted`) is there with a value, and, for a field the rules filled (`by: "rules"`, or no `by` from an older site),
+ * that value is in the note it came from. A field the model filled (`by: "model"`) may reword its note, so only its
+ * source is checked, by {@link formSources}. A form still being filled (`filling`) fails. `{ ok, detail }`.
  */
 export function formFilled(s, wanted = []) {
   if (!Array.isArray(s?.fields)) return { ok: false, detail: "the site shows no form (its state has no `fields`: is it started as a school?)" };
   const byName = new Map(s.fields.map((f) => [f.name, f]));
   const missing = wanted.filter((w) => !byName.has(w));
   const empty = s.fields.filter((f) => !String(f.value ?? "").trim()).map((f) => f.name);
-  const notFrom = s.fields.filter((f) => f.value && !String(f.source ?? "").includes(f.value)).map((f) => f.name);
+  const notFrom = s.fields.filter((f) => f.value && f.by !== "model" && !String(f.source ?? "").includes(f.value)).map((f) => f.name);
+  const filling = s.filling === true;
   return {
-    ok: s.fields.length > 0 && !missing.length && !empty.length && !notFrom.length,
-    detail: `${s.fields.map((f) => `${f.name} "${String(f.value ?? "").slice(0, 40)}"`).join(" · ")}${missing.length ? ` · not on the form: ${missing.join(",")}` : ""}${empty.length ? ` · empty: ${empty.join(",")}` : ""}${notFrom.length ? ` · not from its note: ${notFrom.join(",")}` : ""}`,
+    ok: s.fields.length > 0 && !missing.length && !empty.length && !notFrom.length && !filling,
+    detail: `${s.fields.map((f) => `${f.name} "${String(f.value ?? "").slice(0, 40)}"${f.by ? ` (${f.by})` : ""}`).join(" · ")}${s.by ? ` · form by ${s.by}` : ""}${missing.length ? ` · not on the form: ${missing.join(",")}` : ""}${empty.length ? ` · empty: ${empty.join(",")}` : ""}${notFrom.length ? ` · not from its note: ${notFrom.join(",")}` : ""}${filling ? " · the model is still filling it" : ""}`,
   };
 }
 
 /**
- * Every field shows its source, and each source is one of the profile notes the run added (`notes`): the form filled
- * from the person's own profile, nothing else. `{ ok, detail }`.
+ * Every field shows its source, and each source is one of the profile notes the run added (`notes`), word for word:
+ * the form filled from the person's own profile, nothing else. This holds for a field the rules filled and for one the
+ * model filled (school.mjs: the model names the note, verbatim, even where it rewords the value). `{ ok, detail }`.
  */
 export function formSources(s, notes = []) {
   const fields = Array.isArray(s?.fields) ? s.fields : [];

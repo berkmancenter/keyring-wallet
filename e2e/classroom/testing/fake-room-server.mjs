@@ -15,6 +15,10 @@
  *   FAKE_ROOM_ARGS_TO  a file its own argv is written to (JSON), so a test sees what it was started with
  *   FAKE_FENCED        "1": memory_recall answers as server.rs `fenced_json` does (preamble, JSON, closing delimiter)
  *   FAKE_MEMORIES      the bound memories' names, comma-separated (default: General)
+ *   FAKE_CONTEXT       what context_query answers, as JSON (default: the daemon turn's answer, "This agent has no HCP
+ *                      Context Client.", as server.rs gives it where no HCP side was set)
+ *
+ * `context_query { question }` (server.rs `ContextQueryParams`, feature `hcp`) takes exactly `question`.
  */
 import { appendFileSync, writeFileSync } from "node:fs";
 
@@ -48,8 +52,15 @@ const schemas = {
     properties: { query: { type: "string" }, type: { type: "string" }, limit: { type: "integer" }, sources: { type: "array" } },
   },
   memory_get: { type: "object", properties: { key: { type: "string" }, history: { type: "boolean" }, room: { type: "string" }, memory: { type: "string" } }, required: ["key"] },
+  context_query: { type: "object", properties: { question: { type: "string" } }, required: ["question"] },
 };
-const ALLOWED = { suggest_note: ["memoryKey", "text"], memory_recall: ["limit", "query", "sources", "type"], memory_get: ["history", "key", "memory", "room"] };
+const ALLOWED = {
+  suggest_note: ["memoryKey", "text"],
+  memory_recall: ["limit", "query", "sources", "type"],
+  memory_get: ["history", "key", "memory", "room"],
+  context_query: ["question"],
+};
+const NO_HCP = { status: "unavailable", text: "This agent has no HCP Context Client." };
 let queued = 0;
 
 function handle(m) {
@@ -75,6 +86,10 @@ function handle(m) {
       if (extra.length) return send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `${name} takes no ${extra.join(", ")}` } });
       if (name === "suggest_note")
         return send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "Suggested to the person; nothing is saved until they tap Add on their phone." }] } });
+      if (name === "context_query") {
+        if (typeof args.question !== "string") return send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "context_query takes a question" } });
+        return send({ jsonrpc: "2.0", id: m.id, result: text(env.FAKE_CONTEXT ? JSON.parse(env.FAKE_CONTEXT) : NO_HCP) });
+      }
       if (name === "memory_get") {
         const wanted = String(args.memory ?? "").trim();
         if (wanted && !memories.some((n) => n.toLowerCase() === wanted.toLowerCase()))

@@ -7,8 +7,31 @@ import test from "node:test";
 
 import { hasEntry, isStamp, madeSince, phoneKey, readAcl } from "./acl.mjs";
 import {
+  ALREADY_PAIRED,
   APPROVE_ROUTE,
   approveClaimLineVerdict,
+  buildVersionVerdict,
+  directNotesPlan,
+  doneScreenOf,
+  formNotesSkip,
+  MIN_UPDATE,
+  olderRelease,
+  ownAgentAsks,
+  ownAgentRequestSkip,
+  ownAgentRequestVerdict,
+  ownPostVerdict,
+  PAIR_FORCE_OFF,
+  pairForceOn,
+  pairForceVerdict,
+  plainPairRefusedVerdict,
+  profileNotesOnceVerdict,
+  ROOM_NAMES_RELEASED,
+  ROOM_NAMES_SKIP,
+  roomSessionOn,
+  suggestionCardOf,
+  suggestionCardsOf,
+  tutorNameTeacherSkip,
+  versionOf,
   BACK_TO_BACK,
   base32Lower,
   budgets,
@@ -83,9 +106,11 @@ import {
   wordsUnder,
   wordsWithin,
 } from "./plan.mjs";
-import { formFilled, formSources, formSubmitted, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, submitBody, waitSite } from "./site.mjs";
-import { CHAT_ANSWER, ROOM_ANSWER, SUGGESTION } from "./fake-claude.mjs";
-import { DIRECT_NOTE } from "./plan.mjs";
+import { formFilled, formSettled, formSources, formSubmitted, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, submitBody, waitSite } from "./site.mjs";
+import { CHAT_ANSWER, ROOM_ANSWER, SUGGESTION, SUGGESTIONS } from "./fake-claude.mjs";
+
+// The run's second note (Tutor's suggestion for the guide's second message), where the tests used the hand-typed note.
+const DIRECT_NOTE = SUGGESTIONS[1];
 import { formOf } from "../lab-agent-connect/hcp-site/school.mjs";
 
 test("room-reply-knows-homework: after tutor-reply-student and needing it; SKIPped with its reason until one constant flips", () => {
@@ -170,6 +195,9 @@ test("turnLogOf and codexIsolated read the stand-ins' log lines", () => {
     suggestResult: null,
     recallCount: null,
     toolsUsed: null,
+    contextStatus: null,
+    contextText: null,
+    contextNumber: null,
     offered: null,
   });
   const line = "provider codex · exec yes · --ignore-user-config yes · sandbox read-only · prompt stdin · mcp servers in line: vta-memory";
@@ -184,7 +212,7 @@ test("turnLogOf and codexIsolated read the stand-ins' log lines", () => {
   assert.equal(codexIsolated(line.replace("--ignore-user-config yes", "--ignore-user-config no")), false);
   assert.equal(codexIsolated(line.replace("sandbox read-only", "sandbox none")), false);
   assert.equal(codexIsolated(`${line},owners-own`), false);
-  assert.deepEqual(turnLogOf(""), { server: null, context: null, refusal: null, notRefused: false, providers: [], suggestResult: null, recallCount: null, toolsUsed: null, offered: null });
+  assert.deepEqual(turnLogOf(""), { server: null, context: null, refusal: null, notRefused: false, providers: [], suggestResult: null, recallCount: null, toolsUsed: null, contextStatus: null, contextText: null, contextNumber: null, offered: null });
   // The lines fake-claude.mjs adds: suggest_note's result, recall's count, the tools a turn used, the tools it was offered.
   const more = turnLogOf(
     [
@@ -783,7 +811,8 @@ const doneRow = (handle, name, state) =>
   `<android.view.ViewGroup resource-id="${P}MemoryAccessRequestDone_${handle}" text=""><android.view.ViewGroup resource-id="" text="" content-desc="${name}, Website, Asks to read your profile, ${READER_NAME_UNCHECKED.replace("'", "&apos;")}, ${state}"><android.widget.TextView resource-id="${P}RequestAsks" text="${name}"/><android.view.ViewGroup resource-id="${P}MemoryAccessRequestState"><android.widget.TextView resource-id="" text="${state}"/></android.view.ViewGroup></android.view.ViewGroup><android.widget.Button resource-id="${P}RequestTaskToggle" text="" content-desc="Technical name"/></android.view.ViewGroup>`;
 const oldRow = (handle, who, state) =>
   `<android.view.ViewGroup resource-id="${P}AgentApprovalCard_${handle}" text=""><android.widget.TextView resource-id="${P}RequestAsks" text="${who}"/><android.view.ViewGroup resource-id="${P}AgentApprovalDecided_${handle}"><android.widget.TextView resource-id="${P}AgentApprovalDecided" text="${state}"/></android.view.ViewGroup></android.view.ViewGroup>`;
-const requestsPage = (...rows) => `<hierarchy><android.widget.ScrollView resource-id="${P}Requests"><android.view.ViewGroup resource-id="${P}RequestsEarlier">${rows.join("")}</android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
+const requestsPage = (...rows) =>
+  `<hierarchy><android.widget.ScrollView resource-id="${P}Requests"><android.view.ViewGroup resource-id="${P}RequestsEarlier"><android.widget.TextView resource-id="" text="Earlier"/>${rows.join("")}</android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
 const SCHOOL_NAMES = [
   { name: "Lincoln High School 1207-0900", approved: true },
   { name: "Riverside STEM Academy 1207-0905", approved: true },
@@ -798,7 +827,21 @@ test("ux-requests-rows: both schools' rows use their kept names and none says De
   assert.ok(rows[0].words.includes("Approved"));
   const v = requestsRowsVerdict(rows, SCHOOL_NAMES);
   assert.equal(v.ok, true, v.detail);
-  assert.match(v.detail, /^Lincoln High School 1207-0900: 1 row\(s\) · Riverside STEM Academy 1207-0905: 1 row\(s\) · 2 row\(s\) read: "Lincoln/);
+  assert.match(v.detail, /^Lincoln High School 1207-0900: 1 row\(s\), under Earlier, marked Approved · Riverside STEM Academy 1207-0905: 1 row\(s\), under Earlier, marked Approved · 2 row\(s\) read: "Lincoln/);
+  // The guide (step 4): "under Earlier, each marked Approved". CONTROL: a row outside the Earlier section, or the
+  // section with no heading drawn, or a row not marked Approved, fails it.
+  const outside = requestRowsOf(`<hierarchy><android.widget.ScrollView resource-id="${P}Requests">${doneRow("a1", SCHOOL_NAMES[0].name, "Approved")}${doneRow("b2", SCHOOL_NAMES[1].name, "Approved")}</android.widget.ScrollView></hierarchy>`);
+  assert.deepEqual(outside.map((r) => [r.earlier, r.heading]), [[false, false], [false, false]]);
+  const notEarlier = requestsRowsVerdict(outside, SCHOOL_NAMES);
+  assert.equal(notEarlier.ok, false);
+  assert.match(notEarlier.detail, /NOT under Earlier/);
+  const noHeading = requestsRowsVerdict(requestRowsOf(requestsPage(doneRow("a1", SCHOOL_NAMES[0].name, "Approved"), doneRow("b2", SCHOOL_NAMES[1].name, "Approved")).replace('text="Earlier"', 'text=""')), SCHOOL_NAMES);
+  assert.equal(noHeading.ok, false);
+  const expired = requestsRowsVerdict(requestRowsOf(requestsPage(doneRow("a1", SCHOOL_NAMES[0].name, "Expired"), doneRow("b2", SCHOOL_NAMES[1].name, "Approved"))), SCHOOL_NAMES);
+  assert.equal(expired.ok, false);
+  assert.match(expired.detail, /Lincoln High School 1207-0900: 1 row\(s\), under Earlier, NOT marked Approved/);
+  // A row seen under Earlier in one read keeps it when another read (scrolled) has more words but no section.
+  assert.deepEqual(mergeRows([{ id: "x", words: ["a"], earlier: true, heading: true }], [{ id: "x", words: ["a", "b"], earlier: false, heading: false }]), [{ id: "x", words: ["a", "b"], earlier: true, heading: true }]);
   // CONTROL: an older build titles each row with the name the VTA gives the requester: no school is named.
   const old = requestsRowsVerdict(requestRowsOf(requestsPage(oldRow("a1", "Agent …k3xq asks to read your profile", "Approved"), oldRow("b2", "Agent …p9zt asks to read your profile", "Declined"))), SCHOOL_NAMES);
   assert.equal(old.ok, false);
@@ -987,14 +1030,15 @@ test("requestRowsOf: a card's words hoisted beside it are read; the next card's 
 <android.widget.TextView resource-id="" text="Declined" bounds="[60,820][300,880]" />
 </android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
   const rows = requestRowsOf(xml);
+  // Each drawn inside RequestsEarlier's bounds (its hoisted siblings), with no "Earlier" heading on this page.
   assert.deepEqual(rows, [
-    { id: "MemoryAccessRequestDone_a1", words: [a, "Approved"] },
-    { id: "MemoryAccessRequestDone_b2", words: [b, "Declined"] },
+    { id: "MemoryAccessRequestDone_a1", words: [a, "Approved"], earlier: true, heading: false },
+    { id: "MemoryAccessRequestDone_b2", words: [b, "Declined"], earlier: true, heading: false },
   ]);
   // CONTROL: Riverside's "Declined" (drawn below Lincoln's card) is not Lincoln's: Lincoln passes, Riverside fails.
   const v = requestsRowsVerdict(rows, SCHOOL_NAMES);
   assert.equal(v.ok, false);
-  assert.match(v.detail, /Lincoln High School 1207-0900: 1 row\(s\) · Riverside STEM Academy 1207-0905: 1 row\(s\), 1 saying Declined\/Denied/);
+  assert.match(v.detail, /Lincoln High School 1207-0900: 1 row\(s\), NOT under Earlier, marked Approved · Riverside STEM Academy 1207-0905: 1 row\(s\), 1 saying Declined\/Denied/);
 });
 
 const hoistedWis = ({ spinner = false, spinnerOutside = false } = {}) => `<hierarchy><android.widget.ScrollView resource-id="${P}HcpWhatItSaw" bounds="[0,200][1080,2200]"><android.view.ViewGroup resource-id="${P}HcpWhatItSawRows" text="" bounds="[0,200][1080,2200]">
@@ -1103,4 +1147,212 @@ test("recall rows: a recall of 0 items is said; recall-room-private says the sta
   assert.equal(cz.ok, false);
   assert.match(cz.detail, /fake codex: provider codex · recall did not return it \(recall returned 0 items\)$/);
   assert.equal(codexRecallVerdict(`x ${HOMEWORK}`, found, HOMEWORK).ok, false, "no codex turn");
+});
+
+// ---------------------------------------------------------------- the guide's steps (the demo runbook, 7 Dec)
+
+test("guide rows: each in its chapter, needing what it reads; the flags' rows SKIP with their reasons", () => {
+  const at = (n) => ROW_NAMES.indexOf(n);
+  for (const [a, b] of [
+    ["build-version", "join-student"],
+    ["tutor-pair", "pair-plain-refused"],
+    ["pair-force-ok", "tutor-connected"],
+    ["profile-note-listed", "chat-reply-name"],
+    ["chat-note-added-name", "profile-note-direct"],
+    ["profile-note-direct", "profile-notes-once"],
+    ["profile-notes-once", "chat-channel-reply"],
+    ["chat-channel-suggestion", "lincoln-ask"],
+    ["serve-up", "room-session-up"],
+    ["teacher-post", "teacher-post-is-hers"],
+    ["recall-room-private", "recall-room-private-channel"],
+    ["recall-room-private-channel", "ux-requests-own-agent"],
+    ["ux-requests-own-agent", "codex-daemon-up"],
+  ])
+    assert.ok(at(a) < at(b), `${a} before ${b}`);
+  assert.deepEqual(NEEDS["profile-notes-once"], ["chat-note-added", "chat-note-added-name"]);
+  assert.deepEqual(NEEDS["chat-note-added-name"], ["chat-suggestion-name"]);
+  assert.deepEqual(NEEDS["teacher-post-is-hers"], ["teacher-post"]);
+  // The form rows no longer need the hand-typed note: formNotesSkip decides at run time.
+  assert.deepEqual(NEEDS["lincoln-form-filled"], ["lincoln-read"]);
+  assert.deepEqual(NEEDS["riverside-form-filled"], ["riverside-read"]);
+  for (const [name, needs] of ROWS) assert.ok(!needs.includes("profile-note-direct"), `${name} needs the fallback`);
+  // Off by default: CLASSROOM_PAIR_FORCE and CLASSROOM_ROOM_SESSION.
+  assert.equal(pairForceOn({}), false);
+  assert.equal(pairForceOn({ CLASSROOM_PAIR_FORCE: "1" }), true);
+  assert.match(PAIR_FORCE_OFF, /writes to the student lab runner/);
+  assert.equal(roomSessionOn({}), false);
+  assert.equal(roomSessionOn({ CLASSROOM_ROOM_SESSION: "1" }), true);
+});
+
+test("tutor-name-teacher: SKIPped as expected until the upstream room-profile fix is released, saying what showed", () => {
+  assert.equal(ROOM_NAMES_RELEASED, false);
+  assert.equal(ROOM_NAMES_SKIP, "expected until the upstream room-profile fix is released (VTA after 0.99.0)");
+  assert.equal(tutorNameTeacherSkip({ author: "Member …k3xq" }), `${ROOM_NAMES_SKIP} · the teacher's phone shows the reply's author as "Member …k3xq"`);
+  assert.match(tutorNameTeacherSkip(undefined), /\(no reply read\)/);
+  // Flipped: no skip, the row judges.
+  assert.equal(tutorNameTeacherSkip({ author: "x" }, true), undefined);
+});
+
+const P2 = "com.ariesbifold:id/";
+const donePage = (unchecked) => `<hierarchy>
+${unchecked === null ? "" : `<android.view.ViewGroup resource-id="${P2}HcpConnectNameUnverified" text=""><android.widget.TextView resource-id="" text="${unchecked}"/></android.view.ViewGroup>`}
+<android.view.ViewGroup resource-id="${P2}ConnectConnected" text=""><android.widget.TextView resource-id="" text="Connected"/></android.view.ViewGroup></hierarchy>`;
+
+test("ux-approve-claim-line reads the Done screen too: the same unchecked line, where it was read", () => {
+  const done = doneScreenOf(donePage(READER_NAME_UNCHECKED.replace("'", "&apos;")));
+  assert.deepEqual([done.shown, done.unchecked], [true, READER_NAME_UNCHECKED]);
+  const school = "Lincoln High School 1207-0900";
+  const visit = { school, shown: true, title: `Let “${school}” read your profile?`, unchecked: READER_NAME_UNCHECKED };
+  const v = approveClaimLineVerdict([{ ...visit, doneShown: true, doneUnchecked: done.unchecked }]);
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /· Done: the unchecked line shown/);
+  // CONTROL: Done drawn without the line fails it; Done not read is said, not judged.
+  const none = doneScreenOf(donePage(null));
+  assert.deepEqual([none.shown, none.unchecked], [true, ""]);
+  const bad = approveClaimLineVerdict([{ ...visit, doneShown: true, doneUnchecked: none.unchecked }]);
+  assert.equal(bad.ok, false);
+  assert.match(bad.detail, /Done: NO unchecked line/);
+  const notRead = approveClaimLineVerdict([{ ...visit, doneShown: false, doneUnchecked: "" }]);
+  assert.equal(notRead.ok, true);
+  assert.match(notRead.detail, /Done not read/);
+  assert.equal(doneScreenOf("").shown, false);
+});
+
+const waitingRow = (handle, words) =>
+  `<android.view.ViewGroup resource-id="${P2}MemoryAccessRequest_${handle}" text=""><android.widget.Button resource-id="${P2}MemoryAccessRequest" text="" content-desc="${words}"/></android.view.ViewGroup>`;
+const waitingPage = (...rows) => `<hierarchy><android.widget.ScrollView resource-id="${P2}Requests"><android.view.ViewGroup resource-id="${P2}RequestsWaiting">${rows.join("")}</android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
+
+test("ux-requests-own-agent (#1763): Requests says '<name> (your AI agent)', never 'Agent …' or 'Unnamed reader'", () => {
+  assert.equal(ownAgentAsks("Tutor"), "Tutor (your AI agent) asks to read your profile");
+  const good = requestRowsOf(waitingPage(waitingRow("t1", "Tutor (your AI agent) asks to read your profile, AI agent, Expires in 9 min")));
+  const v = ownAgentRequestVerdict(good, "Tutor", { approve: { shown: true, title: "Let “Tutor” read your profile?" }, declined: true });
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /"Tutor \(your AI agent\) asks to read your profile" shown .* declined$/);
+  // CONTROLS: an older build's words, the neutral "Someone asks", or "Unnamed reader" on the Approve screen.
+  for (const words of ["Agent …k3xq asks to read your profile, Expires in 9 min", "Someone asks to read your profile, Expires in 9 min", "Unnamed reader, Expires in 9 min"]) {
+    const old = ownAgentRequestVerdict(requestRowsOf(waitingPage(waitingRow("t1", words))), "Tutor");
+    assert.equal(old.ok, false, words);
+    assert.match(old.detail, /NO row says/);
+  }
+  assert.equal(ownAgentRequestVerdict(good, "Tutor", { approve: { shown: true, title: "Let “Unnamed reader” read your profile?" } }).ok, false);
+  // CONTROL: Tutor's row named, and another waiting row still says "Agent …": the phone named one request, not all.
+  const mixed = ownAgentRequestVerdict(requestRowsOf(waitingPage(waitingRow("t1", "Tutor (your AI agent) asks to read your profile"), waitingRow("t2", "Agent …k3xq asks to read your profile"))), "Tutor");
+  assert.equal(mixed.ok, false);
+  assert.match(mixed.detail, /1 waiting row\(s\) with "Agent …"/);
+  // A decided row (Done_) is not the waiting request.
+  assert.equal(ownAgentRequestVerdict([{ id: "MemoryAccessRequestDone_x", words: ["Tutor (your AI agent) asks to read your profile"] }], "Tutor").ok, false);
+  // The SKIP reasons, from the stand-in's log: only approval-needed or waiting can have put a request at the VTA.
+  assert.equal(ownAgentRequestSkip({ contextStatus: "approval-needed" }), undefined);
+  assert.equal(ownAgentRequestSkip({ contextStatus: "waiting" }), undefined);
+  assert.match(ownAgentRequestSkip({ contextStatus: "unavailable", contextText: "This agent has no HCP Context Client." }), /has no HCP side/);
+  assert.match(ownAgentRequestSkip({ contextStatus: "not-offered" }), /without the hcp feature/);
+  assert.match(ownAgentRequestSkip({ contextStatus: "unavailable", contextText: "The person's context could not be reached. Try again later." }), /answered unavailable "The person's context/);
+  assert.equal(ownAgentRequestSkip({ contextStatus: null }), null, "no context_query line: a failure, not a skip");
+  const t = turnLogOf("[channel-claude] t context_query status: approval-needed\n[channel-claude] t context_query text: The person must approve\n[channel-claude] t context_query match number: 4821");
+  assert.deepEqual([t.contextStatus, t.contextText, t.contextNumber], ["approval-needed", "The person must approve", "4821"]);
+});
+
+const cardXml = (cards) =>
+  `<hierarchy>${cards
+    .map(
+      ({ text, top, outcome, add }) =>
+        `<android.view.ViewGroup resource-id="${P2}AgentChatSuggestion" bounds="[40,${top}][1040,${top + 300}]"><android.widget.TextView resource-id="${P2}AgentChatSuggestionText" text="${text.replace("'", "&apos;")}" bounds="[60,${top + 20}][1000,${top + 120}]"/>${outcome ? `<android.widget.TextView resource-id="${P2}AgentChatSuggestionOutcome" text="${outcome}" bounds="[60,${top + 200}][1000,${top + 260}]"/>` : ""}${add ? `<android.widget.Button resource-id="${P2}AgentChatSuggestionAdd" text="Add" bounds="[60,${top + 200}][300,${top + 260}]"/>` : ""}</android.view.ViewGroup>`,
+    )
+    .join("")}</hierarchy>`;
+
+test("CH2 notes: each card by its words, the fallback only where no suggestion came, the guide's 'exactly once'", () => {
+  const xml = cardXml([
+    { text: SUGGESTIONS[1], top: 1500, add: true },
+    { text: SUGGESTIONS[0], top: 900, outcome: "Added. It's under Notes about you." },
+  ]);
+  const second = suggestionCardOf(xml, SUGGESTIONS[1]);
+  assert.deepEqual([second.shown, second.addable, second.outcome, second.top], [true, true, null, 1500]);
+  const first = suggestionCardOf(xml, SUGGESTIONS[0]);
+  assert.deepEqual([first.shown, first.addable, first.outcome], [true, false, "Added. It's under Notes about you."]);
+  assert.equal(suggestionCardOf(xml, "another note").shown, false);
+  assert.equal(suggestionCardsOf(cardXml([{ text: SUGGESTION, top: 100 }, { text: SUGGESTION, top: 600, add: true }]), SUGGESTION).length, 2);
+  // The fallback: nothing when both suggestions came; only the missing one otherwise.
+  assert.match(directNotesPlan(SUGGESTIONS, [true, true]).skip, /^not needed/);
+  assert.deepEqual(directNotesPlan(SUGGESTIONS, [true, false]), { add: [SUGGESTIONS[1]], skip: undefined });
+  // The form rows: SKIP while a note is on neither path.
+  assert.equal(formNotesSkip(SUGGESTIONS, [true, true], [false, false]), undefined);
+  assert.equal(formNotesSkip(SUGGESTIONS, [true, false], [false, true]), undefined);
+  assert.match(formNotesSkip(SUGGESTIONS, [true, false], [false, false]), /lacks 1 of the run's 2 notes/);
+  // Exactly once each, nothing else.
+  const label = (t) => `Delete, ${t}`;
+  assert.equal(profileNotesOnceVerdict(SUGGESTIONS.map(label), SUGGESTIONS).ok, true);
+  const twice = profileNotesOnceVerdict([...SUGGESTIONS, SUGGESTIONS[0]].map(label), SUGGESTIONS);
+  assert.equal(twice.ok, false);
+  assert.match(twice.detail, /×2/);
+  const typed = profileNotesOnceVerdict([...SUGGESTIONS, "Name: Sam Rivera."].map(label), SUGGESTIONS);
+  assert.equal(typed.ok, false);
+  assert.match(typed.detail, /1 other note/);
+  assert.equal(profileNotesOnceVerdict([label(SUGGESTIONS[0])], SUGGESTIONS).ok, false);
+});
+
+test("the school forms fill from Tutor's two first-person notes (the site's rules); a model's field is judged by its source", () => {
+  const read = { phase: "approved", grant: { id: "g" }, answers: [{ question: "q", texts: [...SUGGESTIONS], isError: false }] };
+  const lincoln = formOf(read, { fields: ["name", "grade", "courses"] });
+  assert.deepEqual(Object.fromEntries(lincoln.map((f) => [f.name, f.value])), { name: "Sam Rivera", grade: "10", courses: "Algebra II (A) and Biology (B+)" });
+  const riverside = formOf(read, { fields: ["name", "grade", "activities", "awards"] });
+  assert.deepEqual(Object.fromEntries(riverside.map((f) => [f.name, f.value])), { name: "Sam Rivera", grade: "10", activities: "violin in the school orchestra", awards: "first place at the regional science fair" });
+  for (const fields of [lincoln, riverside]) {
+    const state = { ...read, fields };
+    assert.equal(formFilled(state, fields.map((f) => f.name)).ok, true);
+    assert.equal(formSources(state, SUGGESTIONS).ok, true);
+  }
+  // A model's value may reword its note: only its source (a verbatim note) is checked. A rules value must be in it.
+  const model = { ...read, by: "model", fields: [{ name: "name", value: "Sam R.", source: SUGGESTIONS[1], by: "model" }] };
+  assert.equal(formFilled(model, ["name"]).ok, true);
+  assert.equal(formSources(model, SUGGESTIONS).ok, true);
+  const rules = { ...read, fields: [{ name: "name", value: "Sam R.", source: SUGGESTIONS[1], by: "rules" }] };
+  assert.match(formFilled(rules, ["name"]).detail, /not from its note: name/);
+  const reworded = { ...model, fields: [{ ...model.fields[0], source: "Sam's name is Sam Rivera" }] };
+  assert.equal(formSources(reworded, SUGGESTIONS).ok, false);
+  // CONTROL: a form the model is still filling is not settled, and fails.
+  // (hasRead: an answer to each of the site's two questions.)
+  const both = { ...read, answers: [...read.answers, { question: "q2", texts: [], isError: false }] };
+  assert.equal(formSettled({ ...both, filling: true }), false);
+  assert.equal(formSettled({ ...both, filling: false }), true);
+  assert.equal(formSettled(both), true, "a site without a model says no filling");
+  const still = formFilled({ ...model, filling: true }, ["name"]);
+  assert.equal(still.ok, false);
+  assert.match(still.detail, /still filling/);
+});
+
+test("teacher-post-is-hers, pair --force, build-version", () => {
+  assert.equal(ownPostVerdict({ actingAs: "did:webvh:a", author: null, cmp: "no author label (taken as mine)" }).ok, true);
+  const member = ownPostVerdict({ actingAs: "did:webvh:Qm1:x", author: "did:scid:vh:1:Qm1", cmp: "same SCID, two forms" });
+  assert.equal(member.ok, false);
+  assert.match(member.detail, /same SCID, two forms/);
+  assert.equal(ownPostVerdict({ error: "no sheet" }).ok, false);
+  assert.equal(ownPostVerdict(null).ok, false);
+  // A plain pair into a paired home stops with the plugin's words; one that prints a link, or exits 0, does not pass.
+  const refused = `Error: this machine already has a finished pairing with did:webvh:x (the agent Tutor). Pairing again would give it a new key…`;
+  assert.equal(plainPairRefusedVerdict({ code: 1, text: refused, timedOut: false }).ok, true);
+  assert.equal(plainPairRefusedVerdict({ code: null, text: "https://link.trustoverip.org/t#_from=x", timedOut: true }).ok, false);
+  assert.equal(plainPairRefusedVerdict({ code: 0, text: refused, timedOut: false }).ok, false);
+  // CONTROL: the words, then a link anyway (a pairing started over the finished one), fail it.
+  const linked = plainPairRefusedVerdict({ code: 1, text: `${refused}\nhttps://link.trustoverip.org/t#_from=x`, timedOut: false });
+  assert.equal(linked.ok, false);
+  assert.match(linked.detail, /a link was printed/);
+  assert.equal(ALREADY_PAIRED, "already has a finished pairing");
+  const forced = { outcome: "paired", force: true, fingerprintTouches: 1, agentDid: "did:key:z6MkNew" };
+  assert.equal(pairForceVerdict(forced, "did:key:z6MkOld").ok, true);
+  assert.equal(pairForceVerdict(forced, "did:key:z6MkNew").ok, false, "the same key is no new pairing");
+  assert.equal(pairForceVerdict({ ...forced, force: false }, "did:key:z6MkOld").ok, false);
+  // Settings' version line: the update compared; with none, the build.
+  assert.deepEqual(versionOf("Version 1.0.0 Build (283) · Update 283.64"), { version: "1.0.0", build: "283", update: "283.64" });
+  assert.equal(olderRelease("283.9", "283.64"), true);
+  assert.equal(olderRelease("283.64", "283.64"), false);
+  assert.equal(olderRelease("284.1", "283.64"), false);
+  assert.equal(MIN_UPDATE, "283.64");
+  const ok = buildVersionVerdict([{ role: "student", label: "Version 1.0.0 Build (283) · Update 283.65" }, { role: "teacher", label: "Version 1.0.0 Build (284)" }]);
+  assert.equal(ok.ok, true, ok.detail);
+  const old = buildVersionVerdict([{ role: "student", label: "Version 1.0.0 Build (283) · Update 283.7" }]);
+  assert.equal(old.ok, false);
+  assert.match(old.detail, /OLDER than 283\.64/);
+  assert.equal(buildVersionVerdict([{ role: "student", label: "Version 1.0.0 Build (282)" }]).ok, false);
+  assert.match(buildVersionVerdict([{ role: "student", label: "Version 1.0.0 Build (283)" }]).detail, /not judged/);
+  assert.equal(buildVersionVerdict([{ role: "student", label: null, error: "no Settings" }]).ok, false);
 });

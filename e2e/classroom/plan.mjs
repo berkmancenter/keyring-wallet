@@ -13,16 +13,20 @@ import { troubleOn } from "../lib/pages/rooms.js";
 // ---------------------------------------------------------------- the texts
 
 export const HOMEWORK = "Homework: read chapter 3 and answer questions 1-5 by Friday.";
-/** What the student tells Tutor in the private chat (CH2). */
+/** What the student tells Tutor first in the private chat (CH2; the guide's step c2, its first message). */
 export const ABOUT_ME = "Hi Tutor! I'm in 10th grade and I play violin in the school orchestra.";
 /**
- * The note the student adds in the app directly (CH2). With the chat's suggestion (grade, activities: fake-claude.mjs
- * SUGGESTION) it holds every field the two school forms ask for: Lincoln's name, grade, courses; Riverside's name,
- * grade, activities, awards. Made-up data.
+ * The guide's second message in step c2: the person's name, courses and award, so the schools have more to fill. With
+ * the first, Tutor's two suggestions (fake-claude.mjs SUGGESTIONS, first person) hold every field the two school forms
+ * ask for: Lincoln's name, grade, courses; Riverside's name, grade, activities, awards. The guide adds profile data only
+ * through Tutor's suggestions. Made-up data.
  */
-export const DIRECT_NOTE = "Name: Sam Rivera. Courses: Algebra II (A), Biology (B+). Awards: first place at the regional science fair.";
-/** The question after the room chapter (PR #116): asked in the private chat, answered from the offered room. */
-export const ROOM_QUESTION = "What homework did my teacher post?";
+export const ABOUT_ME_NAME = "My name is Sam Rivera. I take Algebra II (A) and Biology (B+), and I won first place at the regional science fair.";
+/**
+ * The question after the room chapter (PR #116), in the guide's words (its step 5.5): asked in the private chat,
+ * answered from the offered room.
+ */
+export const ROOM_QUESTION = "Look in my class room: what homework did my teacher post?";
 /** The two back-to-back mentions' questions (PRs #129/#130). */
 export const BACK_TO_BACK = Object.freeze(["when is it due?", "which chapter is it?"]);
 /** The mention question after the agent's handle. */
@@ -40,7 +44,8 @@ export const LEG_ROWS = Object.freeze(["link-student", "link-teacher"]);
  * without them each FAILs with its reason, and the visits still go on as before.
  */
 export const ROWS = Object.freeze([
-  // Setup: both join C; the student's VTA must route a school's request to the phone.
+  // Setup: the build under test (Settings' version line), then both join C.
+  ["build-version", ["link-student"]],
   ["join-student", ["link-student"]],
   ["join-teacher", ["link-teacher"]],
   // MC The HCP Management Client card on Your profile (PR #1749), only with CLASSROOM_MC_CARD=1 (MC_ROWS): on a VTA
@@ -55,6 +60,9 @@ export const ROWS = Object.freeze([
   ["mc-teacher-control", ["link-teacher", "mc-card-shown"]],
   // CH1 Connect an agent (Tutor).
   ["tutor-pair", ["join-student"]],
+  // The guide's step p1, only with CLASSROOM_PAIR_FORCE=1: a plain `pair` into the same home stops, `pair --force` pairs.
+  ["pair-plain-refused", ["tutor-pair"]],
+  ["pair-force-ok", ["tutor-pair"]],
   ["tutor-connected", ["tutor-pair"]],
   // CH2 Tell it about you.
   ["chat-daemon-up", ["tutor-connected"]],
@@ -66,7 +74,17 @@ export const ROWS = Object.freeze([
   ["ux-suggestion-after-reply", ["chat-suggestion"]],
   ["chat-note-added", ["chat-suggestion"]],
   ["profile-note-listed", ["chat-note-added"]],
+  // The guide's second message (step c2): the person's name, courses and award, and its card added too.
+  ["chat-reply-name", ["chat-daemon-up"]],
+  ["chat-suggestion-name", ["chat-daemon-up"]],
+  ["chat-note-added-name", ["chat-suggestion-name"]],
+  // A fallback, run only for a note whose suggestion never arrived (the guide adds profile data only through Tutor).
   ["profile-note-direct", ["link-student"]],
+  // The guide's check: each note Tutor suggested listed exactly once, and nothing typed by hand.
+  ["profile-notes-once", ["chat-note-added", "chat-note-added-name"]],
+  // The channel path (Claude Code's session, channelClient.mjs), beside the daemon rows above as the contrast.
+  ["chat-channel-reply", ["tutor-connected"]],
+  ["chat-channel-suggestion", ["tutor-connected"]],
   // CH3 Lincoln High School.
   ["lincoln-ask", ["link-student"]],
   ["hcp-management-client", ["lincoln-ask"]],
@@ -75,7 +93,8 @@ export const ROWS = Object.freeze([
   ["lincoln-approve", ["lincoln-approve-screen"]],
   ["span-approve-lincoln", ["lincoln-approve"]],
   ["lincoln-read", ["lincoln-approve"]],
-  ["lincoln-form-filled", ["lincoln-read", "profile-note-direct"]],
+  // The notes must be in place (both added from the chat, or by the fallback): formNotesSkip, judged at run time.
+  ["lincoln-form-filled", ["lincoln-read"]],
   ["lincoln-form-sources", ["lincoln-form-filled"]],
   ["lincoln-form-submit", ["lincoln-form-filled"]],
   ["lincoln-what-it-saw", ["lincoln-read"]],
@@ -89,7 +108,7 @@ export const ROWS = Object.freeze([
   ["riverside-approve", ["riverside-approve-screen"]],
   ["span-approve-riverside", ["riverside-approve"]],
   ["riverside-read", ["riverside-approve"]],
-  ["riverside-form-filled", ["riverside-read", "profile-note-direct"]],
+  ["riverside-form-filled", ["riverside-read"]],
   ["riverside-form-sources", ["riverside-form-filled"]],
   ["riverside-form-submit", ["riverside-form-filled"]],
   ["riverside-what-it-saw", ["riverside-read"]],
@@ -112,7 +131,10 @@ export const ROWS = Object.freeze([
   ["tutor-added", ["student-joins", "tutor-connected"]],
   ["tutor-listed", ["tutor-added"]],
   ["serve-up", ["tutor-added"]],
+  // Only with CLASSROOM_ROOM_SESSION=1: `room-session` answers the mentions, the stand-in claude in it.
+  ["room-session-up", ["serve-up"]],
   ["teacher-post", ["teacher-in-room", "student-joins"]],
+  ["teacher-post-is-hers", ["teacher-post"]],
   ["mention-picked", ["tutor-added"]],
   ["tutor-reply-student", ["mention-picked", "serve-up"]],
   // The room session gets the mention's text alone (D55/D56): SKIPped until it can read its room's recent posts.
@@ -124,6 +146,10 @@ export const ROWS = Object.freeze([
   ["span-reply-teacher", ["tutor-reply-teacher"]],
   ["two-mentions-once", ["tutor-reply-student"]],
   ["recall-room-private", ["serve-up", "teacher-post"]],
+  // The same question on the channel path (serve and its channel, as Claude Code runs it).
+  ["recall-room-private-channel", ["serve-up", "teacher-post"]],
+  // #1763: Tutor's profile read (context_query) shows in Requests as "<name> (your AI agent)"; declined after.
+  ["ux-requests-own-agent", ["tutor-connected"]],
   // CH7 Switch to Codex: the same agent, home and grants, `daemon --provider codex`.
   ["codex-daemon-up", ["tutor-connected"]],
   ["codex-recalls-granted", ["codex-daemon-up", "serve-up", "teacher-post"]],
@@ -201,6 +227,25 @@ export function roomReplyKnowsHomeworkVerdict(post) {
   const ok = /Homework:/.test(words);
   return { ok, detail: `the reply ${ok ? "holds" : "does NOT hold"} "Homework:": "${words.slice(0, 160)}"` };
 }
+
+// ---------------------------------------------------------------- Tutor's name on another member's phone
+
+/**
+ * Whether tutor-name-teacher is judged. Tutor's name on the teacher's phone needs the community's VTA to take the room
+ * profile's write, fixed upstream on 6 Dec and not yet released (a VTA after 0.99.0), and the room to list
+ * `memberProfile` (the guide's "Know before you start" and step 5.1). Until then the teacher sees "Member …", which
+ * is expected, so the row SKIPs and the leg's only red is not a known upstream issue. Set this to true, the one
+ * change needed, once that VTA runs on the lab community.
+ */
+export const ROOM_NAMES_RELEASED = false;
+/** tutor-name-teacher's SKIP reason while {@link ROOM_NAMES_RELEASED} is false. */
+export const ROOM_NAMES_SKIP = "expected until the upstream room-profile fix is released (VTA after 0.99.0)";
+/**
+ * tutor-name-teacher's `skip`: the reason, with what the teacher's phone showed as the reply's author, while the
+ * fix is not released; else none (the row runs).
+ */
+export const tutorNameTeacherSkip = (post, released = ROOM_NAMES_RELEASED) =>
+  released ? undefined : `${ROOM_NAMES_SKIP} · the teacher's phone shows the reply's author as "${post?.author ?? "(no reply read)"}"`;
 
 // ---------------------------------------------------------------- the agent's mention handle
 
@@ -372,6 +417,19 @@ export function approveScreenOf(xml) {
   };
 }
 
+/**
+ * The Done screen after Approve (ConnectedView.tsx, `ConnectConnected`), read from one page source before the visit
+ * leaves it: `{ shown, unchecked, words }`. #1760 draws the same unchecked line above it as above Approve, where the
+ * code gave the name (HcpConnectScreen.tsx: "Where the name is shown (Approve, Done)"); "" where it is not drawn.
+ */
+export function doneScreenOf(xml) {
+  const els = elementsOf(xml);
+  const at = els.findIndex((e) => e.id === "ConnectConnected");
+  if (at < 0) return { shown: false, unchecked: "", words: [] };
+  const u = els.findIndex((e) => e.id === "HcpConnectNameUnverified");
+  return { shown: true, unchecked: u < 0 ? "" : plain(els[u].desc) || wordsWithin(els, u).join(" "), words: wordsWithin(els, at) };
+}
+
 /** The agent chat's messages (AgentChatMessage: content-desc "<text>, <time>[, <delivery>]") on a page. */
 export const chatMessagesIn = (xml) => elementsOf(xml).filter((e) => e.id === "AgentChatMessage").map((e) => e.desc);
 
@@ -486,11 +544,22 @@ export function approveClaimLineVerdict(visits) {
   const judged = all.filter((v) => v?.shown);
   const named = (v) => String(v.title ?? "").includes(v.school);
   const lined = (v) => v.unchecked === READER_NAME_UNCHECKED;
+  // The Done screen, where it was read (`doneShown`): the same line. Not read (undefined, or false) is said, not judged.
+  const doneOk = (v) => v.doneShown !== true || v.doneUnchecked === READER_NAME_UNCHECKED;
+  const done = (v) =>
+    v.doneShown === undefined
+      ? ""
+      : !v.doneShown
+        ? " · Done not read"
+        : ` · Done: ${v.doneUnchecked === READER_NAME_UNCHECKED ? "the unchecked line shown" : v.doneUnchecked ? `line ${quoted(v.doneUnchecked)}` : "NO unchecked line"}`;
   const said = (v) =>
     !v?.shown
       ? "no Approve screen"
-      : `${named(v) ? "titled with its name" : `title ${quoted(v.title)}`} · ${lined(v) ? "the unchecked line shown" : v.unchecked ? `line ${quoted(v.unchecked)}` : "NO unchecked line"}`;
-  return { ok: judged.length > 0 && judged.every((v) => named(v) && lined(v)), detail: judged.length ? all.map((v) => `${v?.school ?? "?"}: ${said(v)}`).join(" · ") : "no Approve screen read" };
+      : `${named(v) ? "titled with its name" : `title ${quoted(v.title)}`} · ${lined(v) ? "the unchecked line shown" : v.unchecked ? `line ${quoted(v.unchecked)}` : "NO unchecked line"}${done(v)}`;
+  return {
+    ok: judged.length > 0 && judged.every((v) => named(v) && lined(v) && doneOk(v)),
+    detail: judged.length ? all.map((v) => `${v?.school ?? "?"}: ${said(v)}`).join(" · ") : "no Approve screen read",
+  };
 }
 
 /**
@@ -546,17 +615,30 @@ export function suggestionAfterReplyVerdict(order) {
  */
 export function requestRowsOf(xml) {
   const els = elementsOf(xml);
+  // The "Earlier" section (RequestsEarlier: its heading, then the decided cards), and what is drawn inside it.
+  const sections = els.map((e, i) => (e.id === "RequestsEarlier" ? i : -1)).filter((i) => i >= 0);
+  const inEarlier = new Set(sections.flatMap((i) => insideOf(els, i)));
+  const heading = sections.some((i) => wordsWithin(els, i).includes("Earlier"));
   const out = [];
   els.forEach((e, i) => {
-    if (/^(MemoryAccessRequest_|MemoryAccessRequestDone_|AgentApprovalCard_)/.test(e.id)) out.push({ id: e.id, words: wordsWithin(els, i) });
+    if (/^(MemoryAccessRequest_|MemoryAccessRequestDone_|AgentApprovalCard_)/.test(e.id))
+      out.push({ id: e.id, words: wordsWithin(els, i), earlier: inEarlier.has(i), heading: inEarlier.has(i) && heading });
   });
   return out;
 }
 
-/** Rows read from several sources (the screen scrolled between them), each once by id: the read with the most words. */
+/**
+ * Rows read from several sources (the screen scrolled between them), each once by id: the read with the most words,
+ * under "Earlier" (and with its heading seen) when any read found it there.
+ */
 export function mergeRows(...lists) {
   const by = new Map();
-  for (const r of lists.flat()) if (!by.has(r.id) || by.get(r.id).words.length < r.words.length) by.set(r.id, r);
+  for (const r of lists.flat()) {
+    const had = by.get(r.id);
+    const best = !had || had.words.length < r.words.length ? r : had;
+    const flags = "earlier" in r || (had && "earlier" in had) ? { earlier: Boolean(had?.earlier || r.earlier), heading: Boolean(had?.heading || r.heading) } : {};
+    by.set(r.id, { ...best, ...flags });
+  }
   return [...by.values()];
 }
 
@@ -571,15 +653,234 @@ const REFUSED_WORD = /\b(Declined|Denied)\b/;
 export function requestsRowsVerdict(rows, schools) {
   const all = rows ?? [];
   const judged = (schools ?? []).filter((s) => s?.approved);
+  // The guide (step 4): "Requests lists both schools by name under Earlier, each marked Approved".
+  const approvedWord = (r) => r.words.some((w) => /\bApproved\b/.test(w));
   const each = judged.map((s) => {
     const mine = all.filter((r) => r.words.some((w) => w.includes(s.name)));
-    return { s, mine, refused: mine.filter((r) => r.words.some((w) => REFUSED_WORD.test(w))) };
+    return { s, mine, refused: mine.filter((r) => r.words.some((w) => REFUSED_WORD.test(w))), earlier: mine.some((r) => r.earlier && r.heading), approved: mine.some(approvedWord) };
   });
-  const ok = judged.length > 0 && each.every((x) => x.mine.length > 0 && x.refused.length === 0);
-  const perSchool = each.map((x) => `${x.s.name}: ${x.mine.length ? `${x.mine.length} row(s)${x.refused.length ? `, ${x.refused.length} saying Declined/Denied` : ""}` : "no row names it"}`);
+  const ok = judged.length > 0 && each.every((x) => x.mine.length > 0 && x.refused.length === 0 && x.earlier && x.approved);
+  const perSchool = each.map(
+    (x) =>
+      `${x.s.name}: ${
+        x.mine.length
+          ? `${x.mine.length} row(s)${x.refused.length ? `, ${x.refused.length} saying Declined/Denied` : ""}, ${x.earlier ? "under Earlier" : "NOT under Earlier"}, ${x.approved ? "marked Approved" : "NOT marked Approved"}`
+          : "no row names it"
+      }`,
+  );
   const refusedAll = all.filter((r) => r.words.some((w) => REFUSED_WORD.test(w))).length;
   const evidence = all.map((r) => quoted(r.words.join(" | "), 140)).join(" ; ");
   return { ok, detail: `${judged.length ? perSchool.join(" · ") : "no school approved"} · ${all.length} row(s) read${refusedAll ? `, ${refusedAll} saying Declined/Denied` : ""}${evidence ? `: ${evidence}` : ""}` };
+}
+
+// ---------------------------------------------------------------- #1763: Requests names your own agent
+
+/** Requests' words for the person's own agent's profile read (en.json Requests.OwnAgentAsksToReadProfile, #1763). */
+export const ownAgentAsks = (name) => `${name} (your AI agent) asks to read your profile`;
+/** What an older build, or a phone that does not know its own agent, says instead (#1763's "report it"). */
+const NOT_OWN = [/\bAgent …/, /\bUnnamed reader\b/, /\bSomeone asks to read your profile\b/];
+
+/**
+ * ux-requests-own-agent's `skip`, from what the stand-in's context_query got (fake-claude.mjs `profileTurn`'s log
+ * lines, read by {@link turnLogOf}): a reason when no request can have reached the phone, else undefined (the row
+ * judges Requests). Only `approval-needed` and `waiting` put a request at the VTA for the phone to list.
+ */
+export function ownAgentRequestSkip(turn) {
+  const status = turn?.contextStatus ?? null;
+  const text = turn?.contextText ?? "";
+  if (status === "approval-needed" || status === "waiting") return undefined;
+  if (status === null) return null;
+  if (status === "not-offered") return "not run: the plugin offers no context_query (a build without the hcp feature), so Tutor cannot ask for the profile";
+  if (/no HCP Context Client/i.test(text))
+    return `not run: context_query answered "${text}": this turn's memory server has no HCP side (fork.14's daemon serves MemoryMcp::new without with_hcp; only serve connects one), so no request reached the phone`;
+  return `not run: context_query answered ${status}${text ? ` "${text.slice(0, 200)}"` : ""}, so no request reached the phone`;
+}
+
+/**
+ * ux-requests-own-agent (#1763): Requests lists Tutor's waiting profile read as "<name> (your AI agent) asks to read
+ * your profile", and no waiting row says "Agent …", "Unnamed reader" or "Someone asks to read your profile" (each a
+ * phone that did not know its own agent). `rows`: {@link requestRowsOf}'s, merged; only the waiting ones are judged
+ * (`MemoryAccessRequest_`, or an older build's `AgentApprovalCard_`). `approve`: the Approve screen the decline went
+ * through (approveScreenOf), whose title must not say "Unnamed reader" either; `declined`: whether Decline was tapped
+ * and the screen left.
+ */
+export function ownAgentRequestVerdict(rows, name, { approve = null, declined = null } = {}) {
+  const waiting = (rows ?? []).filter((r) => /^(MemoryAccessRequest_|AgentApprovalCard_)/.test(r.id));
+  const own = ownAgentAsks(name);
+  const mine = waiting.filter((r) => r.words.some((w) => w.includes(own)));
+  const wrong = waiting.filter((r) => r.words.some((w) => NOT_OWN.some((re) => re.test(w))));
+  const approveWrong = /\bUnnamed reader\b/.test(approve?.title ?? "");
+  const words = waiting.map((r) => quoted(r.words.join(" | "), 160)).join(" ; ");
+  return {
+    ok: mine.length > 0 && wrong.length === 0 && !approveWrong,
+    detail: `${mine.length ? `"${own}" shown` : `NO row says "${own}"`}${wrong.length ? ` · ${wrong.length} waiting row(s) with "Agent …", "Unnamed reader" or "Someone asks"` : ""} · ${waiting.length} waiting row(s)${words ? `: ${words}` : ""}${approve ? ` · Approve ${approve.shown ? quoted(approve.title) : "not shown"}${approveWrong ? " (Unnamed reader)" : ""}` : ""}${declined === null ? "" : ` · ${declined ? "declined" : "NOT declined"}`}`,
+  };
+}
+
+// ---------------------------------------------------------------- CH2: the notes, as the guide adds them
+
+/**
+ * An agent chat suggestion card, found by its text (`AgentChatSuggestionText` equal to `text`), from one page source:
+ * `{ shown, text, outcome, addable, top, bottom }`. `outcome` is its AgentChatSuggestionOutcome's words ("Added. …")
+ * where drawn, `addable` whether its Add is there. Each card's own nodes only (insideOf), not an earlier card's.
+ */
+export function suggestionCardOf(xml, text) {
+  return suggestionCardsOf(xml, text)[0] ?? { shown: false, text: null, outcome: null, addable: false, top: null, bottom: null };
+}
+
+/** Every suggestion card holding `text` on a page ({@link suggestionCardOf}'s shape), in the source's order. */
+export function suggestionCardsOf(xml, text) {
+  const els = elementsOf(xml);
+  const out = [];
+  for (let i = 0; i < els.length; i++) {
+    if (els[i].id !== "AgentChatSuggestion") continue;
+    const inside = insideOf(els, i).map((k) => els[k]);
+    const t = inside.find((e) => e.id === "AgentChatSuggestionText");
+    if (plain(t?.text || t?.desc) !== text) continue;
+    const o = inside.find((e) => e.id === "AgentChatSuggestionOutcome");
+    out.push({ shown: true, text, outcome: o ? plain(o.text || o.desc) || null : null, addable: inside.some((e) => e.id === "AgentChatSuggestionAdd"), top: els[i].top, bottom: els[i].bottom });
+  }
+  return out;
+}
+
+/**
+ * profile-note-direct, a fallback: which of the run's notes to add by hand. Only a note whose suggestion never arrived
+ * (its chat-suggestion row not PASS), as the guide adds profile data only through Tutor; a suggestion that came but
+ * was not added stays missing, so the forms show it. `{ add, skip }`: `skip` the reason when there is nothing to add.
+ */
+export function directNotesPlan(notes, suggested) {
+  const add = notes.filter((_, i) => !suggested[i]);
+  return { add, skip: add.length ? undefined : "not needed: every note came as Tutor's suggestion (the guide adds profile data only through Tutor)" };
+}
+
+/**
+ * The form rows' `skip` (lincoln-form-filled, riverside-form-filled): a reason when a note the forms read is on
+ * neither path, the chat's Add (`added[i]`) nor the fallback's (`byHand[i]`); else undefined.
+ */
+export function formNotesSkip(notes, added, byHand) {
+  const missing = notes.filter((_, i) => !added[i] && !byHand[i]);
+  return missing.length ? `the profile lacks ${missing.length} of the run's ${notes.length} notes (neither added from Tutor's card nor by the fallback): ${missing.map((n) => quoted(n, 60)).join(", ")}` : undefined;
+}
+
+/**
+ * profile-notes-once (the guide's step c2 check): Your profile lists each note Tutor suggested exactly once, and no
+ * other note. `labels`: each note's Delete label on Your profile ("<Delete>, <note text>").
+ */
+export function profileNotesOnceVerdict(labels, notes) {
+  const all = labels ?? [];
+  const counts = notes.map((n) => all.filter((l) => l.includes(n)).length);
+  const others = all.filter((l) => !notes.some((n) => l.includes(n)));
+  const ok = counts.every((c) => c === 1) && others.length === 0;
+  return {
+    ok,
+    detail: `${notes.map((n, i) => `${quoted(n, 40)} ×${counts[i]}`).join(" · ")} · ${others.length ? `${others.length} other note(s): ${others.map((l) => quoted(l, 80)).join(", ")}` : "no other note"}`,
+  };
+}
+
+// ---------------------------------------------------------------- the teacher's own post
+
+/**
+ * teacher-post-is-hers (the guide's step 5.2: "On the teacher's own phone, her post shows as hers"): the post is taken
+ * as hers when no author label is drawn on it (RoomPostAuthor shows only on a post not taken as "mine"). `ids`: what
+ * the driver's ownPostIdentities read: `{ actingAs, author, cmp }`, or `{ error }`.
+ */
+export function ownPostVerdict(ids) {
+  if (!ids) return { ok: false, detail: "not read" };
+  if (ids.error) return { ok: false, detail: `not read: ${ids.error}` };
+  const ok = ids.author === null;
+  return { ok, detail: ok ? "her post has no author label: shown as hers" : `her post shows an author label (not taken as hers): ${ids.cmp}` };
+}
+
+// ---------------------------------------------------------------- pair --force (the guide's step p1)
+
+/** Off unless CLASSROOM_PAIR_FORCE=1: the second pairing writes to the student lab runner (its old entry removed). */
+export const PAIR_FORCE_OFF =
+  "not run: CLASSROOM_PAIR_FORCE is not 1 (a second pairing with --force writes to the student lab runner: it removes the first Tutor's entry and adds another)";
+export const pairForceOn = (env = process.env) => env.CLASSROOM_PAIR_FORCE === "1";
+/** The plugin's words when a finished pairing holds the slot (fork.14 src/connect/pair.rs `claim_slot`). */
+export const ALREADY_PAIRED = "already has a finished pairing";
+
+/**
+ * pair-plain-refused: a plain `pair` into the home that holds a finished pairing stops, with the plugin's words and a
+ * non-zero exit, before any link. `run`: `{ code, text, timedOut }`.
+ */
+export function plainPairRefusedVerdict(run) {
+  const text = String(run?.text ?? "");
+  const said = text.includes(ALREADY_PAIRED);
+  const link = /https:\/\/link\.trustoverip\.org\//.test(text);
+  const line = text.split("\n").find((l) => l.includes(ALREADY_PAIRED)) ?? text.trim().split("\n").pop() ?? "";
+  return {
+    ok: said && !link && !run?.timedOut && run?.code !== 0 && run?.code !== null && run?.code !== undefined,
+    detail: `exit ${run?.timedOut ? "none (stopped after the wait)" : run?.code} · ${said ? `"${ALREADY_PAIRED}"` : `NOT "${ALREADY_PAIRED}"`}${link ? " · a link was printed" : ""} · ${quoted(line.trim(), 200)}`,
+  };
+}
+
+/**
+ * pair-force-ok: `pair --force` (run-agent-connect-pair.mjs with PAIR_FORCE=1) paired, approved with the fingerprint,
+ * with a new agent key (`before`: the first pairing's agent DID).
+ */
+export function pairForceVerdict(r, before) {
+  const fresh = Boolean(r?.agentDid) && r.agentDid !== before;
+  return {
+    ok: r?.outcome === "paired" && r?.force === true && (r?.fingerprintTouches ?? 0) > 0 && fresh,
+    detail: `outcome ${r?.outcome ?? "none"} · --force ${r?.force ? "given" : "NOT given"} · fingerprint ${r?.fingerprintTouches ?? 0} · agent …${String(r?.agentDid ?? "").slice(-12)} ${fresh ? "(a new key)" : `(NOT new: first …${String(before ?? "").slice(-12)})`}${r?.error ? ` · ${r.error}` : ""}`,
+  };
+}
+
+// ---------------------------------------------------------------- the room session (CLASSROOM_ROOM_SESSION=1)
+
+/** Off unless CLASSROOM_ROOM_SESSION=1, until a live run proves the room session's stand-in on the lab. */
+export const ROOM_SESSION_OFF = "not run: CLASSROOM_ROOM_SESSION is not 1 (serve answers the mentions with headless turns)";
+export const roomSessionOn = (env = process.env) => env.CLASSROOM_ROOM_SESSION === "1";
+
+// ---------------------------------------------------------------- the build under test
+
+/** The oldest update the guide runs on (its "Know before you start": update 283.64 or later). */
+export const MIN_UPDATE = "283.64";
+
+/**
+ * Settings' version line (Settings.tsx, testID Version): "Version <v> Build (<n>)[ · Update <release>]", the update
+ * the one installed over the build (app/src/ota/otaStatus.ts updateRelease, "283.4"). `{ version, build, update }`,
+ * each null where the line does not say it.
+ */
+export function versionOf(label) {
+  const t = String(label ?? "");
+  return {
+    version: /\bVersion\s+(\S+)/.exec(t)?.[1] ?? null,
+    build: /\bBuild\s*\((\d+)\)/.exec(t)?.[1] ?? null,
+    update: /\bUpdate\s+(\d+\.\d+)\b/.exec(t)?.[1] ?? null,
+  };
+}
+
+const releaseParts = (r) => String(r).split(".").map(Number);
+/** Whether release `a` ("283.4") is older than `b` ("283.64"), part by part as numbers. */
+export const olderRelease = (a, b) => {
+  const [a1, a2 = 0] = releaseParts(a);
+  const [b1, b2 = 0] = releaseParts(b);
+  return a1 < b1 || (a1 === b1 && a2 < b2);
+};
+
+/**
+ * build-version: each phone's version line, recorded; FAIL only where it is older than {@link MIN_UPDATE}. With an
+ * update, the update is compared; without one, the build: below 283 is older, above it newer, and 283 itself with no
+ * update is not judged (a Test build's bundle is its source at build time, not 283's store bundle). `phones`: each
+ * `{ role, label }` (label null where it was not read).
+ */
+export function buildVersionVerdict(phones, min = MIN_UPDATE) {
+  const all = phones ?? [];
+  const minBuild = releaseParts(min)[0];
+  const judge = (p) => {
+    if (!p.label) return { older: null, said: `${p.role}: version line not read${p.error ? ` (${p.error})` : ""}` };
+    const v = versionOf(p.label);
+    if (v.update) return { older: olderRelease(v.update, min), said: `${p.role}: ${quoted(p.label)} · update ${v.update} ${olderRelease(v.update, min) ? `OLDER than ${min}` : `≥ ${min}`}` };
+    const b = Number(v.build);
+    if (!Number.isFinite(b) || v.build === null) return { older: null, said: `${p.role}: ${quoted(p.label)} · no build number read` };
+    if (b < minBuild) return { older: true, said: `${p.role}: ${quoted(p.label)} · build ${b}, no update: OLDER than ${min}` };
+    return { older: false, said: `${p.role}: ${quoted(p.label)} · build ${b}, no update${b === minBuild ? ` (not judged against ${min}: the build's own bundle)` : ""}` };
+  };
+  const each = all.map(judge);
+  const read = each.filter((x) => x.older !== null);
+  return { ok: read.length > 0 && read.every((x) => !x.older), detail: each.length ? each.map((x) => x.said).join(" · ") : "no phone read" };
 }
 
 // ---------------------------------------------------------------- What it saw: every read opened
@@ -889,6 +1190,12 @@ export function turnLogOf(log) {
     suggestResult: last(/ suggest_note result: ?(.*)$/),
     recallCount: count !== null && /^\d+$/.test(count) ? Number(count) : null,
     toolsUsed: last(/ tools used: (.+)$/),
+    contextStatus: last(/ context_query status: (\S+)$/),
+    contextText: last(/ context_query text: (.*)$/),
+    contextNumber: (() => {
+      const n = last(/ context_query match number: (\S+)$/);
+      return n && /^\d{4}$/.test(n) ? n : null;
+    })(),
     offered: offered === null ? null : offered === "none" ? [] : offered.split(",").map((t) => t.trim()).filter(Boolean),
   };
 }
