@@ -46,6 +46,7 @@ import { DidDetails } from './DidDetails'
 import { localDateTime } from './localTime'
 import { isMemoryAccessRequest, memoryAccessLink } from './memoryAccessRequest'
 import { OtherAgentsRequests } from './OtherAgentsRequests'
+import { ownAgentLogLine, ownAgentNameOf, useOwnAgentRecords } from './ownAgentReaders'
 import { type KeptReader, useLocalReaderNames } from './readerNames'
 import { RequestCard, requestHandle, shortTask } from './RequestCard'
 import { expiryWords, requestLine } from './requestWords'
@@ -106,12 +107,14 @@ const STATE_CHIP: Readonly<Record<string, { key: string; bg: string; fg: string 
  * comes from a connection that says which (`kind`, set by a scan); with no kept name, a neutral reader's mark, since
  * a request never says whether a site or an agent asks.
  */
-const markOf = (kept: KeptReader | undefined): { icon: string; testId: string; words?: string } =>
-  !kept
-    ? { icon: 'account-eye', testId: 'MemoryAccessRequestMark' }
-    : kept.kind === 'site'
-      ? { icon: SITE_ICON, testId: 'MemoryAccessRequestMarkSite', words: 'SignIn.Website' }
-      : { icon: AGENT_ICON, testId: 'MemoryAccessRequestMarkAgent', words: 'Rooms.AgentBadge' }
+const markOf = (kept: KeptReader | undefined, ownAgent: boolean): { icon: string; testId: string; words?: string } =>
+  ownAgent
+    ? { icon: AGENT_ICON, testId: 'MemoryAccessRequestMarkAgent', words: 'Rooms.AgentBadge' }
+    : !kept
+      ? { icon: 'account-eye', testId: 'MemoryAccessRequestMark' }
+      : kept.kind === 'site'
+        ? { icon: SITE_ICON, testId: 'MemoryAccessRequestMarkSite', words: 'SignIn.Website' }
+        : { icon: AGENT_ICON, testId: 'MemoryAccessRequestMarkAgent', words: 'Rooms.AgentBadge' }
 
 /**
  * A memory-access request in Requests, as a reader's card (the card a reader has on Your profile): a mark, a title, a
@@ -124,6 +127,10 @@ const markOf = (kept: KeptReader | undefined): { icon: string; testId: string; w
  * says nothing to the person, and never "site" or "agent", which a request cannot tell. A kept name is still only a name someone typed, so the card
  * says it is not checked. The task's technical name stays behind "Technical name". Its test ids carry the request's
  * handle, as the request card's do.
+ *
+ * From the person's own agent (`ownAgent`: its verified HCP binding names the requester's key, `./ownAgentReaders.ts`),
+ * the title is "<its Keyring name> (your AI agent) asks to read your profile" with the robot: the name is the person's
+ * own, so nothing says it is unchecked. Nothing the request says of itself can make it so.
  */
 export const MemoryAccessRequestCard: React.FC<{
   approval: VtiApproval
@@ -134,14 +141,18 @@ export const MemoryAccessRequestCard: React.FC<{
   now?: number
   /** The names this phone kept for requester keys, by key. */
   names?: Readonly<Record<string, KeptReader>>
-}> = ({ approval, shows = 'waiting', onOpen, now, names }) => {
+  /** The Keyring name of the person's own agent whose verified binding names the requester's key (`ownAgentNameOf`). */
+  ownAgent?: string
+}> = ({ approval, shows = 'waiting', onOpen, now, names, ownAgent }) => {
   const { t } = useTranslation()
   const state = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
   const handle = requestHandle(approval)
-  const kept = names?.[approval.requester]
+  const kept = ownAgent ? undefined : names?.[approval.requester]
   const name = kept?.name
-  const mark = markOf(kept)
-  const title = name ?? requestLine(approval, { managerDid: state.managerDid, knownDevices: state.knownDevices }, t)
+  const mark = markOf(kept, ownAgent !== undefined)
+  const title = ownAgent
+    ? t('Requests.OwnAgentAsksToReadProfile', { name: ownAgent, interpolation: { escapeValue: false } })
+    : (name ?? requestLine(approval, { managerDid: state.managerDid, knownDevices: state.knownDevices }, t))
   const what = name ? t('Requests.NamedAsksToReadProfile') : undefined
   const unchecked = name ? t('ConnectedAgents.ReaderNameUnchecked') : undefined
   const chip = shows === 'waiting' ? undefined : shows === 'expired' ? STATE_CHIP.expired : STATE_CHIP[approval.status]
@@ -247,6 +258,10 @@ const VtaRequests: React.FC = () => {
   const state = useSyncExternalStore(vtaAgent.subscribe, vtaAgent.getState)
   // The names this phone kept for the keys that read the person's profile: a memory-access request's title.
   const readerNames = useLocalReaderNames()
+  // The person's own agents, whose verified HCP bindings say which requester keys are theirs; undefined until read.
+  const ownRecords = useOwnAgentRecords()
+  const ownAgentOf = (approval: VtiApproval): string | undefined =>
+    ownRecords ? ownAgentNameOf(approval.requester, ownRecords, state.vtaDid, now) : undefined
   // The request a one-scan code brings is off this list while its own screen answers it; back when that ends.
   useScanHold()
   // Coming to Requests looks at the other agents too: a request there waits on
@@ -295,6 +310,19 @@ const VtaRequests: React.FC = () => {
     decided,
     linkRestored: state.linkRestored,
   })
+
+  // Once per waiting memory-access request while this screen is open, once the records are read: whether a binding matched it, and how many are
+  // held, so a run's log shows whether the phone stored one. No DID, key or name.
+  const loggedRequests = useRef(new Set<string>())
+  useEffect(() => {
+    if (!ownRecords || !agent) return
+    for (const approval of view.waiting) {
+      if (!drawnAsReaderCard(approval) || loggedRequests.current.has(approval.id)) continue
+      loggedRequests.current.add(approval.id)
+      const matched = ownAgentNameOf(approval.requester, ownRecords, state.vtaDid, Date.now()) !== undefined
+      agent.config?.logger?.info?.(ownAgentLogLine(matched, ownRecords))
+    }
+  }, [ownRecords, agent, view.waiting, state.vtaDid])
 
   // A memory-access request opens its own approval screen where this stack has it (registered only with memory access
   // on); elsewhere it stays the request card.
@@ -454,6 +482,7 @@ const VtaRequests: React.FC = () => {
                   approval={approval}
                   now={now}
                   names={readerNames}
+                  ownAgent={ownAgentOf(approval)}
                   onOpen={() => navigation.navigate(Screens.HcpConnect, { link, fromRequests: true })}
                 />
               ) : (
@@ -477,7 +506,13 @@ const VtaRequests: React.FC = () => {
           <View style={styles.section}>
             {view.expired.map((approval) =>
               drawnAsReaderCard(approval) ? (
-                <MemoryAccessRequestCard key={approval.id} approval={approval} shows="expired" names={readerNames} />
+                <MemoryAccessRequestCard
+                  key={approval.id}
+                  approval={approval}
+                  shows="expired"
+                  names={readerNames}
+                  ownAgent={ownAgentOf(approval)}
+                />
               ) : (
                 <View key={approval.id} style={styles.card}>
                   <RequestCard approval={approval} shows="expired" busy={false} onDecide={() => undefined} />
@@ -494,7 +529,13 @@ const VtaRequests: React.FC = () => {
             </ThemedText>
             {view.earlier.map((approval) =>
               drawnAsReaderCard(approval) ? (
-                <MemoryAccessRequestCard key={approval.id} approval={approval} shows="earlier" names={readerNames} />
+                <MemoryAccessRequestCard
+                  key={approval.id}
+                  approval={approval}
+                  shows="earlier"
+                  names={readerNames}
+                  ownAgent={ownAgentOf(approval)}
+                />
               ) : (
                 <View key={approval.id} style={styles.card}>
                   <RequestCard approval={approval} shows="earlier" busy={false} onDecide={() => undefined} />

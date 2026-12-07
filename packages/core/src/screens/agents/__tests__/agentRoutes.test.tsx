@@ -138,6 +138,7 @@ jest.mock('../../../modules/connected-agents/ConnectedAgentsProvider', () => {
     'useRevokeDeps',
     'useDeleteMemory',
     'useConnectedAgentsServices',
+    'useOptionalConnectedAgentsServices',
   ]
   return Object.fromEntries(names.map((n) => [n, (...args: unknown[]) => mockHooks[n](...args)]))
 })
@@ -327,6 +328,8 @@ beforeEach(() => {
   // One services object, as the root mounts one: a new object each render would read the records again each render.
   const services = { listConnections: async () => [], clock: () => Date.now() }
   mockHooks.useConnectedAgentsServices = jest.fn(() => services)
+  // The same services where a screen reads them optionally (HcpConnect from Requests: the own agents' bindings).
+  mockHooks.useOptionalConnectedAgentsServices = jest.fn(() => mockHooks.useConnectedAgentsServices())
   mockChatService = undefined
   agentActions = actions()
   removalsForTests()
@@ -2355,6 +2358,63 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         const { view, flow } = await open(async () => [KEPT])
         expect(view.getByTestId(id('HcpConnectName'))).toBeTruthy()
         expect(flow.start).not.toHaveBeenCalled()
+      })
+
+      // The person's own agent (Alberto's run 3, 12-06): its verified HCP binding, stored on its record, names the
+      // requester's key on this VTA. Its Keyring name, with no name step and no "unchecked" line; the number stays.
+      describe("from the person's own agent, by its verified binding", () => {
+        const VTA = 'did:webvh:example:vta'
+        const BOUND = { hcpDid: HCP_CLIENT, boundAt: '2026-11-27T09:00:00.000Z' }
+        const tutor = (over: NonNullable<Parameters<typeof agentRecord>[0]> = {}) =>
+          agentRecord({ name: 'Tutor', vtaDid: VTA, expiresAt: '2099-01-01T00:00:00.000Z', hcpBinding: BOUND, ...over })
+        const withOwn = (records: unknown[], vta: string | null = VTA) => {
+          const services = { listConnections: async () => records, clock: () => Date.now() }
+          mockHooks.useOptionalConnectedAgentsServices = jest.fn(() => services)
+          jest.spyOn(vtaAgent, 'getState').mockReturnValue({ ...vtaAgent.getState(), vtaDid: vta ?? undefined })
+        }
+        afterEach(() => jest.restoreAllMocks())
+
+        it("the agent's own name: no name step, the flow starts with it, and the number step is the flow's as before", async () => {
+          withOwn([tutor()])
+          const { view, flow } = await open(async () => [KEPT], { fromRequests: true })
+          expect(view.queryByTestId(id('HcpConnectName'))).toBeNull()
+          expect(flow.start).toHaveBeenCalledTimes(1)
+          // Only a name and the link: nothing that skips or answers the number.
+          expect(flow.start).toHaveBeenCalledWith({ name: 'Tutor', link: LINK_PARTS })
+          expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
+        })
+
+        it('Approve names it with no "unchecked" line: the name is the person\'s', async () => {
+          withOwn([tutor()])
+          const { view } = await open(async () => [], { fromRequests: true }, { state: 'approve', view: HCP_VIEW })
+          expect(view.getByTestId(id('HcpApprove'))).toBeTruthy()
+          expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+        })
+
+        it.each([
+          ['no binding', [tutor({ hcpBinding: undefined })], VTA],
+          ['a binding of another key', [tutor({ hcpBinding: { ...BOUND, hcpDid: 'did:key:z6MkSomeoneElse' } })], VTA],
+          ['a binding on another VTA', [tutor()], 'did:webvh:example:other-vta'],
+          ['no VTA known', [tutor()], null],
+          ['a revoked agent', [tutor({ state: 'revoked' })], VTA],
+        ])("CONTROL: %s: the kept name as before, never the agent's", async (_what, records, vtaDid) => {
+          withOwn(records, vtaDid)
+          const { flow } = await open(async () => [KEPT], { fromRequests: true })
+          expect(flow.start).toHaveBeenCalledWith({ name: 'Riverside', link: LINK_PARTS })
+        })
+
+        it('CONTROL: no match and nothing kept: "Unnamed reader"', async () => {
+          withOwn([tutor({ hcpBinding: undefined })])
+          const { flow } = await open(async () => [], { fromRequests: true })
+          expect(flow.start).toHaveBeenCalledWith({ name: 'ConnectedAgents.UnnamedReader', link: LINK_PARTS })
+        })
+
+        it('control: the same link not from Requests still asks for the name, binding or not', async () => {
+          withOwn([tutor()])
+          const { view, flow } = await open(async () => [KEPT])
+          expect(view.getByTestId(id('HcpConnectName'))).toBeTruthy()
+          expect(flow.start).not.toHaveBeenCalled()
+        })
       })
     })
 

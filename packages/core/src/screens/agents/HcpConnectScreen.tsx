@@ -12,7 +12,9 @@
  *     the name is shown (Approve, Done) a line says it is the code's own and not checked
  *     (`ConnectedAgents.ReaderNameUnchecked`, as the reader's row says it). Renaming stays where it was.
  *   - Opened from Requests (`route.params.fromRequests`): the person did not scan anything, so nothing is asked. The
- *     name this phone keeps for that requester (`localReaderNames`, as Requests names it: an earlier connection made
+ *     person's own agent's Keyring name when its verified HCP binding names the requester's key (`ownAgentNameOf`,
+ *     `trust-tasks/screens/ownAgentReaders.ts`, as Requests names it; never anything the request says), with no
+ *     unchecked line, since the name is the person's. Else the name this phone keeps for that requester (`localReaderNames`, as Requests names it: an earlier connection made
  *     with the scan and its number, never an `unchecked` or `listed` one), else "Unnamed reader" (`ConnectedAgents.UnnamedReader`:
  *     nothing scanned, so not even "site"). A kept name is still only what was typed, so Approve and Done say it is
  *     not checked, as for the code's own. Renaming stays where it was.
@@ -56,6 +58,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 import Button, { ButtonType } from '../../components/buttons/Button'
 import { ThemedText } from '../../components/texts/ThemedText'
 import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks'
+import { useOptionalConnectedAgentsServices } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { findHcpApproval } from '../../modules/connected-agents/hcp/approvals'
 import { readHcpConnectLink, readHcpConnectLinkClaims } from '../../modules/connected-agents/hcp/connectLink'
 import { useHcpApproveFlow, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
@@ -66,6 +69,7 @@ import { isHeldForScan, releaseScanHold, useScanHold } from '../../modules/trust
 import { sanitizeLabel } from '../../modules/trust-tasks/module/triggerLink'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { useMeasuredKeyboardOffset } from '../../modules/trust-tasks/screens/keyboardOffset'
+import { ownAgentNameOf, readOwnRecords } from '../../modules/trust-tasks/screens/ownAgentReaders'
 import { localReaderNames } from '../../modules/trust-tasks/screens/readerNames'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
@@ -195,6 +199,7 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   // Opened from Requests with no name from the code: named without asking (below).
   const fromRequests = route.params.fromRequests === true && suggested === undefined
   const { store } = useHcpPorts()
+  const services = useOptionalConnectedAgentsServices()
   const [name, setName] = useState<string | undefined>()
   // The lock Approve names; until it is read (or where it cannot be named), "Approve".
   const [lockKind, setLockKind] = useState<OwnerLockKind>('unknown')
@@ -244,9 +249,11 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
     [flow, link, site]
   )
 
-  // A name not asked for: the code's own, at once; or, from Requests, the one this phone keeps for that requester
-  // (`localReaderNames`, the rule Requests names it by), else "Unnamed reader". A store that cannot be read gives the
-  // default. `keptName`: a kept name was used, which is still only what was typed once.
+  // A name not asked for: the code's own, at once; or, from Requests, the person's own agent's Keyring name when its
+  // verified HCP binding names the requester's key (`ownAgentNameOf`, the rule Requests names it by), else the one this
+  // phone keeps for that requester (`localReaderNames`), else "Unnamed reader". A store that cannot be read gives the
+  // next. `keptName`: a kept name was used, which is still only what was typed once; the own agent's name is the
+  // person's, so it is not said to be unchecked. The number step comes next either way.
   const unnamed = t('ConnectedAgents.UnnamedReader')
   const [keptName, setKeptName] = useState(false)
   useEffect(() => {
@@ -257,21 +264,26 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
     }
     if (!fromRequests) return
     let live = true
-    void store
-      .list()
-      .then(
-        (connections) => localReaderNames(connections)[link.clientVid]?.name,
-        () => undefined
-      )
-      .then((kept) => {
-        if (!live) return
-        if (kept) setKeptName(true)
-        onName(kept ?? unnamed)
-      })
+    const own = readOwnRecords(services).then((records) =>
+      ownAgentNameOf(link.clientVid, records, vtaAgent.getState().vtaDid, Date.now())
+    )
+    const kept = store.list().then(
+      (connections) => localReaderNames(connections)[link.clientVid]?.name,
+      () => undefined
+    )
+    void Promise.all([own, kept]).then(([ownName, keptName]) => {
+      if (!live) return
+      if (ownName) {
+        onName(ownName)
+        return
+      }
+      if (keptName) setKeptName(true)
+      onName(keptName ?? unnamed)
+    })
     return () => {
       live = false
     }
-  }, [link, suggested, fromRequests, store, onName, unnamed])
+  }, [link, suggested, fromRequests, store, services, onName, unnamed])
 
   // "Try again" on a wait that has shown too long. Still idle, the start never got as far as waiting: start again.
   // Waiting, the request comes through the VTA connection: reconnect it now if it is down.
