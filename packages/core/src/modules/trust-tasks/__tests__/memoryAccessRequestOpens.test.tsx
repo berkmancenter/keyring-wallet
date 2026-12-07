@@ -116,8 +116,9 @@ describe('a memory-access request in Requests', () => {
     expect(screen).toBe(Screens.HcpConnect)
     // The link the approval screen reads, naming this request's agent and thread.
     expect(readHcpConnectLink(params.link)).toEqual(LINK)
-    // The link alone: never `fromOwnScan`, so that approve keeps "Only continue if…" on its main screen.
-    expect(Object.keys(params)).toEqual(['link'])
+    // The link, and that it came from Requests (so no name is asked for): never `fromOwnScan`, so that approve keeps
+    // "Only continue if…" on its main screen.
+    expect(params).toEqual({ link: params.link, fromRequests: true })
   })
 
   // control: any other request is still the request card, with its own Approve and Decline.
