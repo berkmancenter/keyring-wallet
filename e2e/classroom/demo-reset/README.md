@@ -6,7 +6,7 @@ With no options it only prints what it would do. Nothing changes until you add `
 ## Commands
 
 ```sh
-cd ~/Documents/keyring-video-assets/demo-reset
+cd e2e/classroom/demo-reset        # in a checkout of this repository
 ./demo-reset.sh                    # dry run: what a reset would do, then how the check reads now
 ./demo-reset.sh --yes              # do the reset
 ./demo-reset.sh --check            # readiness check only (read-only)
@@ -26,14 +26,42 @@ cd ~/Documents/keyring-video-assets/demo-reset
    (`--vta-did`), or you can use `--d63` so the phone names the VTA.
 3. **Restarts both sites** with the names and settings the video used (from
    `school-site-form-1206/schools-start.sh`), running the code in `school-site-form-1206/hcp-site`. Each site gets
-   empty visit folders in `runs/<stamp>/`, and its log goes there too. The script prints each URL once the site answers.
+   empty visit folders in `runs/<stamp>/`, and its log goes there too. The script prints each URL once the site
+   answers. `runs/` is `~/Documents/keyring-video-assets/demo-reset/runs`, where it has always been, not a folder
+   in this repository.
 4. **Prints the phone checklist** (below).
 5. **Runs the readiness check.**
 
 If any Tutor process is still running, `--yes` stops before it changes anything. The script never stops Claude
 Code or the plugin's `serve`, so close the Tutor terminals yourself first.
 
-`runs/` holds each school visit's own keys (the sites use a file key store). Don't share that folder.
+`runs/` holds each school visit's own keys (the sites use a file key store). Don't share that folder, and don't
+point `DEMO_RUNS` into this repository (a `runs/` beside the script is ignored by git, as a guard).
+
+## Settings
+
+Each of these may be set in the environment. Unset, it is what the demo uses:
+
+| Variable | What | Unset |
+| --- | --- | --- |
+| `DEMO_PLUGIN` | the plugin binary | `~/.cargo/bin/vta-agent-memory` |
+| `DEMO_SITE_DIR` | the school site code | `~/Documents/keyring-video-assets/school-site-form-1206/hcp-site` |
+| `DEMO_RUNS` | run folders and `LAST-RESET` | `~/Documents/keyring-video-assets/demo-reset/runs` |
+| `DEMO_STATE_A`, `DEMO_STATE_B` | Tutor's state folders | `~/Library/Application Support/vta-agent-memory`, `~/.config/vta-agent-memory` |
+| `DEMO_LINCOLN_PORT`, `DEMO_RIVERSIDE_PORT` | the two sites' ports | `8788`, `8789` |
+| `DEMO_SWAP_WARN_MB`, `DEMO_DISK_WARN_GB`, `DEMO_DISK_FAIL_GB` | the check's limits | `8192`, `20`, `5` |
+| `DEMO_EXPECT_VERSION` | the plugin version the check requires | none |
+| `DEMO_MATCH_BIN_PATH` | `1`: only processes run as `DEMO_PLUGIN`'s own path count as Tutor | any `vta-agent-memory` |
+
+## Its test
+
+`e2e/classroom/demoReset.test.mjs` runs the script for real in a temporary HOME, with a fake plugin, fake school
+sites on free ports (never 8788/8789) and a fake `pnm` that records any call. It touches nothing outside its temporary
+folder, and counts or stops only the processes it started. macOS only, as the script is:
+
+```sh
+node --test e2e/classroom/demoReset.test.mjs
+```
 
 ## Order of a take
 
