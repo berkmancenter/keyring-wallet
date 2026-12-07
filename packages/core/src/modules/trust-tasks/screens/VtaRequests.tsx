@@ -310,7 +310,7 @@ const VtaRequests: React.FC = () => {
               {link ? (
                 <MemoryAccessRequestCard
                   approval={approval}
-                  onOpen={() => navigation.navigate(Screens.HcpConnect, { link })}
+                  onOpen={() => navigation.navigate(Screens.HcpConnect, { link, fromRequests: true })}
                 />
               ) : (
                 <RequestCard

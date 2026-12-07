@@ -8,6 +8,8 @@ import { Screens } from '../../../types/navigators'
 import { heldAgentCode, holdAgentCode, openAgentCode, takeAgentCode } from '../../../modules/connected-agents/agentCode'
 import { setAgentConnectEnabled } from '../../../modules/connected-agents/agentConnectFlag'
 import { setHcpEnabled } from '../../../modules/connected-agents/hcp/hcpFlag'
+import { setVtaAskEnabled } from '../../../modules/trust-tasks/module/vtaAskFlow'
+import { myAgentLinkRoute, routeKeyringAgentLink } from '../../../modules/trust-tasks/module/vtiLinks'
 import { connectRouteOf, openConnectFor } from '../connectRoute'
 import { useAgentCodeArrival } from '../useAgentCodeArrival'
 
@@ -213,4 +215,68 @@ it('the words go when closed', () => {
   const { result } = arrive({ lane: 'base', shown: true })
   act(() => result.current.dismiss())
   expect(result.current.refusal).toBeUndefined()
+})
+
+// The lead's phone (12-06): "Connect an agent"'s scanner, pointed at a site's "which VTA?" code, said "This isn't a code
+// for connecting an agent". It opens the screen the main scanner opens for that code, through the main scanner's entry.
+describe('a site\'s "which VTA?" code on the AI agents scanner', () => {
+  const SITE =
+    'did:peer:2.Ez6LSqnPsQ1h1ZeJL4T5UojRfbiUMVTqnJ8M3yY9HHriE5tDx.Vz6MknXiLdXEHE9n8JM8x1dmkqucrVVZrYFFZFEoFa1He4FEs'
+  const vtaAsk = () =>
+    `https://link.trustoverip.org/t#_from=${SITE}&_id=OQyt0-RiESmbfGEqFQ0bpw&_exp=${Math.floor(Date.now() / 1000) + 300}&_label=Test%20site&_type=/vti/flow/vta-ask/0.1`
+  const AGENT = {} as never
+  // Each scan is its own screen: the scan id is new each time, and nothing else may differ.
+  const withoutScanId = (calls: unknown[][]) =>
+    JSON.parse(JSON.stringify(calls).replace(/"scanId":"[^"]+"/g, '"scanId":"*"'))
+  /** The main scanner's route for `text`: its entry, and its route to the screen (utils/helpers.ts). */
+  const mainScanner = async (text: string) => {
+    const main = { navigate: jest.fn() }
+    await routeKeyringAgentLink(text, AGENT, (destination) => {
+      const { name, params } = myAgentLinkRoute(destination)
+      main.navigate(name, params)
+    })
+    return main.navigate.mock.calls
+  }
+
+  beforeEach(() => setVtaAskEnabled(true))
+  afterAll(() => setVtaAskEnabled(true))
+
+  it('opens the "which VTA?" screen, with the route and params the main scanner gives it', async () => {
+    const code = vtaAsk()
+    expect(connectRouteOf(code)).toBe('vtaAsk')
+    openConnectFor(navigation as never, code, { fromOwnScan: true, agent: AGENT })
+    const main = await mainScanner(code)
+    expect(main).toHaveLength(1)
+    expect(withoutScanId(navigation.navigate.mock.calls)).toEqual(withoutScanId(main))
+    // The screen it reaches, with the code: VtaAsk, as the main scanner's.
+    expect(JSON.stringify(navigation.navigate.mock.calls[0])).toContain(`"screen":"${Screens.VtaAsk}"`)
+    expect(JSON.stringify(navigation.navigate.mock.calls[0])).toContain(JSON.stringify(code))
+    expect(navigation.navigate).not.toHaveBeenCalledWith(Screens.ConnectAgent, expect.anything())
+  })
+
+  it('pasted too, and a code that waited for the tab is dropped for it', () => {
+    openAgentCode(BASE, outside, 'outside')
+    openConnectFor(navigation as never, ` ${vtaAsk()} `, { agent: AGENT })
+    expect(navigation.navigate).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(navigation.navigate.mock.calls[0])).toContain(`"screen":"${Screens.VtaAsk}"`)
+    expect(heldAgentCode()).toBeUndefined()
+  })
+
+  it.each([
+    ['a real pairing code', BASE, Screens.ConnectAgent],
+    ['an HCP connect code', HCP, Screens.HcpConnect],
+  ])('control: %s still takes its own path', (_what, code, screen) => {
+    expect(connectRouteOf(code)).not.toBe('vtaAsk')
+    openConnectFor(navigation as never, code, { agent: AGENT })
+    expect(navigation.navigate.mock.calls).toEqual([[screen, { link: code }]])
+  })
+
+  it('control: with the "which VTA?" switch off, the main scanner does not open it either, and it takes the base path', async () => {
+    setVtaAskEnabled(false)
+    const code = vtaAsk()
+    await expect(mainScanner(code)).rejects.toThrow()
+    expect(connectRouteOf(code)).toBe('base')
+    openConnectFor(navigation as never, code, { agent: AGENT })
+    expect(navigation.navigate.mock.calls).toEqual([[Screens.ConnectAgent, { link: code }]])
+  })
 })

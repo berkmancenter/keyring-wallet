@@ -163,10 +163,9 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '12-05 (eb): on the list, only on base rows whose name another row shares; with the time when they share the day too',
   // One scan (12-05, the lead): what was scanned may be a site, so nothing on the HCP connect path says "agent".
   HcpConnectHeader: 'one scan (12-05): the HCP connect screen\'s header, neutral where "Connect an agent" was',
-  HcpConnectLabelTitle:
-    'one scan (12-05): the name the scanned code gave, used as the name with nothing to type; never "AI agent"',
-  HcpChangeName: "one scan (12-05): opens the name field, pre-filled with the code's name, under that title",
   HcpNameThisSite: 'one scan (12-05): the HCP name step with no name from the code, where "Name this agent" was',
+  // 12-06 (the lead): a request opened from Requests is not named by the person; the requester's kept name, else this.
+  UnnamedSite: '12-06 (the lead): the name of a site opened from Requests when this phone keeps none for it',
   // Agent's own profile access, 12-05 (approved as written, kept here until §6 quotes them): the agent's details while
   // the HCP connection its binding joins to it is live (`linked/rows.ts`, `profileAccessOf`).
   ProfileAccessUntil: "agent's own profile access, 12-05: the details line while its grant is live, with its end",
