@@ -140,6 +140,8 @@ import {
   NEEDS,
   ownAgentRequestSkip,
   ownAgentRequestVerdict,
+  openSuggestionCards,
+  requestsLogLines,
   ownPostVerdict,
   PAIR_FORCE_OFF,
   pairForceOn,
@@ -1628,7 +1630,9 @@ async function main() {
         await openTutorChat(phones.student);
         const xml = await page(phones.student);
         const replies = chatMessagesIn(xml).filter((m) => m.startsWith(CHAT_ANSWERS[0])).length;
-        viaChannel.cardsBefore = suggestionCardsOf(xml, SUGGESTIONS[0]).length;
+        // Cards still waiting for Add or Don't add: the daemon path's card with the same text is already added, and can
+        // scroll off when the new one comes (run 1207-1332 counted every card on screen and missed the new one).
+        viaChannel.cardsBefore = openSuggestionCards(xml, SUGGESTIONS[0]);
         const from = session.turns.length;
         const t0 = Date.now();
         await chatSend(phones.student, ABOUT_ME);
@@ -1642,7 +1646,7 @@ async function main() {
           }
         }
         for (const until = Date.now() + 60000; Date.now() < until && !viaChannel.suggestion; await sleep(2000))
-          viaChannel.suggestion = suggestionCardsOf(await page(phones.student), SUGGESTIONS[0]).length > viaChannel.cardsBefore;
+          viaChannel.suggestion = openSuggestionCards(await page(phones.student), SUGGESTIONS[0]) > viaChannel.cardsBefore;
         viaChannel.suggestionText = viaChannel.suggestion ? SUGGESTIONS[0] : null;
         if (viaChannel.suggestion) viaChannel.dontAdd = await tapOnCard(phones.student, SUGGESTIONS[0], "AgentChatSuggestionDontAdd");
       } catch (err) {
@@ -1860,18 +1864,28 @@ async function main() {
       const d = phones.student.d;
       // Already on Room info when Tutor was added from there (no "+" in this room, run 14).
       if (!(await existsTestId(d, "RoomInfo", 2000))) await tapTestId(d, "RoomDetailsOpen", 15000);
+      await waitForTestId(d, "RoomInfo", 30000);
       await waitForTestId(d, "AgentRoomSection", 30000);
-      const listed = [];
-      for (const el of await d.$$(`android=new UiSelector().resourceId(${JSON.stringify(`${P}AgentRoomRow`)})`)) {
-        const own = ((await el.getAttribute("content-desc").catch(() => "")) ?? "").trim();
-        const texts = await el.$$(".//android.widget.TextView");
-        const all = [own];
-        for (const t of texts) all.push(((await t.getText().catch(() => "")) ?? "").trim());
-        listed.push(all.filter(Boolean).join(" "));
+      // The section is drawn as soon as an agent can be added, before the room's own agents are read (run 1207-1332
+      // read it at 1.8 s and found no row): read its rows until Tutor's is there, up to 30 s.
+      const t0 = Date.now();
+      let listed = [];
+      let tutorRowText = "";
+      for (const until = Date.now() + 30000; ; await sleep(1500)) {
+        listed = [];
+        for (const el of await d.$$(`android=new UiSelector().resourceId(${JSON.stringify(`${P}AgentRoomRow`)})`)) {
+          const own = ((await el.getAttribute("content-desc").catch(() => "")) ?? "").trim();
+          const texts = await el.$$(".//android.widget.TextView");
+          const all = [own];
+          for (const t of texts) all.push(((await t.getText().catch(() => "")) ?? "").trim());
+          listed.push(all.filter(Boolean).join(" "));
+        }
+        tutorRowText = listed.find((l) => l.includes(TUTOR_NAME)) ?? "";
+        if (tutorRowText || Date.now() >= until) break;
       }
+      const waited = secs(t0);
       await d.back().catch(() => undefined);
-      const tutorRowText = listed.find((l) => l.includes(TUTOR_NAME)) ?? "";
-      return { ok: Boolean(tutorRowText) && /AI agent/.test(tutorRowText), detail: `agents in the room: ${listed.join(" | ") || "none"}` };
+      return { ok: Boolean(tutorRowText) && /AI agent/.test(tutorRowText), detail: `agents in the room: ${listed.join(" | ") || "none"} · read after ${waited} s on Room info` };
     });
     await row("serve-up", async () => {
       await stopDaemon();
@@ -2028,7 +2042,16 @@ async function main() {
       const read = await readRequests(phones.student);
       console.log(`REQUESTS_OWN_AGENT ${read.length} row(s)${read.map((r) => ` · ${r.id.replace(/_.*$/, "")} "${r.words.join(" | ").slice(0, 160)}"`).join("")}`);
       const decline = await declineOwnRequest(phones.student, t.contextNumber);
-      return ownAgentRequestVerdict(read, TUTOR_NAME, decline);
+      const v = ownAgentRequestVerdict(read, TUTOR_NAME, decline);
+      // #1763's own line per waiting request: whether a binding matched it, and how many the phone holds.
+      let logLines;
+      try {
+        logLines = requestsLogLines(adbOf(phones.student)("logcat", "-d", "-e", "TrustTasks:Requests"));
+      } catch (e) {
+        logLines = [`logcat not read: ${firstLine(e)}`];
+      }
+      for (const l of logLines) console.log(`REQUESTS_LOG ${l}`);
+      return { ...v, detail: `${v.detail} · phone log: ${logLines.length ? logLines.map((l) => `"${l.slice(0, 160)}"`).join(" ; ") : "no [TrustTasks:Requests] line"}` };
     });
     await stopChannel();
   });

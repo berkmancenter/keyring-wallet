@@ -30,6 +30,9 @@ import {
   roomSessionOn,
   suggestionCardOf,
   suggestionCardsOf,
+  openSuggestionCards,
+  requestsLogLines,
+  TEST_BUILD_VERSION,
   tutorNameTeacherSkip,
   versionOf,
   BACK_TO_BACK,
@@ -1355,4 +1358,88 @@ test("teacher-post-is-hers, pair --force, build-version", () => {
   assert.equal(buildVersionVerdict([{ role: "student", label: "Version 1.0.0 Build (282)" }]).ok, false);
   assert.match(buildVersionVerdict([{ role: "student", label: "Version 1.0.0 Build (283)" }]).detail, /not judged/);
   assert.equal(buildVersionVerdict([{ role: "student", label: null, error: "no Settings" }]).ok, false);
+});
+
+// ---------------------------------------------------------------- run 1207-1332's four leg misreads
+
+test("build-version: a Test build's line is recorded, not judged; a store build or an update still is", () => {
+  const test2 = buildVersionVerdict([{ role: "student", label: "Version 0.1.0 Build (4)" }, { role: "teacher", label: "Version 0.1.0 Build (4)" }]);
+  assert.equal(TEST_BUILD_VERSION, "0.1.0");
+  assert.match(test2.skip, /^not judged: a Test build/);
+  assert.match(test2.skip, /student: "Version 0\.1\.0 Build \(4\)"/);
+  // Beside a store build, the store build is judged.
+  const mixed = buildVersionVerdict([{ role: "student", label: "Version 1.0.0 Build (283) · Update 283.65" }, { role: "teacher", label: "Version 0.1.0 Build (4)" }]);
+  assert.equal(mixed.ok, true, mixed.detail);
+  assert.equal(mixed.skip, undefined);
+  // CONTROL: a Test build with an older update installed is judged on the update, and fails.
+  const updated = buildVersionVerdict([{ role: "student", label: "Version 0.1.0 Build (4) · Update 283.7" }]);
+  assert.equal(updated.ok, false);
+  assert.match(updated.detail, /OLDER than 283\.64/);
+  // CONTROL: a store build below 283 still fails.
+  assert.equal(buildVersionVerdict([{ role: "student", label: "Version 1.0.0 Build (4)" }]).ok, false);
+});
+
+test("requestRowsOf: a card drawn inside Earlier counts as under it, though a shallower node ends the tree walk first", () => {
+  const [a, b] = SCHOOL_NAMES.map((s) => s.name);
+  // Run 1207-1332's shape: the section's own node (children hoisted), its heading, Riverside's card; then a shallower
+  // wrapper, and Lincoln's card, drawn inside the section's bounds. The waiting card above the section is the control.
+  const xml = `<hierarchy><android.widget.ScrollView resource-id="${P}Requests" bounds="[0,200][1080,2200]">
+<android.view.ViewGroup resource-id="" bounds="[0,200][1080,1300]">
+<android.view.ViewGroup resource-id="${P}MemoryAccessRequest_w0" text="" bounds="[40,300][1040,640]" />
+<android.widget.TextView resource-id="" text="Someone asks to read your profile" bounds="[60,320][1000,380]" />
+<android.view.ViewGroup resource-id="${P}RequestsEarlier" text="" bounds="[0,756][1080,1826]" />
+<android.widget.TextView resource-id="" text="Earlier" bounds="[40,770][300,830]" />
+<android.view.ViewGroup resource-id="${P}MemoryAccessRequestDone_b2" text="" bounds="[40,845][1040,1320]" />
+<android.widget.TextView resource-id="${P}RequestAsks" text="${b}" bounds="[60,860][1000,920]" />
+<android.widget.TextView resource-id="" text="Approved" bounds="[60,1131][300,1191]" />
+</android.view.ViewGroup>
+<android.view.ViewGroup resource-id="" bounds="[0,1340][1080,1830]">
+<android.view.ViewGroup resource-id="${P}MemoryAccessRequestDone_a1" text="" bounds="[40,1351][1040,1826]" />
+<android.widget.TextView resource-id="${P}RequestAsks" text="${a}" bounds="[60,1370][1000,1430]" />
+<android.widget.TextView resource-id="" text="Approved" bounds="[60,1637][300,1697]" />
+</android.view.ViewGroup>
+</android.widget.ScrollView></hierarchy>`;
+  const rows = requestRowsOf(xml);
+  assert.deepEqual(
+    rows.map((r) => [r.id, r.earlier, r.heading]),
+    [
+      ["MemoryAccessRequest_w0", false, false],
+      ["MemoryAccessRequestDone_b2", true, true],
+      ["MemoryAccessRequestDone_a1", true, true],
+    ],
+  );
+  const v = requestsRowsVerdict(rows, SCHOOL_NAMES);
+  assert.equal(v.ok, true, v.detail);
+  // CONTROL: the same page with no "Earlier" heading drawn fails, and names the school.
+  const bare = requestsRowsVerdict(requestRowsOf(xml.replace('text="Earlier"', 'text=""')), SCHOOL_NAMES);
+  assert.equal(bare.ok, false);
+  assert.match(bare.detail, /Lincoln High School 1207-0900: 1 row\(s\), NOT under Earlier/);
+});
+
+test("openSuggestionCards: a new card is counted though the same text's added card scrolls off", () => {
+  // Before: the daemon path's card, added. After: the channel path's new card; the added one scrolled off (run 1207-1332).
+  const before = cardXml([{ text: SUGGESTIONS[0], top: 900, outcome: "Added. It's under Notes about you." }]);
+  const after = cardXml([{ text: SUGGESTIONS[0], top: 1417, add: true }]);
+  assert.equal(openSuggestionCards(before, SUGGESTIONS[0]), 0);
+  assert.equal(openSuggestionCards(after, SUGGESTIONS[0]), 1);
+  assert.ok(openSuggestionCards(after, SUGGESTIONS[0]) > openSuggestionCards(before, SUGGESTIONS[0]));
+  // CONTROL: counting every card with the text, as before, sees no new one here.
+  assert.equal(suggestionCardsOf(after, SUGGESTIONS[0]).length > suggestionCardsOf(before, SUGGESTIONS[0]).length, false);
+  // CONTROL: nothing new arrived: an added card alone is not counted.
+  assert.equal(openSuggestionCards(cardXml([{ text: SUGGESTIONS[0], top: 300, outcome: "Added." }, { text: SUGGESTIONS[1], top: 900, add: true }]), SUGGESTIONS[0]), 0);
+});
+
+test("requestsLogLines: #1763's lines from a logcat dump, from their prefix on, the last few", () => {
+  const dump = [
+    "12-07 14:20:01.000  1234  1300 I ReactNativeJS: [Nav] Requests",
+    "12-07 14:20:02.000  1234  1300 I ReactNativeJS: [TrustTasks:Requests] waiting request matched no binding (bindings held: 0)",
+    "12-07 14:21:02.000  1234  1300 I ReactNativeJS: [TrustTasks:Requests] waiting request matched a binding (bindings held: 1)",
+  ].join("\n");
+  assert.deepEqual(requestsLogLines(dump), [
+    "[TrustTasks:Requests] waiting request matched no binding (bindings held: 0)",
+    "[TrustTasks:Requests] waiting request matched a binding (bindings held: 1)",
+  ]);
+  assert.deepEqual(requestsLogLines(dump, 1), ["[TrustTasks:Requests] waiting request matched a binding (bindings held: 1)"]);
+  // CONTROL: no such line, nothing.
+  assert.deepEqual(requestsLogLines("12-07 I ReactNativeJS: [Nav] Requests"), []);
 });

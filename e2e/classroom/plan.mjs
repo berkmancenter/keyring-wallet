@@ -615,14 +615,17 @@ export function suggestionAfterReplyVerdict(order) {
  */
 export function requestRowsOf(xml) {
   const els = elementsOf(xml);
-  // The "Earlier" section (RequestsEarlier: its heading, then the decided cards), and what is drawn inside it.
+  // The "Earlier" section (RequestsEarlier: its heading, then the decided cards), and what is drawn inside it. A card is
+  // under it when the section's subtree holds it OR its bounds lie inside the section's: the tree walk alone stops at the
+  // first shallower node, which can sit between two cards (run 1207-1332 left Lincoln, the second card, outside).
   const sections = els.map((e, i) => (e.id === "RequestsEarlier" ? i : -1)).filter((i) => i >= 0);
-  const inEarlier = new Set(sections.flatMap((i) => insideOf(els, i)));
-  const heading = sections.some((i) => wordsWithin(els, i).includes("Earlier"));
+  const sectionOf = (i) => sections.find((s) => insideOf(els, s).includes(i) || drawnInside(els[i], els[s]));
+  const headed = (s) => wordsWithin(els, s).includes("Earlier");
   const out = [];
   els.forEach((e, i) => {
-    if (/^(MemoryAccessRequest_|MemoryAccessRequestDone_|AgentApprovalCard_)/.test(e.id))
-      out.push({ id: e.id, words: wordsWithin(els, i), earlier: inEarlier.has(i), heading: inEarlier.has(i) && heading });
+    if (!/^(MemoryAccessRequest_|MemoryAccessRequestDone_|AgentApprovalCard_)/.test(e.id)) return;
+    const s = sectionOf(i);
+    out.push({ id: e.id, words: wordsWithin(els, i), earlier: s !== undefined, heading: s !== undefined && headed(s) });
   });
   return out;
 }
@@ -680,6 +683,20 @@ export const ownAgentAsks = (name) => `${name} (your AI agent) asks to read your
 /** What an older build, or a phone that does not know its own agent, says instead (#1763's "report it"). */
 const NOT_OWN = [/\bAgent …/, /\bUnnamed reader\b/, /\bSomeone asks to read your profile\b/];
 
+/** VtaRequests.tsx's log prefix (#1763, ownAgentReaders.ts REQUESTS_LOG_PREFIX): one line per waiting request. */
+export const REQUESTS_LOG_PREFIX = "[TrustTasks:Requests]";
+/**
+ * The phone's #1763 lines from a logcat dump, the last `max`, each from its prefix on: whether a binding matched the
+ * waiting request and how many the phone holds (no DID, key or name).
+ */
+export function requestsLogLines(logcat, max = 4) {
+  return String(logcat ?? "")
+    .split("\n")
+    .filter((l) => l.includes(REQUESTS_LOG_PREFIX))
+    .slice(-max)
+    .map((l) => l.slice(l.indexOf(REQUESTS_LOG_PREFIX)).trim().slice(0, 200));
+}
+
 /**
  * ux-requests-own-agent's `skip`, from what the stand-in's context_query got (fake-claude.mjs `profileTurn`'s log
  * lines, read by {@link turnLogOf}): a reason when no request can have reached the phone, else undefined (the row
@@ -727,6 +744,13 @@ export function ownAgentRequestVerdict(rows, name, { approve = null, declined = 
 export function suggestionCardOf(xml, text) {
   return suggestionCardsOf(xml, text)[0] ?? { shown: false, text: null, outcome: null, addable: false, top: null, bottom: null };
 }
+
+/**
+ * How many suggestion cards holding `text` on a page still wait for Add or Don't add (no outcome yet). A new card is
+ * counted by these, not by every card with the text: the screen shows only part of the chat, and when the new card
+ * comes, an earlier card with the same text, already added, can scroll off (run 1207-1332, chat-channel-suggestion).
+ */
+export const openSuggestionCards = (xml, text) => suggestionCardsOf(xml, text).filter((c) => c.addable && !c.outcome).length;
 
 /** Every suggestion card holding `text` on a page ({@link suggestionCardOf}'s shape), in the source's order. */
 export function suggestionCardsOf(xml, text) {
@@ -861,10 +885,18 @@ export const olderRelease = (a, b) => {
 };
 
 /**
+ * The version a Test build reports: test-builds.yml sets no VERSION_NAME, so app/android/app/build.gradle's default
+ * versionName stands, and its build number counts CI builds, not store builds (run 1207-1332: "Version 0.1.0 Build (4)").
+ */
+export const TEST_BUILD_VERSION = "0.1.0";
+
+/**
  * build-version: each phone's version line, recorded; FAIL only where it is older than {@link MIN_UPDATE}. With an
  * update, the update is compared; without one, the build: below 283 is older, above it newer, and 283 itself with no
- * update is not judged (a Test build's bundle is its source at build time, not 283's store bundle). `phones`: each
- * `{ role, label }` (label null where it was not read).
+ * update is not judged (a Test build's bundle is its source at build time, not 283's store bundle). A Test build
+ * ({@link TEST_BUILD_VERSION}) with no update is not judged either; when no phone's line could be judged and at least
+ * one is a Test build, the row SKIPs with the lines recorded. `phones`: each `{ role, label }` (label null where it was
+ * not read).
  */
 export function buildVersionVerdict(phones, min = MIN_UPDATE) {
   const all = phones ?? [];
@@ -873,6 +905,7 @@ export function buildVersionVerdict(phones, min = MIN_UPDATE) {
     if (!p.label) return { older: null, said: `${p.role}: version line not read${p.error ? ` (${p.error})` : ""}` };
     const v = versionOf(p.label);
     if (v.update) return { older: olderRelease(v.update, min), said: `${p.role}: ${quoted(p.label)} · update ${v.update} ${olderRelease(v.update, min) ? `OLDER than ${min}` : `≥ ${min}`}` };
+    if (v.version === TEST_BUILD_VERSION) return { older: null, test: true, said: `${p.role}: ${quoted(p.label)} · a Test build (its build number counts CI builds): not judged` };
     const b = Number(v.build);
     if (!Number.isFinite(b) || v.build === null) return { older: null, said: `${p.role}: ${quoted(p.label)} · no build number read` };
     if (b < minBuild) return { older: true, said: `${p.role}: ${quoted(p.label)} · build ${b}, no update: OLDER than ${min}` };
@@ -880,7 +913,9 @@ export function buildVersionVerdict(phones, min = MIN_UPDATE) {
   };
   const each = all.map(judge);
   const read = each.filter((x) => x.older !== null);
-  return { ok: read.length > 0 && read.every((x) => !x.older), detail: each.length ? each.map((x) => x.said).join(" · ") : "no phone read" };
+  const detail = each.length ? each.map((x) => x.said).join(" · ") : "no phone read";
+  if (!read.length && each.some((x) => x.test)) return { skip: `not judged: a Test build, not a store build or update · ${detail}` };
+  return { ok: read.length > 0 && read.every((x) => !x.older), detail };
 }
 
 // ---------------------------------------------------------------- What it saw: every read opened
