@@ -196,6 +196,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   OwnReadRequestApproved: 'own agent read request (12-06): the card once approved',
   OwnReadRequestDeclined: 'own agent read request (12-06): the card once declined',
   OwnReadRequestNotApproved: 'own agent read request (12-06): an Approve that did not go through; the buttons stay',
+  // Room info's wait (12-06): "Agents in this room" was absent until its answer, and a failed read looked like none.
+  AgentsChecking: 'room info\'s wait (12-06): under "Agents in this room" until the room\'s agents are first read',
+  AgentsCheckFailed:
+    'room info\'s wait (12-06): under "Agents in this room" when they could not be read; pressing it reads again',
 }
 
 /**

@@ -10,7 +10,12 @@
 import { useMemo } from 'react'
 
 import { personaInText, type PersonaDisplay } from '../../connected-agents/personaNames'
-import { useMemberListAgents, useRoomAgents, type AgentRow } from '../../connected-agents/rooms/hooks'
+import {
+  useMemberListAgents,
+  useRoomAgents,
+  type AgentRow,
+  type RoomAgentsRoom,
+} from '../../connected-agents/rooms/hooks'
 import { usePersonaNames } from '../../connected-agents/usePersonaNames'
 
 /**
@@ -55,9 +60,9 @@ export function withPersonasNamed<
   return { ...named, inRoom, ...(elsewhere ? { elsewhere } : {}) }
 }
 
-/** `useRoomAgents(roomId)`, with every persona named for the person. */
-export function useRoomAgentsNamed(roomId: string): ReturnType<typeof useRoomAgents> {
-  const room = useRoomAgents(roomId)
+/** `useRoomAgents(roomId, held)`, with every persona named for the person. */
+export function useRoomAgentsNamed(roomId: string, held?: RoomAgentsRoom): ReturnType<typeof useRoomAgents> {
+  const room = useRoomAgents(roomId, held)
   const { displayOf } = usePersonaNames()
   return useMemo(() => withPersonasNamed(room, displayOf), [room, displayOf])
 }
