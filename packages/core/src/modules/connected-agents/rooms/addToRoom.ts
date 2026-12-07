@@ -73,6 +73,7 @@ import { type AgentControl, buildRoomOffer } from '../chat/control'
 import type { RecordFeatures } from '../../rooms/types'
 import {
   announcesRoomReadGrant,
+  type OptOutWords,
   type RoomReadEnd,
   type RoomReadNoticeWords,
   type TurnOffOutcome,
@@ -242,6 +243,15 @@ export interface RoomAgentsPort extends MemberDelegationPort {
         /** The owner's answer to "Does anyone under 18 post in this room?", kept on this phone; undefined: not asked. */
         classRoom(roomId: string): Promise<'minors' | 'notMinors' | undefined>
         setClassRoom(roomId: string, answer: 'minors' | 'notMinors'): Promise<void>
+        /** R6: whether the member's opt-out toggle is drawn in this room, and whether `memberDid` is opted out now. */
+        optOut?(roomId: string, memberDid: string): Promise<{ show: boolean; on?: boolean }>
+        /** R6: writes the member's choice and sends this phone's offers for the room again. */
+        setOptOut?(input: {
+          roomId: string
+          exclude: boolean
+          member: string
+          words: OptOutWords
+        }): Promise<{ ok: true; key: string } | { ok: false; code: 'notListed' | 'notWritten' }>
       }
     | undefined
 }

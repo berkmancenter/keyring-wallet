@@ -223,6 +223,11 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   RoomReadOfferNotice: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
   RoomReadLabelVtaDetail: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
   RoomReadNotChanged: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomOptOutTitle: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomOptOutSubline: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomOptOutNoticeOn: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomOptOutNoticeOff: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomOptOutNotSaved: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
   AgentsGivenMentions:
     "room reads R2 (12-07, 2026-12-07-bam.md section 10): Room info's line on what agents added here are given; behind roomReadsFlag",
 }

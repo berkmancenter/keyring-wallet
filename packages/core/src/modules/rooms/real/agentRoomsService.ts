@@ -49,6 +49,7 @@ import { failureCategory, logRef } from '../roomsLogWords'
 import { takesRepliesOrReactions } from '../recordPermits'
 import { keepRecordsOn, recordsWereOnAt } from '../recordsWereOn'
 import type {
+  AgentContextOptOutRecord,
   AgentGrant,
   CommunityRoomMember,
   HeldBackCommunity,
@@ -110,6 +111,7 @@ import {
 } from './recordWrites'
 import { mentionsMember } from '../../connected-agents/rooms/mentions'
 import { isRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
+import { AGENT_CONTEXT_MEMBER, listsOptOut, OPT_OUT_KIND, optOutMembers } from '../../connected-agents/rooms/roomOptOut'
 import { memberNameOf } from '../roomNames'
 import {
   isRoomNameWritingOn,
@@ -492,6 +494,9 @@ interface OwnName {
   writtenAt?: string
   editedAt?: string
 }
+
+/** The most member opt-out records `agentContextOptOuts` opens in one room (decided there). */
+export const OPT_OUT_READS = 200
 
 /** The most of one author's records `memberProfileOf` opens looking for its name record (decided there). */
 export const MEMBER_PROFILE_READS = 50
@@ -1531,6 +1536,40 @@ export class AgentRoomsService implements RoomsService {
       if (profileBody) profiles.push({ authorDid, profileBody })
     }
     return profiles
+  }
+
+  /**
+   * Room reads R6: the room's member opt-out records, each read (`connected-agents/rooms/roomOptOut.ts` applies the
+   * reading rule). Only an open room, whose listing names each record's kind (browse 0.4); a listing that names none
+   * gives none. **Decided here:** at most {@link OPT_OUT_READS} of them are opened, the ones the host stored last
+   * first; a record that cannot be opened is left out, so one bad record does not empty the list.
+   */
+  public async agentContextOptOuts(roomId: string): Promise<AgentContextOptOutRecord[]> {
+    if (!isRoomReadsEnabled()) return []
+    const room = await this.requireInRoom(roomId, 'listNotes')
+    if (room.tier !== 'open') return []
+    const listing = parseBrowse(await this.agentTask(this.browseType(), { roomId, host: room.host }))
+    const rows = listing.records
+      .filter((r) => r.optOut && r.status !== 'retracted')
+      .sort(newestStoredFirst)
+      .slice(0, OPT_OUT_READS)
+    const out: AgentContextOptOutRecord[] = []
+    for (const row of rows) {
+      const read =
+        this.openedAt(roomId, row.key, row.version) ??
+        (await this.readRecord(room, roomId, row.key).catch(() => undefined))
+      if (!read?.optOutBody) continue
+      const createdBy = read.createdBy ?? row.createdBy
+      const createdAt = read.createdAt ?? row.createdAt
+      out.push({
+        key: row.key,
+        version: read.version,
+        ...(createdBy ? { createdBy } : {}),
+        ...(createdAt ? { createdAt } : {}),
+        cleartext: read.optOutBody,
+      })
+    }
+    return out
   }
 
   /** {@link memberProfileOf}'s pick among one listing's rows. */
@@ -2595,6 +2634,20 @@ export class AgentRoomsService implements RoomsService {
         ...(features.listed.includes('writtenAt') ? { writtenAt: recordTime(now) } : {}),
         ...Object.fromEntries(listed),
       } as WrittenMembers
+    } else if (write.type === 'agentContextOptOut') {
+      // Room reads (R6): the member's own opt-out, a new record each time, only where the profile lists all it needs.
+      if (!isRoomReadsEnabled()) throw new RoomsRefused('write', 'tierNotYet', false, 'agent opt-outs are not on')
+      if (!listsOptOut(features.listed))
+        throw new RecordMembersNotPermitted(
+          [OPT_OUT_KIND, AGENT_CONTEXT_MEMBER].filter((m) => !features.listed.includes(m)),
+          features
+        )
+      key = this.backend.newId()
+      body = write.body
+      members = {
+        ...optOutMembers(write.exclude),
+        ...(features.listed.includes('writtenAt') ? { writtenAt: recordTime(now) } : {}),
+      } as WrittenMembers
     } else {
       throw new RoomsRefused('write', 'tierNotYet', false, 'an open room takes replies and reactions only, as records')
     }
@@ -3057,6 +3110,8 @@ export class AgentRoomsService implements RoomsService {
     if (room.tier === 'open') return this.sendOpenRecord(room, write)
     if (write.type === 'agentNotice')
       throw new RoomsRefused('write', 'tierNotYet', false, 'agent notices are written to open rooms only')
+    if (write.type === 'agentContextOptOut')
+      throw new RoomsRefused('write', 'tierNotYet', false, 'agent opt-outs are written to open rooms only')
     if (room.tier !== 'attributed')
       throw new RoomsRefused('write', 'tierNotYet', false, `sending records in a ${room.tier} room is not built`)
     const { community, host } = this.hostOf(room, 'write')

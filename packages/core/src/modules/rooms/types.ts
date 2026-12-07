@@ -538,6 +538,11 @@ export type RecordWrite =
       idempotencyKey?: string
       /** The DIDs of the owner's agents it mentions (P1, fb-P1d): sealed only where the room's profile lists them. */
       mentions?: string[]
+      /**
+       * Room reads R6: this post is kept out of agents' context (`agentContext: "exclude"`). Written only where the
+       * room's profile lists `agentContext`, and only with the room reads switch on; dropped silently otherwise.
+       */
+      agentContext?: 'exclude'
     }
   /** A new reaction. A writer already holding one with this value and target reuses it: `changeReaction`. */
   | { type: 'reaction'; value: string; target: { key: string; version?: number } }
@@ -566,6 +571,22 @@ export type RecordWrite =
       body: string
       members?: Readonly<Record<string, unknown>>
     }
+  /**
+   * The member's own choice to keep their messages out of agents' context in this room, or to let them back in (room
+   * reads R6, `connected-agents/rooms/roomOptOut.ts`): a new `agentContextOptOut` record each time, with `body` as its
+   * visible sentence. In an open room only, only where the room's profile lists `kind`, `agentContextOptOut` and
+   * `agentContext`, and only with the room reads switch on; refused otherwise.
+   */
+  | { type: 'agentContextOptOut'; exclude: boolean; body: string }
+
+/** One member opt-out record as read (room reads R6): its host writer and time, and its cleartext members. */
+export interface AgentContextOptOutRecord {
+  key: string
+  version: number
+  createdBy?: string
+  createdAt?: string
+  cleartext?: Record<string, unknown>
+}
 
 /** What a room lets this member write now. */
 export interface RecordFeatures {
@@ -735,6 +756,11 @@ export interface RoomsService {
   memberProfileOf?(roomId: string, authorDid: string): Promise<Record<string, unknown> | undefined>
   /** Every author's `memberProfile` body in this room, as `memberProfileOf` picks each. Absent: none is read. */
   memberProfiles?(roomId: string): Promise<{ authorDid: string; profileBody: Record<string, unknown> }[]>
+  /**
+   * Room reads R6: the room's member opt-out records (`agentContextOptOut`), each read, as
+   * `connected-agents/rooms/roomOptOut.ts` `optedOutOf` takes them. Open rooms only; absent: none is read.
+   */
+  agentContextOptOuts?(roomId: string): Promise<AgentContextOptOutRecord[]>
   /** Writes a message, reply or reaction, by the writer's rule. Off in every build until a maintainer says otherwise. */
   sendRecord?(roomId: string, write: RecordWrite): Promise<{ key: string; version: number }>
   openFile(roomId: string, fileId: string, options?: RoomsTransferOptions): Promise<OpenedFile>

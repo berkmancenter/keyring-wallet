@@ -10,15 +10,19 @@ import { isRoomOffer14 } from '../../chat/control'
 import { agentRecord, FIXTURE_NOW } from '../../testing/fixtures'
 import type { AgentConnection, AgentRoom } from '../../types'
 import { readRoomReadGrant } from '../readGrant'
+import { optedOutOf, type OptOutRecord } from '../roomOptOut'
 import {
   endEndedRoomReads,
   endsAtFor,
+  optOutState,
   readCapabilities,
   roomReadAvailability,
   roomReadBadge,
   roomReadLabelKeys,
   type RoomReadNoticeWords,
   type RoomReadPorts,
+  resendOffersForOptOut,
+  setOptOut,
   turnOffRoomReads,
   turnOnRoomReads,
   writeDueOfferNotices,
@@ -336,5 +340,87 @@ describe('the offer notice (R5, section 5.4)', () => {
     const out = await turnOnRoomReads(f.ports, { agentId: agentRecord().id, roomId: ROOM, end: 'oneDay' })
     expect(out.ok).toBe(true)
     expect(f.offers[0].offerNoticeAt).toBe(CREATED_AT)
+  })
+})
+
+describe('the member opt-out (R6, section 5.4)', () => {
+  const MEMBER = 'did:webvh:persona.example:bo'
+  const OPT_LISTED = [...LISTED, 'agentContextOptOut', 'agentContext', 'writtenAt']
+  /** A room whose opt-out records are those written through the fake, read by the reading rule. */
+  function optOutRoom(record: AgentConnection, listed = OPT_LISTED) {
+    const kept: OptOutRecord[] = []
+    const f = fakes(record, { listed })
+    const ports: RoomReadPorts = { ...f.ports, optedOut: async () => optedOutOf(kept) }
+    const writes: Extract<RecordWrite, { type: 'agentContextOptOut' }>[] = []
+    const optPorts = {
+      ...ports,
+      writeOptOut: async (_roomId: string, write: Extract<RecordWrite, { type: 'agentContextOptOut' }>) => {
+        writes.push(write)
+        kept.push({
+          key: `o${writes.length}`,
+          version: 1,
+          createdBy: MEMBER,
+          createdAt: new Date(FIXTURE_NOW + writes.length * 1000).toISOString(),
+          cleartext: { kind: 'agentContextOptOut', agentContext: write.exclude ? 'exclude' : 'include' },
+        })
+        return { key: `o${writes.length}`, version: 1 }
+      },
+      resendOffers: (roomId: string) => resendOffersForOptOut(ports, roomId),
+    }
+    return { ...f, ports, optPorts, writes }
+  }
+  const words = ({ exclude, member }: { exclude: boolean; member: string }) =>
+    exclude ? `${member} asked agents to leave their messages here out.` : `${member} no longer asks that.`
+
+  it('an opt-out reaches the next offer as optedOut', async () => {
+    const r = optOutRoom(announcing())
+    const out = await setOptOut(r.optPorts, { roomId: ROOM, exclude: true, member: 'Bo', words })
+    expect(out).toEqual({ ok: true, key: 'o1' })
+    expect(r.writes).toEqual([
+      { type: 'agentContextOptOut', exclude: true, body: 'Bo asked agents to leave their messages here out.' },
+    ])
+    expect(r.offers).toHaveLength(1)
+    expect(r.offers[0].optedOut).toEqual([MEMBER])
+  })
+
+  it('opting back in sends the offer again without the member', async () => {
+    const r = optOutRoom(announcing())
+    await setOptOut(r.optPorts, { roomId: ROOM, exclude: true, member: 'Bo', words })
+    await setOptOut(r.optPorts, { roomId: ROOM, exclude: false, member: 'Bo', words })
+    expect(r.offers.map((o) => o.optedOut)).toEqual([[MEMBER], undefined])
+  })
+
+  it('sends no offer to an agent that announced no capability', async () => {
+    const r = optOutRoom(agentRecord({ agentDid: AGENT_DID, rooms: [row()] }))
+    await setOptOut(r.optPorts, { roomId: ROOM, exclude: true, member: 'Bo', words })
+    expect(r.writes).toHaveLength(1)
+    expect(r.offers).toHaveLength(0)
+  })
+
+  it('writes nothing where the profile does not list the record, and draws no toggle', async () => {
+    const r = optOutRoom(announcing(), LISTED)
+    expect(await setOptOut(r.optPorts, { roomId: ROOM, exclude: true, member: 'Bo', words })).toEqual({
+      ok: false,
+      code: 'notListed',
+    })
+    expect(r.writes).toHaveLength(0)
+    expect(await optOutState(r.ports, ROOM, MEMBER)).toEqual({ show: false })
+  })
+
+  it("draws the toggle with the member's current choice", async () => {
+    const r = optOutRoom(announcing())
+    expect(await optOutState(r.ports, ROOM, MEMBER)).toEqual({ show: true, on: false })
+    await setOptOut(r.optPorts, { roomId: ROOM, exclude: true, member: 'Bo', words })
+    expect(await optOutState(r.ports, ROOM, MEMBER)).toEqual({ show: true, on: true })
+  })
+
+  it('says not written when the write fails, and sends no offer', async () => {
+    const r = optOutRoom(announcing())
+    const failing = { ...r.optPorts, writeOptOut: async () => Promise.reject(new Error('refused')) }
+    expect(await setOptOut(failing, { roomId: ROOM, exclude: true, member: 'Bo', words })).toEqual({
+      ok: false,
+      code: 'notWritten',
+    })
+    expect(r.offers).toHaveLength(0)
   })
 })

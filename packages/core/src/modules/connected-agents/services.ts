@@ -81,6 +81,9 @@ import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds 
 import { type RoomListPorts, syncRoomLists } from './rooms/roomList'
 import {
   endEndedRoomReads,
+  optOutState,
+  resendOffersForOptOut,
+  setOptOut,
   writeDueOfferNotices,
   writeOfferNotice,
   type RoomReadPorts,
@@ -89,6 +92,7 @@ import {
   uuidV4,
 } from './rooms/roomReadSwitch'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
+import { optedOutOf } from './rooms/roomOptOut'
 import { DELEGATION_MEMBER, WEBVH_PREFIX } from './rooms/delegationRecord'
 import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
 import { roomContextsOf } from './status'
@@ -132,8 +136,9 @@ export type BoundControl = Pick<
  */
 export type RoomRecordSource = () =>
   | (Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf' | 'memberProfiles'> &
-      // The room reads notice's write and read back. Optional: without them no notice is written (checked at use).
-      Partial<Pick<RoomsService, 'sendRecord' | 'readNote'>>)
+      // The room reads notice's write and read back, and the members' opt-outs (R6). Optional: without them no notice
+      // is written and no opt-out is read (checked at use).
+      Partial<Pick<RoomsService, 'sendRecord' | 'readNote' | 'agentContextOptOuts'>>)
   | undefined
 
 /**
@@ -520,6 +525,13 @@ export function connectedAgentsServices(
         i18n.t('ConnectedAgents.RoomReadOfferNotice', { owner: name, agent: agentName }),
       ownerName: async (row) =>
         owner ?? (await personas()).find((p) => p.did === row.personaDid)?.label ?? row.personaDid,
+      // R6: the members who opted out, by the reading rule, from the room's opt-out records.
+      ...(reader.agentContextOptOuts
+        ? {
+            optedOut: async (roomId: string) =>
+              optedOutOf((await reader.agentContextOptOuts?.call(reader, roomId)) ?? []),
+          }
+        : {}),
     }
   }
   // The owner's under-18 answer per room, on this phone only (section 8.3: where the profile does not list
@@ -542,6 +554,25 @@ export function connectedAgentsServices(
         (await getKeyed<{ answer: 'minors' | 'notMinors' }>(agent, ROOM_READS_RECORD, CLASS_ROOM, roomId))?.answer,
       setClassRoom: async (roomId, answer) => {
         await putKeyed(agent, ROOM_READS_RECORD, CLASS_ROOM, roomId, { answer })
+      },
+      // R6: the member's own opt-out toggle, then the room's offers sent again so this phone's agents see it at once.
+      optOut: async (roomId, memberDid) => {
+        const ports = roomReadPorts()
+        return ports ? optOutState(ports, roomId, memberDid) : { show: false }
+      },
+      setOptOut: async (input) => {
+        const ports = roomReadPorts()
+        const reader = roomRecords?.()
+        if (!ports || !reader?.sendRecord) return { ok: false, code: 'notListed' }
+        const sendRecord = reader.sendRecord
+        return setOptOut(
+          {
+            ...ports,
+            writeOptOut: (roomId, write) => sendRecord.call(reader, roomId, write),
+            resendOffers: (roomId) => resendOffersForOptOut(ports, roomId),
+          },
+          input
+        )
       },
     }
   }

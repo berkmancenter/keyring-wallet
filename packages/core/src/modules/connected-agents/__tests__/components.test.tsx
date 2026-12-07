@@ -287,6 +287,9 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/AddAgentFlow.tsx -> roomReadsFlag',
       'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',
       'modules/rooms/components/AddAgentFlow.tsx -> screens/WhatItRemembersSheet',
+      // Room reads R6: the member's opt-out toggle in Room info, behind roomReadsFlag (the port is absent with it off).
+      'modules/rooms/components/AgentContextOptOut.tsx -> components/agentStyle',
+      'modules/rooms/components/AgentContextOptOut.tsx -> rooms/roomReadSwitch',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/AgentMark',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/agentStyle',
       'modules/rooms/components/AgentRoomSection.tsx -> components/AgentMark',
@@ -324,6 +327,9 @@ describe('ConnectedAgents words', () => {
       // Room reads R6: the notice record write is refused unless the room reads switch is on.
       'modules/rooms/real/agentRoomsService.ts -> roomReadsFlag',
       'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
+      // Room reads R6: the member opt-out record's kind and members (a leaf module), written and read behind the switch.
+      'modules/rooms/real/agentRoomsService.ts -> rooms/roomOptOut',
+      'modules/rooms/real/wire.ts -> rooms/roomOptOut',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
       // T2: Room's composer reads the room hooks only with the switch on.
       'modules/rooms/screens/Room.tsx -> agentRoomsFlag',

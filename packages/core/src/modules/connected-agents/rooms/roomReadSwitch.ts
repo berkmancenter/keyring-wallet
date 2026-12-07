@@ -30,6 +30,7 @@ import { buildRoomOffer } from '../chat/control'
 import type { AgentConnection, AgentRoom } from '../types'
 import { buildRoomReadGrant, ROOM_READ_SCOPE, ROOM_READ_WINDOW_MAX, type RoomReadGrant } from './readGrant'
 import { roomRecordAgentReads } from './roomReads'
+import { listsOptOut } from './roomOptOut'
 
 export { readCapabilities }
 
@@ -500,4 +501,72 @@ export async function writeDueOfferNotices(ports: RoomReadPorts): Promise<number
     }
   }
   return settled
+}
+
+/**
+ * R6: after the member's own opt-out changes in `roomId`, every active agent of this phone offered that room is sent
+ * the room's offer again, so its `optedOut` is current (and its grant, where it holds one, unchanged). Returns how many
+ * offers were sent. Only an agent that announced `roomReadGrant/1` reads `optedOut`; the others are not sent one.
+ */
+export async function resendOffersForOptOut(ports: RoomReadPorts, roomId: string): Promise<number> {
+  if (!ports.connections.list) return 0
+  let sent = 0
+  for (const record of await ports.connections.list()) {
+    if (record.state !== 'active' || !announcesRoomReadGrant(record)) continue
+    const row = record.rooms?.find((r) => r.roomId === roomId)
+    if (!row || row.offerRefused) continue
+    const result = await offerFor(ports, record, row, row.readGrant).catch(() => undefined)
+    if (result?.result === 'sent') sent += 1
+  }
+  return sent
+}
+
+/** The words of the member's opt-out record, in their language: the record's visible sentence. */
+export type OptOutWords = (state: { exclude: boolean; member: string }) => string
+
+/** What the member's opt-out toggle reads and writes (R6). */
+export type OptOutPorts = Pick<RoomReadPorts, 'features' | 'optedOut'> & {
+  /** Writes the member's opt-out record (`RoomsService.sendRecord`). */
+  writeOptOut(
+    roomId: string,
+    write: Extract<RecordWrite, { type: 'agentContextOptOut' }>
+  ): Promise<{ key: string; version: number }>
+  /** Sends offers again after a change ({@link resendOffersForOptOut}). */
+  resendOffers?(roomId: string): Promise<number>
+}
+
+/**
+ * The member's toggle "Keep my messages out of agents' context in this room": whether it is drawn (the room's profile
+ * lists the opt-out record) and whether `memberDid` is opted out now. Undefined `on` when the room's records could not
+ * be read: the toggle is then drawn off and not acted on until read.
+ */
+export async function optOutState(
+  ports: Pick<OptOutPorts, 'features' | 'optedOut'>,
+  roomId: string,
+  memberDid: string
+): Promise<{ show: boolean; on?: boolean }> {
+  const features = await ports.features(roomId).catch(() => undefined)
+  if (!features || features.unresolved || !listsOptOut(features.listed) || !ports.optedOut) return { show: false }
+  const out = await ports.optedOut(roomId).catch(() => undefined)
+  return out ? { show: true, on: out.includes(memberDid) } : { show: true }
+}
+
+/** Writes the member's choice, then resends the room's offers so this phone's agents see it at once. */
+export async function setOptOut(
+  ports: OptOutPorts,
+  input: { roomId: string; exclude: boolean; member: string; words: OptOutWords }
+): Promise<{ ok: true; key: string } | { ok: false; code: 'notListed' | 'notWritten' }> {
+  const features = await ports.features(input.roomId).catch(() => undefined)
+  if (!features || !listsOptOut(features.listed)) return { ok: false, code: 'notListed' }
+  try {
+    const { key } = await ports.writeOptOut(input.roomId, {
+      type: 'agentContextOptOut',
+      exclude: input.exclude,
+      body: input.words({ exclude: input.exclude, member: input.member }),
+    })
+    await ports.resendOffers?.(input.roomId).catch(() => 0)
+    return { ok: true, key }
+  } catch {
+    return { ok: false, code: 'notWritten' }
+  }
 }
