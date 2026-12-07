@@ -12,7 +12,7 @@
  * | `keyring/agent/revoked/1.0` | to the agent | {@link AgentControl.tellAgent}, `revokeAgentConnection`'s `tellAgent`; intent first |
  * | `keyring/agent/vdc-grant/1.0` | to the agent | {@link AgentControl.sendVdcGrant}, the stored `vdcGrant`; intent first |
  * | `keyring/agent/vdc-acceptance/1.0` | from the agent | checked with `verifyVdcPair`; on `ok` stored as `vdcAcceptance` |
- * | `keyring/agent/heartbeat/1.0` | from the agent | records `lastHeartbeatAt` |
+ * | `keyring/agent/heartbeat/1.0`, `/1.1` | from the agent | records `lastHeartbeatAt`; 1.1's `host` is stored, cleaned, as `hostClaim` |
  * | `keyring/agent/mention-report/1.0` | from the agent | `parseMentionReport`; on `ok` to `onMentionReport` |
  * | `keyring/agent/suggest-note/1.0` | from the agent | `parseSuggestNote`; on `ok` to `onSuggestNote` (plugin #110) |
  * | `keyring/agent/hcp-binding/1.0` | from the agent | `readHcpBinding`; on `ok` stored as the record's `hcpBinding` (plugin #98) |
@@ -99,6 +99,7 @@ import { isAgentMemoryId, isOwnMemory } from '../memories'
 import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
+import { readHostClaim } from '../hostClaim'
 import { agentLabel } from './agentLabel'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
 import { agentChatConnectionId, type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
@@ -517,7 +518,7 @@ export class AgentControl {
     const base = envelopeBaseType(envelope.type)
     const heardAt = iso(Math.min(Date.parse(envelope.issuedAt), nowMs))
     if (base === BASE.heartbeat) {
-      await this.heard(record.id, 'lastHeartbeatAt', heardAt)
+      await this.heartbeat(record.id, heardAt, envelope.payload, envelope.type)
       return { result: 'heartbeat', agentId: record.id, at: heardAt }
     }
     if (base === BASE.vdcAcceptance) {
@@ -578,6 +579,27 @@ export class AgentControl {
       const live = r as LiveAgentConnection
       if (instant(live[member]) >= Date.parse(at)) return r
       const next: LiveAgentConnection = { ...live, [member]: at }
+      return next
+    })
+  }
+
+  /**
+   * A heartbeat: liveness as {@link heard}, and the agent's `host` claim on the record's `hostClaim`. The claim is the
+   * agent's own words, display only: nothing here or elsewhere decides on it. It is stored cleaned (`readHostClaim`,
+   * the same cleaning that draws it), never raw. Only a heartbeat newer than the last one counts, so one drained late
+   * neither sets nor clears it. A newer heartbeat without a usable claim clears the stored one: a 1.0 heartbeat (the
+   * plugin sends 1.0 when it has nothing to report, or reporting is off), a 1.1 without `host`, or a `host` that cleans
+   * to nothing. A claim counts only when both the envelope type and the payload version say 1.1.
+   */
+  private async heartbeat(id: string, at: string, payload: Record<string, unknown>, type: string): Promise<void> {
+    const reports = type === ENVELOPE_TYPE.heartbeat11 && payload.version === '1.1'
+    const host = reports ? readHostClaim(payload.host) : undefined
+    await this.deps.store.update(id, (r) => {
+      const live = r as LiveAgentConnection
+      if (instant(live.lastHeartbeatAt) >= Date.parse(at)) return r
+      const next: LiveAgentConnection = { ...live, lastHeartbeatAt: at }
+      if (host) next.hostClaim = host
+      else delete next.hostClaim
       return next
     })
   }
