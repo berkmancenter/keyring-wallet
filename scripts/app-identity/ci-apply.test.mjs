@@ -97,6 +97,10 @@ const refusals = [
     { APP_IDENTITY_JSON: JSON.stringify({ android: { ...IDENTITY.android, googleServices: '../x.json' } }), GOOGLE_SERVICES_JSON_BASE64: GOOGLE_SERVICES },
     /must be a plain file name/,
   ],
+  ['an application id with a newline in it', 'android', { APP_IDENTITY_JSON: JSON.stringify({ android: { applicationId: `${NEW_ID}\nios_bundle_id=x` } }) }, /is not a valid id/],
+  ['an application id with one part', 'android', { APP_IDENTITY_JSON: JSON.stringify({ android: { applicationId: 'downstream' } }) }, /is not a valid id/],
+  ['an application id part starting with a digit', 'android', { APP_IDENTITY_JSON: JSON.stringify({ android: { applicationId: 'org.1example' } }) }, /is not a valid id/],
+  ['a bundle id with a space in it', 'ios', { APP_IDENTITY_JSON: JSON.stringify({ ios: { bundleId: 'org.example app' } }) }, /is not a valid id/],
   ['an icon folder', 'android', { APP_IDENTITY_JSON: JSON.stringify({ android: { applicationId: NEW_ID, res: 'res' } }) }, /names a folder/],
   ['an unknown platform', 'windows', { APP_IDENTITY_JSON: JSON.stringify(IDENTITY) }, /platform must be android or ios/],
   // apply-app-identity's own check: the Firebase file must list the application id.

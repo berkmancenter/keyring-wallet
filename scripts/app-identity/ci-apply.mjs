@@ -24,8 +24,25 @@ import { fileURLToPath } from 'node:url'
 import { main as applyIdentity } from './apply-app-identity.mjs'
 
 const PLATFORMS = {
-  android: { idKey: 'applicationId', output: 'android_application_id', file: 'googleServices', secret: 'GOOGLE_SERVICES_JSON_BASE64', folders: ['res'] },
-  ios: { idKey: 'bundleId', output: 'ios_bundle_id', file: 'googleServiceInfo', secret: 'GOOGLE_SERVICE_INFO_PLIST_BASE64', folders: ['appIcon'] },
+  // The id is written into build files and into GITHUB_OUTPUT, so its form is checked first: a newline in it could
+  // add an output line. Android: a Java package name, two or more parts. iOS: letters, digits, '-' and '.', two or
+  // more parts.
+  android: {
+    idKey: 'applicationId',
+    idForm: /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/,
+    output: 'android_application_id',
+    file: 'googleServices',
+    secret: 'GOOGLE_SERVICES_JSON_BASE64',
+    folders: ['res'],
+  },
+  ios: {
+    idKey: 'bundleId',
+    idForm: /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/,
+    output: 'ios_bundle_id',
+    file: 'googleServiceInfo',
+    secret: 'GOOGLE_SERVICE_INFO_PLIST_BASE64',
+    folders: ['appIcon'],
+  },
 }
 
 class CiApplyError extends Error {}
@@ -53,6 +70,7 @@ export const prepare = ({ platform, env, dir }) => {
   if (section === undefined) fail(`APP_IDENTITY_JSON has no "${platform}" section, so this build would keep the committed identity`)
   const id = section?.[spec.idKey]
   if (typeof id !== 'string' || id === '') fail(`APP_IDENTITY_JSON ${platform}.${spec.idKey} must be set`)
+  if (!spec.idForm.test(id)) fail(`APP_IDENTITY_JSON ${platform}.${spec.idKey} is not a valid id: ${JSON.stringify(id)}`)
   for (const key of spec.folders) {
     if (section[key] !== undefined) fail(`APP_IDENTITY_JSON ${platform}.${key} names a folder, which a variable cannot carry`)
   }
