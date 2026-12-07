@@ -1046,6 +1046,7 @@
     "Heading": "Demandes pour vous",
     "WaitingHeading": "En attente de votre réponse",
     "SomeoneAsksToReadProfile": "Quelqu'un demande à lire votre profil",
+    "OwnAgentAsksToReadProfile": "{{name}} (votre agent IA) demande à lire votre profil",
     "NamedAsksToReadProfile": "Demande à lire votre profil",
     "ExpiresInMinutes_one": "Expire dans {{count}} min",
     "ExpiresInMinutes_other": "Expire dans {{count}} min",

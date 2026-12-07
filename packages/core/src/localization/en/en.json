@@ -1108,6 +1108,7 @@
     "Heading": "Requests for you",
     "WaitingHeading": "Waiting for you",
     "SomeoneAsksToReadProfile": "Someone asks to read your profile",
+    "OwnAgentAsksToReadProfile": "{{name}} (your AI agent) asks to read your profile",
     "NamedAsksToReadProfile": "Asks to read your profile",
     "ExpiresInMinutes_one": "Expires in {{count}} min",
     "ExpiresInMinutes_other": "Expires in {{count}} min",
