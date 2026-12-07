@@ -16,8 +16,10 @@ import { createHcpApproveFlow } from '../../connected-agents/hcp/approveFlow'
 import { readHcpConnectLink } from '../../connected-agents/hcp/connectLink'
 import { setHcpEnabled } from '../../connected-agents/hcp/hcpFlag'
 import {
+  CLIENT_VID,
   HELD_AT,
   hcpApproval,
+  hcpEffects,
   LINK,
   NUMBER,
   OTHER_THREAD,
@@ -25,6 +27,10 @@ import {
 } from '../../connected-agents/hcp/__tests__/fixtures/hcpApproval'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
+import MemoryAccessRow from '../../connected-agents/components/MemoryAccessRow'
+import { hcpText } from '../../connected-agents/hcp/copy'
+import { HcpConnectionStore } from '../../connected-agents/hcp/store'
+import type { HcpConnection } from '../../connected-agents/hcp/types'
 import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
 import { memoryAccessLink } from '../screens/memoryAccessRequest'
 import VtaRequests from '../screens/VtaRequests'
@@ -135,6 +141,149 @@ describe('a memory-access request in Requests', () => {
     expect(plain.getByTestId(id('ApproveConsentButton'))).toBeTruthy()
     expect(plain.getByTestId(id('DenyConsentButton'))).toBeTruthy()
     expect(plain.queryByTestId(id('RequestApproveOnMemoryAccess'))).toBeNull()
+  })
+})
+
+describe('a memory-access row in Requests, as a site', () => {
+  let navigation: { navigate: jest.Mock; replace: jest.Mock; goBack: jest.Mock; getState: jest.Mock }
+  const connection = (over: Partial<HcpConnection> = {}): HcpConnection => ({
+    id: CLIENT_VID,
+    name: 'Notes helper',
+    threadId: OTHER_THREAD,
+    approvedAt: new Date(HELD_AT - 24 * 60 * 60 * 1000).toISOString(),
+    expiresAt: new Date(HELD_AT - 20 * 60 * 60 * 1000).toISOString(),
+    ...over,
+  })
+  // The name the VTA gives every requester: "Agent …" and the end of its key.
+  const agentNamed = (change: Partial<VtiApproval> = {}) =>
+    hcpApproval({
+      effects: hcpEffects().map((e) =>
+        e.kind === 'hcpClient' ? { ...e, detail: { ...(e.detail as object), name: 'Agent …GJAZ8PEB' } } : e
+      ),
+      ...change,
+    })
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    jest.setSystemTime(NOW)
+    ;(useAgent as jest.Mock).mockReturnValue({ agent: { config: { logger: {} } } })
+    navigation = useNavigation() as unknown as typeof navigation
+    navigation.getState = jest.fn(() => ({
+      index: 1,
+      routeNames: [Screens.AiAgents, Screens.HcpConnect, Screens.VtaRequests],
+    }))
+  })
+  afterEach(() => {
+    controller.set({ approvals: [], reconnectGaveUp: false })
+    jest.restoreAllMocks()
+    jest.useRealTimers()
+  })
+
+  const show = async (approvals: VtiApproval[], kept: HcpConnection[] = []) => {
+    jest.spyOn(HcpConnectionStore.prototype, 'list').mockResolvedValue(kept)
+    controller.set({ link: linked, approvals, reconnectGaveUp: false, linkRestored: true })
+    const tree = render(
+      <BasicAppContext>
+        <VtaRequests />
+      </BasicAppContext>
+    )
+    await act(async () => {
+      jest.advanceTimersByTime(10)
+    })
+    return tree
+  }
+  const row = (tree: Awaited<ReturnType<typeof show>>, handle = 'digest-1') =>
+    within(tree.getByTestId(id(`MemoryAccessRequest_${handle}`)))
+
+  it('a name this phone kept for the key at an earlier connect is the title, with the globe and a chevron', async () => {
+    const tree = await show([agentNamed()], [connection()])
+    const card = row(tree)
+    expect(card.getByTestId(id('RequestAsks'))).toHaveTextContent('Notes helper')
+    expect(card.getByText('Requests.NamedAsksToReadProfile')).toBeTruthy()
+    expect(card.getByTestId(id('MemoryAccessRequestMark'), { includeHiddenElements: true })).toBeTruthy()
+    expect(card.queryByText(/GJAZ8PEB/)).toBeNull()
+    // Read aloud as the card says it.
+    expect(card.getByTestId(id('MemoryAccessRequest')).props.accessibilityLabel).toBe(
+      'Notes helper, SignIn.Website, Requests.NamedAsksToReadProfile, ConnectedAgents.ReaderNameUnchecked, Requests.ExpiresInMinutes'
+    )
+  })
+
+  it('a kept name is still said to be unchecked: it is only what someone typed', async () => {
+    const tree = await show([agentNamed()], [connection()])
+    expect(row(tree).getByTestId(id('MemoryAccessRequestUnchecked'))).toHaveTextContent(
+      'ConnectedAgents.ReaderNameUnchecked'
+    )
+  })
+
+  it('control: a requester with no kept name is "A site asks to read your profile", with no "Agent …" in the title', async () => {
+    // A kept name for another key only.
+    const tree = await show([agentNamed()], [connection({ id: OTHER_VID })])
+    const title = row(tree).getByTestId(id('RequestAsks'))
+    expect(title).toHaveTextContent('Requests.SiteAsksToReadProfile')
+    expect(title).not.toHaveTextContent(/Agent|GJAZ8PEB/)
+    expect(row(tree).queryByTestId(id('MemoryAccessRequestUnchecked'))).toBeNull()
+    // The technical name stays behind its toggle.
+    expect(row(tree).getByTestId(id('RequestTaskToggle'))).toBeTruthy()
+  })
+
+  it('a name from a grant approved from Requests (no number checked) is never the title; that grant keeps its "no number was checked" note', async () => {
+    const unchecked = connection({ name: 'Agent …GJAZ8PEB', unchecked: true })
+    const tree = await show(
+      [agentNamed()],
+      [unchecked, connection({ id: CLIENT_VID, name: 'Old', listed: true, unchecked: true })]
+    )
+    expect(row(tree).getByTestId(id('RequestAsks'))).toHaveTextContent('Requests.SiteAsksToReadProfile')
+    tree.unmount()
+    // Where that grant shows today, Your profile's row, it still says no number was checked.
+    const reader = render(
+      <BasicAppContext>
+        <MemoryAccessRow
+          connection={unchecked}
+          now={NOW}
+          formatTime={(iso) => iso}
+          onOpen={jest.fn()}
+          onRevoke={jest.fn()}
+          onWhatItSaw={jest.fn()}
+        />
+      </BasicAppContext>
+    )
+    expect(reader.getByTestId(id('HcpAgentRowUnchecked'))).toHaveTextContent(
+      hcpText('ConnectionUnchecked', 'en', { name: unchecked.name })
+    )
+  })
+
+  it('a waiting row says its expiry from now; control: far off, the time it expires', async () => {
+    const tree = await show([agentNamed()])
+    expect(row(tree).getByTestId(id('MemoryAccessRequestExpires'))).toHaveTextContent('Requests.ExpiresInMinutes')
+    tree.unmount()
+    const later = await show([agentNamed({ expiresAt: new Date(HELD_AT + 3 * 60 * 60 * 1000).toISOString() })])
+    expect(row(later).getByTestId(id('MemoryAccessRequestExpires'))).toHaveTextContent('MyAgent.ApprovalExpires')
+  })
+
+  it('earlier and expired rows are site cards with a state chip, and open nothing', async () => {
+    const tree = await show([
+      agentNamed({ id: 'a', payloadDigest: 'approved1', status: 'approved' }),
+      agentNamed({ id: 'd', payloadDigest: 'denied1', status: 'denied' }),
+      agentNamed({ id: 'e', payloadDigest: 'expired1', status: 'expired' }),
+    ])
+    const state = (handle: string) =>
+      within(tree.getByTestId(id(`MemoryAccessRequestDone_${handle}`))).getByTestId(id('MemoryAccessRequestState'))
+    expect(state('approved1')).toHaveTextContent('MyAgent.Approved')
+    expect(state('denied1')).toHaveTextContent('MyAgent.Denied')
+    expect(state('expired1')).toHaveTextContent('Requests.StateExpired')
+    expect(tree.queryByTestId(id('MemoryAccessRequest'))).toBeNull()
+    expect(tree.queryByText(/GJAZ8PEB/)).toBeNull()
+    // control: the old request card is not drawn for them.
+    expect(tree.queryByTestId(id('AgentApprovalCard'))).toBeNull()
+  })
+
+  it('the page has its heading, and the waiting and earlier sections keep their order', async () => {
+    const tree = await show([agentNamed(), agentNamed({ id: 'a', payloadDigest: 'approved1', status: 'approved' })])
+    expect(tree.getByTestId(id('RequestsHeading'))).toHaveTextContent('Requests.Heading')
+    const order = tree
+      .getAllByText(/^Requests\.(Heading|WaitingHeading|Earlier)$/)
+      .map((n) => n.props.children as string)
+    expect(order).toEqual(['Requests.Heading', 'Requests.WaitingHeading', 'Requests.Earlier'])
   })
 })
 
