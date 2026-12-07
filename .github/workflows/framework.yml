@@ -163,8 +163,8 @@ jobs:
 
   # On a PR, the framework's tests run only the suites the change can reach, plus every
   # guard (scripts/ci/select-tests.mjs says which and why), in four parts at once.
-  # The whole suite with coverage runs on every push to main that touches packages/, nightly,
-  # and on dispatch: framework-full.yml.
+  # The whole suite with coverage runs on every push to main that touches packages/, and on
+  # dispatch: framework-full.yml.
   test-part:
     runs-on: ubuntu-22.04
     name: Framework tests part ${{ matrix.part }}/4
