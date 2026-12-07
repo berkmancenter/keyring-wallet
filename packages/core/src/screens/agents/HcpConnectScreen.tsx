@@ -6,12 +6,21 @@
  * - A link that is not an HCP connect link (`readHcpConnectLink`) is handed to the base connect (`ConnectAgent`, 283.9),
  *   before anything is sent or started here: a base pairing code goes on there, and anything else is the base path's
  *   "not a pairing code".
- * - Then the name: the person names the agent (the name is Keyring's, never the request's; companion finding 6, step
- *   2). The flow starts once with that name and the link. What was scanned may be a site, so nothing on this path says
- *   "agent": the step reads "Name this site", and the header is "Connect" (MyAgentStack). After a site's "which VTA?"
- *   code (`VtaAsk`), the name that code gave (`route.params.label`, never the plugin's default "AI agent") is the name
- *   with nothing to type: "Connect “<name>”" (`HcpLabelStep`), with "Change name" opening the field pre-filled, and a
- *   line that says the name is not checked.
+ * - Then the name, and the flow starts once with it and the link:
+ *   - The code gave one (`route.params.label` after a site's "which VTA?" code, `VtaAsk`, or the link's own `_label`;
+ *     never the plugin's default "AI agent"): that name, with no step of its own, so the number step comes next. Where
+ *     the name is shown (Approve, Done) a line says it is the code's own and not checked
+ *     (`ConnectedAgents.ReaderNameUnchecked`, as the reader's row says it). Renaming stays where it was.
+ *   - Opened from Requests (`route.params.fromRequests`): the person did not scan anything, so nothing is asked. The
+ *     person's own agent's Keyring name when its verified HCP binding names the requester's key (`ownAgentNameOf`,
+ *     `trust-tasks/screens/ownAgentReaders.ts`, as Requests names it; never anything the request says), with no
+ *     unchecked line, since the name is the person's. Else the name this phone keeps for that requester (`localReaderNames`, as Requests names it: an earlier connection made
+ *     with the scan and its number, never an `unchecked` or `listed` one), else "Unnamed reader" (`ConnectedAgents.UnnamedReader`:
+ *     nothing scanned, so not even "site"). A kept name is still only what was typed, so Approve and Done say it is
+ *     not checked, as for the code's own. Renaming stays where it was.
+ *   - Otherwise the person names it (the name is Keyring's, never the request's; companion finding 6, step 2). What was
+ *     scanned may be a site, so nothing on this path says "agent": the step reads "Name this site", and the header is
+ *     "Connect" (MyAgentStack).
  * - A website: the scanned code said `_c=site`, either this link's own (`readHcpConnectLinkClaims`, a site's code scanned
  *   directly) or the "which VTA?" code's (`route.params.site`). The flow is started with `site`, so the connection is
  *   kept, and drawn on "Your profile", as a website. It is the code's own word: the name is still said to be unchecked.
@@ -28,9 +37,9 @@
  * - Approve names the phone's own lock (`ownerLockKind`: "Approve with Face ID"), read once when the screen opens.
  * - The approve screen's "Only continue if…" warning goes under Details only after the person's own scan on this phone:
  *   `route.params.fromOwnScan` (the AI agents camera, `openConnectFor`), or this flow's own request held for a scan
- *   (`isHeldForScan`: a one-scan code, scanned or pasted, `VtaAsk`). Opened from Requests (`{ link }` alone, nothing
- *   held for it), or from a link from outside, it stays on the main screen.
- * - "It calls itself" names the code's own name (`route.params.label`, as the name step offers it) when it gave one.
+ *   (`isHeldForScan`: a one-scan code, scanned or pasted, `VtaAsk`). Opened from Requests (`{ link, fromRequests }`,
+ *   nothing held for it), or from a link from outside, it stays on the main screen.
+ * - "It calls itself" names the code's own name (`route.params.label`, the name the flow starts with) when it gave one.
  * - Cancel, Decline, Close, and the flow's `cancelled` all go back to "AI agents". "See details" on Done puts "Your
  *   profile" in place of this screen and opens the new connection's details (`HcpAgentDetails`) over it, so Back from
  *   the details lands on Your profile, where the reader is listed, never on the AI agents (12-05).
@@ -43,16 +52,16 @@ import { HeaderHeightContext } from '@react-navigation/elements'
 import type { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller'
 
 import Button, { ButtonType } from '../../components/buttons/Button'
 import { ThemedText } from '../../components/texts/ThemedText'
-import { useTheme } from '../../contexts/theme'
 import { useConnectRunning } from '../../modules/connected-agents/agentCodeHooks'
+import { useOptionalConnectedAgentsServices } from '../../modules/connected-agents/ConnectedAgentsProvider'
 import { findHcpApproval } from '../../modules/connected-agents/hcp/approvals'
 import { readHcpConnectLink, readHcpConnectLinkClaims } from '../../modules/connected-agents/hcp/connectLink'
-import { useHcpApproveFlow } from '../../modules/connected-agents/hcp/hooks'
+import { useHcpApproveFlow, useHcpPorts } from '../../modules/connected-agents/hcp/hooks'
 import { hcpGrantEnd } from '../../modules/connected-agents/hcp/status'
 import HcpConnectFlowView from '../../modules/connected-agents/hcp/screens/HcpConnectFlowView'
 import { ownerLockKind, type OwnerLockKind } from '../../modules/trust-tasks/module/ownerConfirm'
@@ -60,6 +69,8 @@ import { isHeldForScan, releaseScanHold, useScanHold } from '../../modules/trust
 import { sanitizeLabel } from '../../modules/trust-tasks/module/triggerLink'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { useMeasuredKeyboardOffset } from '../../modules/trust-tasks/screens/keyboardOffset'
+import { ownAgentNameOf, readOwnRecords } from '../../modules/trust-tasks/screens/ownAgentReaders'
+import { localReaderNames } from '../../modules/trust-tasks/screens/readerNames'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
 
@@ -83,17 +94,15 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   bar: { padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: '#E7E7E9' },
-  claimHeading: { fontFamily: 'SourceSans3-Bold', fontSize: 15, lineHeight: 20 },
-  changeName: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  link: { textDecorationLine: 'underline' },
+  claimLine: { paddingHorizontal: 16, paddingTop: 12 },
 })
 
 /** The name the partner's plugin puts on every AI agent's code: never offered as a name. */
 export const HCP_PLUGIN_DEFAULT_LABEL = 'AI agent'
 
 /**
- * The name the field starts with: the code's `label`, sanitised and trimmed, unless it is the plugin's default
- * "AI agent" (any case). A claim of the code's: the person can change it, and nothing checks it.
+ * The name the code gave: its `label`, sanitised and trimmed, unless it is the plugin's default "AI agent" (any case).
+ * A claim of the code's: nothing checks it.
  */
 export function hcpNamePrefill(label: string | undefined): string | undefined {
   const clean = label === undefined ? undefined : sanitizeLabel(label)?.trim()
@@ -108,11 +117,9 @@ export function hcpNamePrefill(label: string | undefined): string | undefined {
 export const HcpNameStep: React.FC<{
   onContinue: (name: string) => void
   onCancel: () => void
-  /** The name the scanned code gave (`hcpNamePrefill`): the field starts with it, and a line says it is not checked. */
-  suggested?: string
-}> = ({ onContinue, onCancel, suggested }) => {
+}> = ({ onContinue, onCancel }) => {
   const { t } = useTranslation()
-  const [name, setName] = useState(suggested ?? '')
+  const [name, setName] = useState('')
   const given = name.trim()
   // The field is focused at once, and the keyboard covered Continue (Alberto, 15:22 screenshot). The base connect's
   // steps (#1391, #1408): keyboard-controller's view lifts the bar by the keyboard's overlap, from where the view sits
@@ -139,13 +146,6 @@ export const HcpNameStep: React.FC<{
           accessibilityLabel={t('ConnectedAgents.HcpNameThisSite')}
           testID={testIdWithKey('HcpConnectNameField')}
         />
-        {/* The suggested name is the code's own claim: the "which VTA?" screen's words, never "checked". */}
-        {suggested ? (
-          <View testID={testIdWithKey('HcpConnectNameUnverified')}>
-            <ThemedText style={styles.claimHeading}>{t('VtaAsk.NameChecked')}</ThemedText>
-            <ThemedText>{t('VtaAsk.Unverified')}</ThemedText>
-          </View>
-        ) : null}
       </ScrollView>
       <View style={styles.bar}>
         <Button
@@ -165,61 +165,6 @@ export const HcpNameStep: React.FC<{
         />
       </View>
     </KeyboardAvoidingView>
-  )
-}
-
-/**
- * The name the scanned code gave, as the name, with nothing to type: "Connect “<name>”", the line that says the name is
- * not checked, "Change name" (the name step, pre-filled), Continue (that name) and Cancel. Never "agent": what was
- * scanned may be a site.
- */
-export const HcpLabelStep: React.FC<{
-  label: string
-  onContinue: (name: string) => void
-  onChangeName: () => void
-  onCancel: () => void
-}> = ({ label, onContinue, onChangeName, onCancel }) => {
-  const { t } = useTranslation()
-  const { ColorPalette } = useTheme()
-  return (
-    <View style={styles.screen} testID={testIdWithKey('HcpConnectLabel')}>
-      <ScrollView contentContainerStyle={styles.body}>
-        <ThemedText style={styles.label} accessibilityRole="header" testID={testIdWithKey('HcpConnectLabelTitle')}>
-          {t('ConnectedAgents.HcpConnectLabelTitle', { label, interpolation: { escapeValue: false } })}
-        </ThemedText>
-        {/* The name is the code's own claim: the "which VTA?" screen's words, never "checked". */}
-        <View testID={testIdWithKey('HcpConnectNameUnverified')}>
-          <ThemedText style={styles.claimHeading}>{t('VtaAsk.NameChecked')}</ThemedText>
-          <ThemedText>{t('VtaAsk.Unverified')}</ThemedText>
-        </View>
-        <Pressable
-          onPress={onChangeName}
-          accessibilityRole="button"
-          style={styles.changeName}
-          testID={testIdWithKey('HcpConnectChangeName')}
-        >
-          <ThemedText style={[styles.link, { color: ColorPalette.brand.link }]}>
-            {t('ConnectedAgents.HcpChangeName')}
-          </ThemedText>
-        </Pressable>
-      </ScrollView>
-      <View style={styles.bar}>
-        <Button
-          title={t('Global.Continue')}
-          buttonType={ButtonType.Primary}
-          onPress={() => onContinue(label)}
-          testID={testIdWithKey('HcpConnectLabelContinue')}
-          accessibilityLabel={t('Global.Continue')}
-        />
-        <Button
-          title={t('Global.Cancel')}
-          buttonType={ButtonType.Secondary}
-          onPress={onCancel}
-          testID={testIdWithKey('HcpConnectLabelCancel')}
-          accessibilityLabel={t('Global.Cancel')}
-        />
-      </View>
-    </View>
   )
 }
 
@@ -246,11 +191,15 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   const flow = useHcpApproveFlow()
   const { agent } = useAgent()
   const link = useMemo(() => readHcpConnectLink(route.params.link), [route.params.link])
-  // The name a "which VTA?" code gave, offered in the field (never "AI agent").
+  // The name a "which VTA?" code gave (never "AI agent"), or the link's own.
   const claims = useMemo(() => readHcpConnectLinkClaims(route.params.link), [route.params.link])
   // A website only when the scanned code said `_c=site`: this link's own, or the "which VTA?" code's.
   const site = route.params.site === true || claims?.site === true
   const suggested = hcpNamePrefill(route.params.label ?? claims?.label)
+  // Opened from Requests with no name from the code: named without asking (below).
+  const fromRequests = route.params.fromRequests === true && suggested === undefined
+  const { store } = useHcpPorts()
+  const services = useOptionalConnectedAgentsServices()
   const [name, setName] = useState<string | undefined>()
   // The lock Approve names; until it is read (or where it cannot be named), "Approve".
   const [lockKind, setLockKind] = useState<OwnerLockKind>('unknown')
@@ -263,8 +212,6 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       live = false
     }
   }, [])
-  // With a name from the code, the field opens only on "Change name".
-  const [changingName, setChangingName] = useState(false)
   const { state } = flow
   // Only while it runs: a code that arrives meanwhile does not take its place (agentCode.ts).
   const running = link !== undefined && (name === undefined || HCP_RUNNING.has(state.state))
@@ -302,6 +249,42 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
     [flow, link, site]
   )
 
+  // A name not asked for: the code's own, at once; or, from Requests, the person's own agent's Keyring name when its
+  // verified HCP binding names the requester's key (`ownAgentNameOf`, the rule Requests names it by), else the one this
+  // phone keeps for that requester (`localReaderNames`), else "Unnamed reader". A store that cannot be read gives the
+  // next. `keptName`: a kept name was used, which is still only what was typed once; the own agent's name is the
+  // person's, so it is not said to be unchecked. The number step comes next either way.
+  const unnamed = t('ConnectedAgents.UnnamedReader')
+  const [keptName, setKeptName] = useState(false)
+  useEffect(() => {
+    if (!link || started.current) return
+    if (suggested !== undefined) {
+      onName(suggested)
+      return
+    }
+    if (!fromRequests) return
+    let live = true
+    const own = readOwnRecords(services).then((records) =>
+      ownAgentNameOf(link.clientVid, records, vtaAgent.getState().vtaDid, Date.now())
+    )
+    const kept = store.list().then(
+      (connections) => localReaderNames(connections)[link.clientVid]?.name,
+      () => undefined
+    )
+    void Promise.all([own, kept]).then(([ownName, keptName]) => {
+      if (!live) return
+      if (ownName) {
+        onName(ownName)
+        return
+      }
+      if (keptName) setKeptName(true)
+      onName(keptName ?? unnamed)
+    })
+    return () => {
+      live = false
+    }
+  }, [link, suggested, fromRequests, store, services, onName, unnamed])
+
   // "Try again" on a wait that has shown too long. Still idle, the start never got as far as waiting: start again.
   // Waiting, the request comes through the VTA connection: reconnect it now if it is down.
   const tryAgain = useCallback(() => {
@@ -331,16 +314,14 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   const confirm = useMemo(() => askOwner(t, t('ConnectedAgents.ApproveTitle', { name: name ?? '', ...RAW })), [name, t])
 
   if (!link) return <HandOffToBase navigation={navigation} code={route.params.link} />
-  if (name === undefined && suggested && !changingName)
-    return (
-      <HcpLabelStep label={suggested} onContinue={onName} onChangeName={() => setChangingName(true)} onCancel={back} />
-    )
-  if (name === undefined) return <HcpNameStep onContinue={onName} onCancel={back} suggested={suggested} />
+  // Asked only when neither the code nor Requests gives a name; otherwise the flow's wait shows while it starts.
+  if (name === undefined && suggested === undefined && !fromRequests)
+    return <HcpNameStep onContinue={onName} onCancel={back} />
 
-  return (
+  const flowView = (
     <HcpConnectFlowView
       state={state}
-      name={name}
+      name={name ?? suggested ?? ''}
       until={until}
       formatTime={(iso) => formatAgentTime(Date.parse(iso))}
       confirm={confirm}
@@ -354,6 +335,19 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
       lockKind={lockKind}
       onSeeDetails={() => (state.state === 'approved' ? seeDetails(state.view.clientVid) : back())}
     />
+  )
+  // A typed name (the code's own, or a kept one), where it is shown (Approve, Done): said to be unchecked, above the
+  // screen. Not a name the person typed here, nor "Unnamed reader".
+  const typedName = suggested !== undefined || keptName
+  const showsName = approving || state.state === 'approved'
+  if (!typedName || !showsName) return flowView
+  return (
+    <View style={styles.screen}>
+      <View style={styles.claimLine} testID={testIdWithKey('HcpConnectNameUnverified')}>
+        <ThemedText>{t('ConnectedAgents.ReaderNameUnchecked')}</ThemedText>
+      </View>
+      {flowView}
+    </View>
   )
 }
 

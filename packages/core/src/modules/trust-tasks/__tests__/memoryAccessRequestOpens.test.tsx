@@ -116,9 +116,9 @@ describe('a memory-access request in Requests', () => {
     expect(screen).toBe(Screens.HcpConnect)
     // The link the approval screen reads, naming this request's agent and thread.
     expect(readHcpConnectLink(params.link)).toEqual(LINK)
-    // The link alone: no stored connection says a site, so no `site`; and never `fromOwnScan`, so that approve keeps
-    // "Only continue if…" on its main screen.
-    expect(Object.keys(params)).toEqual(['link'])
+    // The link, and that it came from Requests (so no name is asked for): no stored connection says a site, so no
+    // `site`; and never `fromOwnScan`, so that approve keeps "Only continue if…" on its main screen.
+    expect(params).toEqual({ link: params.link, fromRequests: true })
   })
 
   // control: any other request is still the request card, with its own Approve and Decline.
@@ -222,17 +222,29 @@ describe("a memory-access row in Requests, as a reader's card", () => {
   }
 
   it('opening a request with no stored connection of its key passes no site (neutral)', async () => {
-    expect(Object.keys(await openedParams([]))).toEqual(['link'])
+    expect(Object.keys(await openedParams([])).sort()).toEqual(['fromRequests', 'link'])
   })
 
   it('opening a request whose key has a stored site connection passes site', async () => {
     const params = await openedParams([connection({ kind: 'site' })])
     expect(params.site).toBe(true)
-    expect(Object.keys(params).sort()).toEqual(['link', 'site'])
+    expect(params.fromRequests).toBe(true)
+    expect(Object.keys(params).sort()).toEqual(['fromRequests', 'link', 'site'])
   })
 
   it('opening a request whose key has a stored agent connection passes no site (agent)', async () => {
-    expect(Object.keys(await openedParams([connection()]))).toEqual(['link'])
+    expect(Object.keys(await openedParams([connection()])).sort()).toEqual(['fromRequests', 'link'])
+  })
+
+  // controls: a site connection that does not count for this request's key opens without `site`.
+  it.each([
+    ['an unchecked site connection of this key', [connection({ kind: 'site', unchecked: true })]],
+    ['a listed site connection of this key', [connection({ kind: 'site', unchecked: true, listed: true })]],
+    ['a scanned site connection of another key', [connection({ id: OTHER_VID, kind: 'site' })]],
+  ])('control: %s opens without site', async (_name, kept) => {
+    const params = await openedParams(kept as HcpConnection[])
+    expect(params.site).toBeUndefined()
+    expect(Object.keys(params).sort()).toEqual(['fromRequests', 'link'])
   })
 
   it('a name kept from a site\'s connection is the title, with the globe, "Website" and a chevron', async () => {

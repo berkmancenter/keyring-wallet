@@ -205,7 +205,8 @@ const HcpConnectFlowView: React.FC<HcpConnectFlowViewProps> = ({
           untilLine={until ? undefined : connectedForWords(state.view.expiresAt, hcp, (now ?? Date.now)(), name)}
           onSeeDetails={onSeeDetails}
           showAgentTag={false}
-          // A site (its code said `_c=site`, or its request was opened from Requests) shows the globe, as its details do.
+          // A site (its code said `_c=site`, or, opened from Requests, a kept scanned site connection for its key) shows the
+          // globe, as its details do.
           kind={state.view.kind === 'site' ? 'site' : 'agent'}
         />
       )

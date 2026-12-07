@@ -248,6 +248,7 @@ describe("the offer carries the room profile's recordMembers as this phone reads
 
   it.each([
     ['the profile was not read (undefined)', async () => undefined],
+    ['the read gave an empty list', async () => []],
     [
       'the read failed',
       async () => {

@@ -632,25 +632,25 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
   ReadsForHour: {
     en: '{{name}} can read your profile for 1 hour',
     fr: '{{name}} peut lire votre profil pendant 1 heure',
-    ptBr: '{{name}} pode ler seu perfil por 1 hora',
+    ptBr: '{{name}} pode ler o seu perfil por 1 hora',
     source: 'PROPOSED',
   },
   ReadsForHours: {
     en: '{{name}} can read your profile for {{n}} hours',
     fr: '{{name}} peut lire votre profil pendant {{n}} heures',
-    ptBr: '{{name}} pode ler seu perfil por {{n}} horas',
+    ptBr: '{{name}} pode ler o seu perfil por {{n}} horas',
     source: 'PROPOSED',
   },
   ReadsForMinute: {
     en: '{{name}} can read your profile for 1 minute',
     fr: '{{name}} peut lire votre profil pendant 1 minute',
-    ptBr: '{{name}} pode ler seu perfil por 1 minuto',
+    ptBr: '{{name}} pode ler o seu perfil por 1 minuto',
     source: 'PROPOSED',
   },
   ReadsForMinutes: {
     en: '{{name}} can read your profile for {{n}} minutes',
     fr: '{{name}} peut lire votre profil pendant {{n}} minutes',
-    ptBr: '{{name}} pode ler seu perfil por {{n}} minutos',
+    ptBr: '{{name}} pode ler o seu perfil por {{n}} minutos',
     source: 'PROPOSED',
   },
   // Approve names the phone's own lock (`ownerLockKind`, as the confirm sheets do); a lock it cannot name is "Approve".

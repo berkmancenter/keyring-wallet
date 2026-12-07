@@ -132,7 +132,7 @@ export type RoomAddPorts = {
    * The room profile's `recordMembers` as this phone reads it (its VTA holds `roomOpen`), for the offer (room-offer
    * 1.2): the agent, with `room-present` only, is refused the profile read, so its name record and its writer's member
    * rule take the list from the offer. Undefined when the profile was not read, or could not be: the offer then carries
-   * none, and the agent reads it itself. Absent: none is ever sent.
+   * none, and the agent reads it itself. An empty list is sent as none. Absent: none is ever sent.
    */
   recordMembersOf?(roomId: string): Promise<readonly string[] | undefined>
 }
@@ -445,8 +445,11 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
   // 7. The offer. A refusal is spent: recorded on the row, never sent again. It is answered before a `vdc` failure,
   // which the reconcile repairs on its own, so the refusal's line is not lost.
   let offer: 'sent' | 'pending' | 'refused'
-  // What the room's profile lists, for the agent (room-offer 1.2). A read that fails sends none: never a guess.
-  const recordMembers = await ports.recordMembersOf?.(intent.roomId).catch(() => undefined)
+  // What the room's profile lists, for the agent (room-offer 1.2). A read that fails sends none: never a guess. An empty
+  // list sends none too: a profile that lists members lists at least one (`recordMembers` has `minItems: 1`), so an
+  // empty read carries nothing, and the offer then leaves the agent to read the profile itself.
+  const read = await ports.recordMembersOf?.(intent.roomId).catch(() => undefined)
+  const recordMembers = read?.length ? read : undefined
   try {
     const sent = await ports.control.sendRoomOffer(
       intent.agentId,
