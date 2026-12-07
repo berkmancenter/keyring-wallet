@@ -305,13 +305,12 @@
       "step": "7.27",
       "marker": "ConnectConnected",
       "frame": null,
-      "noFrame": "no frame draws this state; it uses the base path's Done (ConnectedView), with the globe and \"Website\" in place of the robot and \"AI agent\" (12-05: a memory-access reader is no agent that chats or joins rooms; 12-06: the robot there read as an AI agent)",
+      "noFrame": "no frame draws this state; it uses the base path's Done (ConnectedView), without the \"AI agent\" mark (12-05: a memory-access reader is no agent that chats or joins rooms)",
       "kit": null,
       "words": [
         "ConnectedAgents.IsConnected",
         "ConnectedAgents.ConnectedUntilSentence",
-        "ConnectedAgents.SeeDetails",
-        "SignIn.Website"
+        "ConnectedAgents.SeeDetails"
       ]
     },
     {
@@ -319,13 +318,12 @@
       "step": "7.27",
       "marker": "ConnectConnected",
       "frame": null,
-      "noFrame": "no frame draws this state: Done before the grant's own end is known, saying how long (\"Connected for 4 hours\", 12-05) in place of \"Connected until\"; it uses the base path's Done (ConnectedView), with the globe and \"Website\" in place of the robot and \"AI agent\" (12-05: a memory-access reader is no agent that chats or joins rooms; 12-06: the robot there read as an AI agent)",
+      "noFrame": "no frame draws this state: Done before the grant's own end is known, saying how long (\"Connected for 4 hours\", 12-05) in place of \"Connected until\"; it uses the base path's Done (ConnectedView), without the \"AI agent\" mark (12-05: a memory-access reader is no agent that chats or joins rooms)",
       "kit": null,
       "words": [
         "ConnectedAgents.IsConnected",
         "Hcp.ConnectedForHours",
-        "ConnectedAgents.SeeDetails",
-        "SignIn.Website"
+        "ConnectedAgents.SeeDetails"
       ]
     },
     {

@@ -103,14 +103,14 @@ export interface ConnectedViewProps {
   keepConnectedLine?: AgentActionLine
   /**
    * The mark "AI agent" under the name: true by default, as every base connect draws it. A memory-access reader's Done
-   * (`HcpConnectFlowView`) passes false: it is no agent that chats or joins rooms. With no `kind`, false also means
-   * `kind: 'site'`.
+   * (`HcpConnectFlowView`) passes false: it is no agent that chats or joins rooms.
    */
   showAgentTag?: boolean
   /**
    * What connected: `agent` draws the robot (and "AI agent" while `showAgentTag`); `site` draws the website's globe and
    * "Website", as the details page draws a site (`HcpAgentDetailsView`), never the robot (12-06: on a phone, the robot on
-   * a school site's Done read as "an AI agent connected"). Left out: `site` when `showAgentTag` is false, else `agent`.
+   * a school site's Done read as "an AI agent connected"). Left out: `agent`. Only a connection known to be a site (its
+   * code said so) passes `site`, so a memory reader that is not a site is never shown as a website.
    */
   kind?: 'agent' | 'site'
 }
@@ -129,7 +129,7 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
   onKeepConnected,
   keepConnectedLine,
   showAgentTag = true,
-  kind = showAgentTag ? 'agent' : 'site',
+  kind = 'agent',
 }) => {
   const { t } = useTranslation()
   const site = kind === 'site'
