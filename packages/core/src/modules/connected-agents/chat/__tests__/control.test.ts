@@ -1327,10 +1327,9 @@ describe('the heartbeat and liveness (20 minutes)', () => {
       expect(((await t.store.get(t.record.id)) as LiveAgentConnection).lastHeartbeatAt).toBeDefined()
     })
 
-    it('a malformed host is ignored: the heartbeat counts, and the claim stays as it was', async () => {
+    it('a host that is not usable stores nothing: the heartbeat counts and a stored claim is cleared', async () => {
       const t = setup()
       await connectedWithGrant(t)
-      await t.control.receive(await beat(t, { host: { product: 'Kept' } }))
       const bad = [
         'text',
         42,
@@ -1338,17 +1337,41 @@ describe('the heartbeat and liveness (20 minutes)', () => {
         {},
         { product: 7 },
         { product: '  ' },
-        { product: 'x'.repeat(5000) },
+        { product: '\u200B\u202E\u200D' },
         { product: { a: 1 } },
       ]
       for (const host of bad) {
         t.advance(1000)
-        expect(await t.control.receive(await beat(t, { host }))).toMatchObject({ result: 'heartbeat' })
+        await t.control.receive(await beat(t, { host: { product: 'Kept' } }))
         expect(await claimOf(t)).toEqual({ product: 'Kept' })
+        t.advance(1000)
+        expect(await t.control.receive(await beat(t, { host }))).toMatchObject({ result: 'heartbeat' })
+        expect(await claimOf(t)).toBeUndefined()
       }
       expect(((await t.store.get(t.record.id)) as LiveAgentConnection).lastHeartbeatAt).toBe(
-        new Date(FIXTURE_NOW + bad.length * 1000).toISOString()
+        new Date(FIXTURE_NOW + bad.length * 2000).toISOString()
       )
+    })
+
+    it('stores the claim cleaned, never raw: invisible characters go and the length is capped', async () => {
+      const t = setup()
+      await connectedWithGrant(t)
+      await t.control.receive(
+        await beat(t, { host: { product: ' Claude\u200B Code\n', model: 'm'.repeat(5000) } })
+      )
+      const claim = await claimOf(t)
+      expect(claim?.product).toBe('Claude Code')
+      expect(claim?.model?.length).toBeLessThanOrEqual(60)
+      expect(JSON.stringify(claim).length).toBeLessThan(200)
+    })
+
+    it('a heartbeat at 1.0 type carrying payload version 1.1 stores no claim', async () => {
+      const t = setup()
+      await connectedWithGrant(t)
+      await t.control.receive(
+        await t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x', version: '1.1', host: { product: 'P' } })
+      )
+      expect(await claimOf(t)).toBeUndefined()
     })
 
     it('a bad model is dropped and the product kept', async () => {
@@ -1366,6 +1389,17 @@ describe('the heartbeat and liveness (20 minutes)', () => {
       expect(await claimOf(t)).toEqual({ product: 'P' })
       t.advance(1000)
       await t.control.receive(await beat(t, {}))
+      expect(await claimOf(t)).toBeUndefined()
+    })
+
+    it('a later heartbeat at 1.0 clears it (the plugin sends 1.0 once reporting is off); a late 1.0 does not', async () => {
+      const t = setup()
+      await connectedWithGrant(t)
+      await t.control.receive(await beat(t, { host: { product: 'P' } }))
+      await t.control.receive(await t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }, { at: t.now() - 30 * MINUTE }))
+      expect(await claimOf(t)).toEqual({ product: 'P' })
+      t.advance(1000)
+      await t.control.receive(await t.fromAgent(ENVELOPE_TYPE.heartbeat, { at: 'x' }))
       expect(await claimOf(t)).toBeUndefined()
     })
 

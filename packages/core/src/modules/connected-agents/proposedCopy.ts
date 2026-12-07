@@ -163,10 +163,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
     '12-05 (eb): on the list, only on base rows whose name another row shares; with the time when they share the day too',
   // One scan (12-05, the lead): what was scanned may be a site, so nothing on the HCP connect path says "agent".
   HcpConnectHeader: 'one scan (12-05): the HCP connect screen\'s header, neutral where "Connect an agent" was',
-  HcpConnectLabelTitle:
-    'one scan (12-05): the name the scanned code gave, used as the name with nothing to type; never "AI agent"',
-  HcpChangeName: "one scan (12-05): opens the name field, pre-filled with the code's name, under that title",
   HcpNameThisSite: 'one scan (12-05): the HCP name step with no name from the code, where "Name this agent" was',
+  // 12-06 (the lead): a request opened from Requests is not named by the person; the requester's kept name, else this.
+  UnnamedReader:
+    '12-06 (the lead): the name of a reader opened from Requests when this phone keeps none for it; neutral, never "site"',
   // Agent's own profile access, 12-05 (approved as written, kept here until §6 quotes them): the agent's details while
   // the HCP connection its binding joins to it is live (`linked/rows.ts`, `profileAccessOf`).
   ProfileAccessUntil: "agent's own profile access, 12-05: the details line while its grant is live, with its end",
@@ -188,6 +188,14 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   RunsOn:
     "heartbeat 1.1 (12-06): the agent's own claim of what it runs on, on its details; display only, its words say it is the agent's",
   RunsOnModel: 'heartbeat 1.1 (12-06): as above, with the model',
+  OwnReadRequestTitle_one:
+    "own agent's read request in its chat (12-06): who asks, what and how long; a card like the suggested note's, off by default",
+  OwnReadRequestTitle_other: 'own agent read request (12-06): as above',
+  OwnReadRequestCheck: 'own agent read request (12-06): the phone checks it is you before it can read',
+  OwnReadRequestDecline: "own agent read request (12-06): the card's Decline",
+  OwnReadRequestApproved: 'own agent read request (12-06): the card once approved',
+  OwnReadRequestDeclined: 'own agent read request (12-06): the card once declined',
+  OwnReadRequestNotApproved: 'own agent read request (12-06): an Approve that did not go through; the buttons stay',
 }
 
 /**

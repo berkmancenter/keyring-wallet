@@ -224,7 +224,13 @@ describe('chatItems: a suggestion goes after the reply it came with', () => {
   const suggestion = (id: string, at: string): AgentChatViewSuggestion => ({ id, text: id, at })
   const ids = (items: ChatItem[]) =>
     items.map((item) =>
-      item.kind === 'message' ? item.message.id : item.kind === 'report' ? 'report' : item.suggestion.id
+      item.kind === 'message'
+        ? item.message.id
+        : item.kind === 'report'
+          ? 'report'
+          : item.kind === 'readRequest'
+            ? item.request.id
+            : item.suggestion.id
     )
 
   it('a suggestion, then the reply 5 s later: the reply first, then the card', () => {

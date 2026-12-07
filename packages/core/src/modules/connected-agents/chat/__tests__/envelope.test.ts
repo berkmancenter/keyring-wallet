@@ -16,7 +16,9 @@ import {
   signEnvelope,
   verifyEnvelope,
   type EnvelopeRefusal,
+  type EnvelopeType,
   type SignedEnvelope,
+  type UnsignedEnvelope,
 } from '../envelope'
 import { MemorySeenIdStore } from '../seenIds'
 
@@ -200,7 +202,7 @@ describe("Keyring's own envelopes", () => {
   })
 
   /** A document as a peer at another version would sign it: the envelope builder only writes Keyring's own. */
-  const signedAs = (signer: ReturnType<typeof didKeySigner>, doc: Record<string, unknown>) =>
+  const signedAs = (signer: ReturnType<typeof didKeySigner>, doc: UnsignedEnvelope | Record<string, unknown>) =>
     signEnvelope(signer.agent, doc as never, signer.did)
 
   it('builds every envelope member: a urn:uuid id, whole-second issuedAt and the payload version', () => {

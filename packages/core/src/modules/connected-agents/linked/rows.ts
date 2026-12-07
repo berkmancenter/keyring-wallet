@@ -68,10 +68,11 @@ function bindingCounts(record: AgentConnection, now: number): boolean {
  * The agent-connect record an HCP connection belongs to by a binding, or undefined: among the records whose binding
  * counts at `now` and names the connection's client (`connection.id`), on the same VTA when the connection says which,
  * the one bound last (latest `boundAt`; the first in `records` on a tie). One record at most, so the connection is
- * never joined to two rows.
+ * never joined to two rows. Only `id` and `vtaDid` are read, so a memory-access request's client VID and VTA find its
+ * agent by the same rule (`../../trust-tasks/screens/ownAgentReaders.ts`).
  */
 export function boundRecordOf(
-  connection: HcpConnection,
+  connection: Pick<HcpConnection, 'id' | 'vtaDid'>,
   records: readonly AgentConnection[],
   now: number
 ): AgentConnection | undefined {

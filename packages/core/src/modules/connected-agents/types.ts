@@ -159,9 +159,9 @@ export type AgentConnection = {
   previousRevokedAt?: string
   /**
    * What the agent last said it runs on: the `host` member of its heartbeat at 1.1 (`hostClaim.ts`). Display only, its
-   * own claim, never used to decide anything. `chat/control.ts` stores it from a heartbeat at 1.1 as received (after a
-   * type and length check), and a heartbeat at 1.1 without `host` clears it. Keyring cleans it again when it is drawn,
-   * so whatever a record holds is read through `readHostClaim`.
+   * own claim, never used to decide anything. `chat/control.ts` stores it cleaned (`readHostClaim`) from a heartbeat at
+   * 1.1, and a newer heartbeat without a usable `host` (at 1.0 or 1.1) clears it. Keyring cleans it again when it is
+   * drawn, so whatever a record holds is read through `readHostClaim`.
    */
   hostClaim?: HostClaim
 }
