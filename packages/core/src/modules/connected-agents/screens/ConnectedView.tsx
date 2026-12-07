@@ -7,7 +7,7 @@ import Button, { ButtonType } from '../../../components/buttons/Button'
 import { ThemedText } from '../../../components/texts/ThemedText'
 import { testIdWithKey } from '../../../utils/testable'
 import AgentActionNotice, { AgentActionLine } from '../components/AgentActionNotice'
-import { AgentAvatar, AgentTag } from '../components/AgentMark'
+import { AgentAvatar, AgentTag, SiteAvatar, SiteTag } from '../components/AgentMark'
 import { AGENT_COLORS } from '../components/agentStyle'
 
 /**
@@ -103,14 +103,21 @@ export interface ConnectedViewProps {
   keepConnectedLine?: AgentActionLine
   /**
    * The mark "AI agent" under the name: true by default, as every base connect draws it. A memory-access reader's Done
-   * (`HcpConnectFlowView`) passes false: it is no agent that chats or joins rooms.
+   * (`HcpConnectFlowView`) passes false: it is no agent that chats or joins rooms. With no `kind`, false also means
+   * `kind: 'site'`.
    */
   showAgentTag?: boolean
+  /**
+   * What connected: `agent` draws the robot (and "AI agent" while `showAgentTag`); `site` draws the website's globe and
+   * "Website", as the details page draws a site (`HcpAgentDetailsView`), never the robot (12-06: on a phone, the robot on
+   * a school site's Done read as "an AI agent connected"). Left out: `site` when `showAgentTag` is false, else `agent`.
+   */
+  kind?: 'agent' | 'site'
 }
 
 /**
  * Done (§6 "Done"; canvas frame 5b): the robot with a tick, "<name> is connected.", the mark "AI agent", "Connected
- * until <time>.", the main action, and "Keep it connected" as a secondary one, never pre-selected and only when
+ * until <time>.", the main action (a site: the globe and "Website" in place of the robot and "AI agent"), and "Keep it connected" as a secondary one, never pre-selected and only when
  * offered.
  */
 const ConnectedView: React.FC<ConnectedViewProps> = ({
@@ -122,8 +129,10 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
   onKeepConnected,
   keepConnectedLine,
   showAgentTag = true,
+  kind = showAgentTag ? 'agent' : 'site',
 }) => {
   const { t } = useTranslation()
+  const site = kind === 'site'
   return (
     <View style={styles.screen} testID={testIdWithKey('ConnectConnected')}>
       <ScrollView
@@ -132,7 +141,7 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
         testID={testIdWithKey('ConnectConnectedScroll')}
       >
         <View style={styles.avatar}>
-          <AgentAvatar size={CONNECT_AVATAR_SIZE} />
+          {site ? <SiteAvatar size={CONNECT_AVATAR_SIZE} /> : <AgentAvatar size={CONNECT_AVATAR_SIZE} />}
           <View style={styles.tick} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <Icon name="check" size={22} color="#FFFFFF" />
           </View>
@@ -140,7 +149,7 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({
         <ThemedText style={styles.title} accessibilityRole="header">
           {t('ConnectedAgents.IsConnected', { name, ...RAW })}
         </ThemedText>
-        {showAgentTag ? <AgentTag /> : null}
+        {site ? <SiteTag /> : showAgentTag ? <AgentTag /> : null}
         {until ? (
           <ThemedText style={styles.line}>{t('ConnectedAgents.ConnectedUntilSentence', { time: until })}</ThemedText>
         ) : untilLine ? (

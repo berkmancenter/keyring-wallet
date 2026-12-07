@@ -206,4 +206,41 @@ describe('ConnectedView', () => {
     expect(onOpenChat).toHaveBeenCalledTimes(1)
     expect(onKeepConnected).toHaveBeenCalledTimes(1)
   })
+  // A site's Done (12-06): the memory-access Done passes `showAgentTag={false}` and no `kind`. On a phone the robot there
+  // read as "an AI agent connected"; the details page right after draws the globe and "Website", and so does Done now.
+  const HIDDEN = { includeHiddenElements: true }
+  it.each([
+    ['showAgentTag false, no kind', { showAgentTag: false }],
+    ["kind 'site'", { kind: 'site' as const }],
+  ])('a site (%s) shows the globe and "Website", never the robot or "AI agent"', (_, over) => {
+    const tree = show(<ConnectedView name="Lincoln High School" onSeeDetails={jest.fn()} {...over} />)
+    expect(StyleSheet.flatten(tree.getByTestId(id('SiteAvatar'), HIDDEN).props.style)).toMatchObject({
+      width: CONNECT_AVATAR_SIZE,
+    })
+    expect(within(tree.getByTestId(id('SiteTag'))).getByText('SignIn.Website')).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentAvatar'), HIDDEN)).toBeNull()
+    expect(tree.queryByTestId(id('AgentTag'))).toBeNull()
+    expect(tree.queryByText('Rooms.AgentBadge')).toBeNull()
+  })
+
+  // control: an agent, by default or named, still draws the robot and "AI agent", and no globe.
+  it.each([
+    ['default', {}],
+    ["kind 'agent'", { kind: 'agent' as const }],
+  ])('control: an agent (%s) still shows the robot and "AI agent", no globe', (_, over) => {
+    const tree = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={jest.fn()} {...over} />)
+    expect(tree.getByTestId(id('AgentAvatar'), HIDDEN)).toBeTruthy()
+    expect(tree.getByTestId(id('AgentTag'))).toBeTruthy()
+    expect(tree.queryByTestId(id('SiteAvatar'), HIDDEN)).toBeNull()
+    expect(tree.queryByTestId(id('SiteTag'))).toBeNull()
+  })
+
+  // control: `kind: 'agent'` with `showAgentTag` false is the robot with no mark, as the memory-access Done drew before.
+  it("control: kind 'agent' with showAgentTag false keeps the robot and draws no mark", () => {
+    const tree = show(<ConnectedView name="Notes helper" onSeeDetails={jest.fn()} kind="agent" showAgentTag={false} />)
+    expect(tree.getByTestId(id('AgentAvatar'), HIDDEN)).toBeTruthy()
+    expect(tree.queryByTestId(id('AgentTag'))).toBeNull()
+    expect(tree.queryByTestId(id('SiteAvatar'), HIDDEN)).toBeNull()
+    expect(tree.queryByTestId(id('SiteTag'))).toBeNull()
+  })
 })
