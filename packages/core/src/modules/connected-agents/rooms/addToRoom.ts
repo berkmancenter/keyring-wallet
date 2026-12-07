@@ -71,7 +71,13 @@ import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { keyConfirmed } from '../chat/introduce'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
 import type { RecordFeatures } from '../../rooms/types'
-import type { RoomReadEnd, RoomReadNoticeWords, TurnOffOutcome, TurnOnOutcome } from './roomReadSwitch'
+import {
+  announcesRoomReadGrant,
+  type RoomReadEnd,
+  type RoomReadNoticeWords,
+  type TurnOffOutcome,
+  type TurnOnOutcome,
+} from './roomReadSwitch'
 import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId, type SigningKeyIdOf } from '../driver'
 import { entryLive } from '../entryRead'
@@ -82,7 +88,7 @@ import type { AgentConnection, AgentRoom } from '../types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcProofVerifier, type VdcSignPort } from '../vdc'
 import { type CommunityAgentsSetting, communityAgentsSetting } from './communitySetting'
 import type { RoomAddIntent, RoomAddIntentStore } from './roomIntent'
-import { offeredRoomIds, roomListHeld, syncRoomList } from './roomList'
+import { offeredRoomIds, roomListHeld, type RoomListPorts, syncRoomList } from './roomList'
 
 export type { CommunityAgentsSetting }
 
@@ -144,6 +150,15 @@ export type RoomAddPorts = {
    * absent, no list is written and the add is as before.
    */
   writeRoomList?: boolean
+  /** With `writeRoomList`: keeps what the entry held for the labels (`roomList.ts` {@link RoomListPorts.remember}). */
+  remember?: RoomListPorts['remember']
+  /**
+   * Room reads R5's offer notice (`roomReadSwitch.ts` {@link writeOfferNotice}): written once the room is on the
+   * record, before the offer, which then carries its read-back time as `offerNoticeAt` (to an agent that announced
+   * `roomReadGrant/1`). A notice not written does not stop the add: the start-up pass writes it. Present only with the
+   * room reads switch on.
+   */
+  offerNotice?(record: AgentConnection, row: AgentRoom): Promise<{ key: string; at?: string } | undefined>
 }
 
 /**
@@ -493,6 +508,23 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
     }
   }
 
+  // R5: the offer notice to the room, read back, before the offer that carries its time.
+  let offerNoticeAt: string | undefined
+  const row = (updated.rooms ?? []).find((x) => x.roomId === intent.roomId)
+  const notice = row && ports.offerNotice ? await ports.offerNotice(updated, row).catch(() => undefined) : undefined
+  if (notice) {
+    await ports.connections.update(intent.agentId, (r) => ({
+      ...r,
+      rooms: (r.rooms ?? []).map(
+        (x): AgentRoom =>
+          x.roomId === intent.roomId
+            ? { ...x, offerNoticeKey: notice.key, ...(notice.at ? { offerNoticeAt: notice.at } : {}) }
+            : x
+      ),
+    }))
+    if (notice.at && announcesRoomReadGrant(updated)) offerNoticeAt = notice.at
+  }
+
   // 7. The offer. A refusal is spent: recorded on the row, never sent again. It is answered before a `vdc` failure,
   // which the reconcile repairs on its own, so the refusal's line is not lost.
   let offer: 'sent' | 'pending' | 'refused'
@@ -502,15 +534,16 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
   const read = await ports.recordMembersOf?.(intent.roomId).catch(() => undefined)
   const recordMembers = read?.length ? read : undefined
   try {
+    const offered = buildRoomOffer(updated, {
+      roomId: intent.roomId,
+      hostDid: intent.room.hostDid,
+      tier: intent.room.tier,
+      name: intent.roomName,
+      recordMembers,
+    })
     const sent = await ports.control.sendRoomOffer(
       intent.agentId,
-      buildRoomOffer(updated, {
-        roomId: intent.roomId,
-        hostDid: intent.room.hostDid,
-        tier: intent.room.tier,
-        name: intent.roomName,
-        recordMembers,
-      })
+      offerNoticeAt ? { ...offered, offerNoticeAt } : offered
     )
     // Skipped (the record gone or not active since): nothing was or will be sent.
     if (sent.result === 'noRecord' || sent.result === 'notActive' || sent.result === 'noGrant')

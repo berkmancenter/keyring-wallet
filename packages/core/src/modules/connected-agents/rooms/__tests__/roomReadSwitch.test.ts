@@ -21,6 +21,8 @@ import {
   type RoomReadPorts,
   turnOffRoomReads,
   turnOnRoomReads,
+  writeDueOfferNotices,
+  writeOfferNotice,
 } from '../roomReadSwitch'
 
 const ROOM = 'did:webvh:host.example:room-b'
@@ -96,6 +98,8 @@ function fakes(
         : `${w.owner}'s agent no longer reads messages here.`,
     ownerName: async () => 'Ada',
     ...(opts.optedOut ? { optedOut: async () => opts.optedOut ?? [] } : {}),
+    offerNoticeText: ({ owner, agent }) =>
+      `${owner} added their agent ${agent}. ${owner} can ask ${agent} about this room's posts in a private chat.`,
   }
   return { ports, records, offers, notices, now }
 }
@@ -269,5 +273,68 @@ describe('the smaller rules', () => {
     expect(roomReadLabelKeys({ listHeld: true, lifetimeCapSecs: 14400 })).not.toContain(
       'ConnectedAgents.RoomReads.LabelWithinHour'
     )
+  })
+})
+
+describe('the offer notice (R5, section 5.4)', () => {
+  const OFFER_LISTED = ['kind', 'agentOffered', 'agent']
+
+  it('writes the agentOffered line naming the agent, and reads its createdAt back', async () => {
+    const record = announcing()
+    const f = fakes(record, { listed: OFFER_LISTED })
+    const out = await writeOfferNotice(f.ports, record, row())
+    expect(out).toEqual({ key: 'k1', at: CREATED_AT })
+    expect(f.notices).toEqual([
+      {
+        roomId: ROOM,
+        write: {
+          type: 'agentNotice',
+          kind: 'agentOffered',
+          body: `Ada added their agent ${record.name}. Ada can ask ${record.name} about this room's posts in a private chat.`,
+          members: { agent: AGENT_DID },
+        },
+      },
+    ])
+  })
+
+  it('writes nothing in a room whose profile does not list agentOffered, or without words', async () => {
+    const f = fakes(announcing(), { listed: LISTED })
+    expect(await writeOfferNotice(f.ports, announcing(), row())).toBeUndefined()
+    const g = fakes(announcing(), { listed: OFFER_LISTED })
+    expect(await writeOfferNotice({ ...g.ports, offerNoticeText: undefined }, announcing(), row())).toBeUndefined()
+    expect([...f.notices, ...g.notices]).toEqual([])
+  })
+
+  it('backfills rooms offered before it, then sends the offer again with offerNoticeAt to an announcing agent', async () => {
+    const f = fakes(announcing(), { listed: OFFER_LISTED })
+    expect(await writeDueOfferNotices(f.ports)).toBe(1)
+    const stored = f.records.get(agentRecord().id)?.rooms?.[0]
+    expect(stored).toMatchObject({ offerNoticeKey: 'k1', offerNoticeAt: CREATED_AT })
+    expect(f.offers).toHaveLength(1)
+    expect(f.offers[0].offerNoticeAt).toBe(CREATED_AT)
+    expect(isRoomOffer14(f.offers[0])).toBe(true)
+    // Once: the next pass writes nothing.
+    expect(await writeDueOfferNotices(f.ports)).toBe(0)
+    expect(f.notices).toHaveLength(1)
+  })
+
+  it('never sends offerNoticeAt to an agent that announced no capability (its offer stays 1.2)', async () => {
+    const f = fakes(agentRecord({ agentDid: AGENT_DID, rooms: [row()] }), { listed: OFFER_LISTED })
+    expect(await writeDueOfferNotices(f.ports)).toBe(1)
+    expect(f.offers).toEqual([])
+  })
+
+  it('reads a notice written but not read back again, rather than write a second line', async () => {
+    const f = fakes(announcing({ rooms: [row({ offerNoticeKey: 'k7' })] }), { listed: OFFER_LISTED })
+    expect(await writeDueOfferNotices(f.ports)).toBe(1)
+    expect(f.notices).toEqual([])
+    expect(f.records.get(agentRecord().id)?.rooms?.[0].offerNoticeAt).toBe(CREATED_AT)
+  })
+
+  it('carries the stored offerNoticeAt in the offers the switch sends', async () => {
+    const f = fakes(announcing({ rooms: [row({ offerNoticeAt: CREATED_AT, offerNoticeKey: 'k0' })] }))
+    const out = await turnOnRoomReads(f.ports, { agentId: agentRecord().id, roomId: ROOM, end: 'oneDay' })
+    expect(out.ok).toBe(true)
+    expect(f.offers[0].offerNoticeAt).toBe(CREATED_AT)
   })
 })

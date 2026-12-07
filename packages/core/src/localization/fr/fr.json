@@ -4461,6 +4461,7 @@
       "LabelAgent": "L'agent respecte ces limites.",
       "LabelVta": "Votre VTA ne le laisse entrer que dans les salons que vous avez proposés. L'agent respecte les limites de ce qu'il y lit.",
       "LabelWithinHour": "Le retirer d'un salon prend effet dans l'heure.",
+      "OfferNotice": "{{owner}} a ajouté son agent {{agent}}. {{owner}} peut interroger {{agent}} sur les messages de ce salon dans une conversation privée.",
       "LabelVtaDetail": "Votre VTA impose ces limites à l'agent. Toute personne qui gère votre VTA peut les modifier.",
       "NotChanged": "Rien n'a changé. Réessayez."
     },

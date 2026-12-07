@@ -4376,6 +4376,7 @@
       "LabelAgent": "O agente segue estes limites.",
       "LabelVta": "Seu VTA só o deixa entrar nas salas que você ofereceu. O agente segue os limites do que lê nelas.",
       "LabelWithinHour": "Removê-lo de uma sala tem efeito em até uma hora.",
+      "OfferNotice": "{{owner}} adicionou seu agente {{agent}}. {{owner}} pode perguntar a {{agent}} sobre as mensagens desta sala em uma conversa privada.",
       "LabelVtaDetail": "Seu VTA aplica estes limites ao agente. Quem gerencia seu VTA pode alterá-los.",
       "NotChanged": "Nada mudou. Tente de novo."
     },

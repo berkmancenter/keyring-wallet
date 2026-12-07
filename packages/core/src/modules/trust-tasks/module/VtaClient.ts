@@ -545,6 +545,25 @@ export interface VtaAclEntry {
    * {@link aclRoomListFrom}.
    */
   rooms?: AclRoomItem[] | 'unreadable'
+  /**
+   * The cap on how long a leaf for this entry lives, in seconds, `ext["org.openvtc.presentation-lifetime-secs"]` (VTI
+   * #3135, layer (b) of the room reads proposal): a removal from the room list takes effect within this time. Absent
+   * when the entry has none, or when it is not a positive whole number; an older VTA ignores the member, so it is read
+   * back here, never assumed. Read by {@link aclLifetimeCapFrom}.
+   */
+  presentationLifetimeSecs?: number
+}
+
+/** The `ext` member that holds an entry's leaf-lifetime cap (VTI #3135). */
+export const PRESENTATION_LIFETIME_EXT_MEMBER = 'org.openvtc.presentation-lifetime-secs'
+
+/** An entry's leaf-lifetime cap from its `ext` (see {@link VtaAclEntry.presentationLifetimeSecs}): a positive integer or none. */
+export function aclLifetimeCapFrom(ext: unknown): { presentationLifetimeSecs?: number } {
+  if (!ext || typeof ext !== 'object' || Array.isArray(ext)) return {}
+  const value = (ext as Record<string, unknown>)[PRESENTATION_LIFETIME_EXT_MEMBER]
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? { presentationLifetimeSecs: value }
+    : {}
 }
 
 /** One room of an entry's room list: the room's id, and its end time (RFC 3339) where the entry has one. */
@@ -737,6 +756,7 @@ function aclEntryFrom(value: unknown): VtaAclEntry | undefined {
     ...capabilityScopeFrom(raw),
     ...keysFrom(raw.keys),
     ...aclRoomListFrom(raw.ext),
+    ...aclLifetimeCapFrom(raw.ext),
     ...text('label'),
     ...text('expiresAt'),
     ...purposesFrom(raw.purposes),

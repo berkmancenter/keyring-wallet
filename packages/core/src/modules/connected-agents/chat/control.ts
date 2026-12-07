@@ -295,11 +295,20 @@ export type RoomOffer = {
   recentPosts?: true
   /** 1.4: the DIDs of the members who opted out of agents' context in this room (R6). */
   optedOut?: string[]
+  /**
+   * 1.4: the host `createdAt` of the room's offer notice (kind `agentOffered`, section 5.4), the start of the agent's
+   * private-chat search of the room (plugin #145 `offerNoticeAt`). Sent only to an agent that announced
+   * `roomReadGrant/1`, as every 1.4 member is.
+   */
+  offerNoticeAt?: string
 }
 
 /** Whether an offer carries a 1.4 member: it is then sent as `room-offer/1.4`, else at 1.2 as before. */
 export const isRoomOffer14 = (offer: RoomOffer): boolean =>
-  offer.readGrant !== undefined || offer.recentPosts !== undefined || offer.optedOut !== undefined
+  offer.readGrant !== undefined ||
+  offer.recentPosts !== undefined ||
+  offer.optedOut !== undefined ||
+  offer.offerNoticeAt !== undefined
 
 /** Why an acceptance was refused: `verifyVdcPair`'s reason, or the record's state. */
 export type AcceptanceRefusalReason =
@@ -807,12 +816,13 @@ export class AgentControl {
   public async sendRoomOffer(id: string, given: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
     const offer = withKnownRoomName(given)
     // 1.4 only with the room reads switch on: without it no 1.4 member is ever sent (`readGrant`, `recentPosts`,
-    // `optedOut` are dropped), so the offer is the 1.2 one of every build before.
+    // `optedOut`, `offerNoticeAt` are dropped), so the offer is the 1.2 one of every build before.
     const at14 = isRoomReadsEnabled() && isRoomOffer14(offer)
     if (!at14) {
       delete offer.readGrant
       delete offer.recentPosts
       delete offer.optedOut
+      delete offer.offerNoticeAt
     }
     return this.sendWithIntent(
       id,

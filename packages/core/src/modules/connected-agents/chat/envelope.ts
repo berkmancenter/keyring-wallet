@@ -52,7 +52,7 @@ export const ENVELOPE_TYPE = {
    */
   roomOffer: 'keyring/agent/room-offer/1.2',
   /**
-   * 1.4 adds the optional `readGrant` (`rooms/readGrant.ts`), `recentPosts` and `optedOut` (room reads proposal
+   * 1.4 adds the optional `readGrant` (`rooms/readGrant.ts`), `recentPosts`, `optedOut` and `offerNoticeAt` (room reads proposal
    * 2026-12-07-bam.md section 4.2). Sent only with the room reads switch on, and only to an agent that announced
    * `roomReadGrant/1` (`rooms/roomReadSwitch.ts`); every other offer stays at 1.2.
    */

@@ -6,6 +6,7 @@
  * never the cap member, and an older VTA (the member not kept) stopping the offer.
  */
 import {
+  aclLifetimeCapFrom,
   aclRoomListFrom,
   aclRoomListToWire,
   type AclRoomItem,
@@ -346,9 +347,107 @@ describe('an offer: the list first, read back, then the offer', () => {
     expect(await s.add()).toEqual({ ok: false, code: 'notApplied' })
     expect(s.offers).toEqual([])
   })
+  test('R5: the offer notice is written after the list and before the offer, which carries its time', async () => {
+    const s = addSetup()
+    await s.ports.connections.update(s.record().id, (r) => ({ ...r, announces: ['roomReadGrant/1'] }))
+    s.ports.offerNotice = async () => {
+      s.vta.log.push('notice')
+      return { key: 'n1', at: '2026-11-26T12:00:03Z' }
+    }
+    expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
+    expect(s.vta.log.indexOf('notice')).toBeGreaterThan(s.vta.log.lastIndexOf('read'))
+    expect(s.vta.log.indexOf('offer')).toBeGreaterThan(s.vta.log.indexOf('notice'))
+    expect(s.offers[0].offerNoticeAt).toBe('2026-11-26T12:00:03Z')
+    expect(s.record().rooms?.find((r) => r.roomId === 'room-b')).toMatchObject({
+      offerNoticeKey: 'n1',
+      offerNoticeAt: '2026-11-26T12:00:03Z',
+    })
+  })
+  test('R5: a notice not written does not stop the add, and an agent with no capability gets no offerNoticeAt', async () => {
+    const failing = addSetup()
+    failing.ports.offerNotice = async () => {
+      throw new Error('refused')
+    }
+    expect(await failing.add()).toEqual({ ok: true, offer: 'sent' })
+    const old = addSetup()
+    old.ports.offerNotice = async () => ({ key: 'n1', at: '2026-11-26T12:00:03Z' })
+    expect(await old.add()).toEqual({ ok: true, offer: 'sent' })
+    expect(old.offers[0].offerNoticeAt).toBeUndefined()
+  })
   test('CONTROL: without writeRoomList (the switch off), no list is written and the offer goes as before', async () => {
     const s = addSetup({ refuseRooms: true }, false)
     expect(await s.add()).toEqual({ ok: true, offer: 'sent' })
     expect(roomWrites(s.vta)).toEqual([])
+  })
+})
+
+describe("what the entry held, for the labels (R5, section 4.5 and VTI #3135's cap)", () => {
+  const withCap = (vta: ReturnType<typeof fakeVta>): AgentAccessPort => ({
+    ...vta.access,
+    findAgentEntries: async (q) => {
+      const found = await vta.access.findAgentEntries(q)
+      const cap = vta.cap()
+      return {
+        ...found,
+        matches: found.matches.map((m) => ({
+          ...m,
+          entry: { ...m.entry, ...(cap !== undefined ? { presentationLifetimeSecs: cap } : {}) },
+        })),
+      }
+    },
+  })
+
+  test('the cap is read only as a positive whole number', () => {
+    expect(aclLifetimeCapFrom({ [CAP]: 3600 })).toEqual({ presentationLifetimeSecs: 3600 })
+    for (const bad of [0, -1, 1.5, '3600', null, true]) expect(aclLifetimeCapFrom({ [CAP]: bad })).toEqual({})
+    expect(aclLifetimeCapFrom(undefined)).toEqual({})
+  })
+
+  test('a list written and read back keeps held and the cap the entry read back with', async () => {
+    const vta = fakeVta({ cap: 3600 })
+    const kept: unknown[] = []
+    const ports = {
+      ...listPorts(vta),
+      access: withCap(vta),
+      remember: async (id: string, st: unknown) => kept.push([id, st]),
+    }
+    const record = agentRecord({ rooms: [row('a')] })
+    expect(await syncRoomList(ports, record, ['a'])).toBe('written')
+    expect(kept).toEqual([[record.id, { held: true, lifetimeCapSecs: 3600 }]])
+  })
+
+  test('an entry with no cap (an older VTA) is held without one, so the label never says "within an hour"', async () => {
+    const vta = fakeVta()
+    const kept: unknown[] = []
+    const ports = {
+      ...listPorts(vta),
+      access: withCap(vta),
+      remember: async (id: string, st: unknown) => kept.push([id, st]),
+    }
+    await syncRoomList(ports, agentRecord({ rooms: [row('a')] }), ['a'])
+    expect(kept).toEqual([[agentRecord().id, { held: true }]])
+  })
+
+  test('a list not applied is kept as not held, with no cap; an unreachable VTA keeps nothing', async () => {
+    const vta = fakeVta({ cap: 3600, oldVta: true })
+    const kept: unknown[] = []
+    const ports = {
+      ...listPorts(vta),
+      access: withCap(vta),
+      remember: async (id: string, st: unknown) => kept.push([id, st]),
+    }
+    expect(await syncRoomList(ports, agentRecord({ rooms: [row('a')] }), ['a'])).toBe('notApplied')
+    expect(kept).toEqual([[agentRecord().id, { held: false }]])
+    const down = {
+      ...ports,
+      access: {
+        ...vta.access,
+        findAgentEntries: async () => {
+          throw new Error('offline')
+        },
+      },
+    }
+    expect(await syncRoomList(down, agentRecord({ rooms: [row('a')] }), ['a'])).toBe('unreachable')
+    expect(kept).toHaveLength(1)
   })
 })

@@ -171,6 +171,8 @@ export type RoomReadPorts = {
   ownerName(row: AgentRoom): Promise<string>
   /** The members who opted out of agents' context in this room (R6); none when absent. */
   optedOut?(roomId: string): Promise<string[]>
+  /** The offer notice's words in the owner's language ({@link writeOfferNotice}); absent, no offer notice is written. */
+  offerNoticeText?(words: { owner: string; agent: string }): string
 }
 
 export type TurnOnOutcome =
@@ -215,6 +217,7 @@ async function offerFor(
     ...base,
     ...(grant ? { readGrant: grant, recentPosts: true as const } : {}),
     ...(optedOut && (grant || optedOut.length > 0) ? { optedOut: [...optedOut] } : {}),
+    ...(row.offerNoticeAt && announcesRoomReadGrant(record) ? { offerNoticeAt: row.offerNoticeAt } : {}),
   })
 }
 
@@ -438,4 +441,79 @@ export function roomReadLabelKeys(vta: { listHeld: boolean; lifetimeCapSecs?: nu
     keys.push('ConnectedAgents.RoomReads.LabelWithinHour')
   keys.push('ConnectedAgents.RoomReads.LabelVtaDetail')
   return keys
+}
+
+/** Whether a profile's listing takes the offer notice: `kind` and `agentOffered`. */
+export const listsOfferNotice = (features: Pick<RecordFeatures, 'listed' | 'unresolved'> | undefined): boolean =>
+  !!features &&
+  !features.unresolved &&
+  features.listed.includes('kind') &&
+  features.listed.includes(OFFERED_NOTICE_KIND)
+
+/** A notice read back: its host `createdAt` when it carried a valid one. */
+const readBackAt = async (ports: Pick<RoomReadPorts, 'readBack'>, roomId: string, key: string) => {
+  const back = await ports.readBack(roomId, key).catch(() => undefined)
+  return back?.createdAt && !Number.isNaN(Date.parse(back.createdAt)) ? back.createdAt : undefined
+}
+
+/**
+ * The room's offer notice (section 5.4), written when the owner adds an agent: "<owner> added their agent <agent>.
+ * <owner> can ask <agent> about this room's posts in a private chat.", a record of kind `agentOffered` naming the agent's
+ * DID, then read back. Its host `createdAt` (`at`) goes to the agent in each room offer as `offerNoticeAt`, the start of
+ * its private-chat search of the room. Undefined when nothing was written: no words given, or a room whose profile does
+ * not list `kind` and `agentOffered`. **Assumption:** no plain-message form is written in such a room (an open room
+ * takes no top-level post as a record; fallback, same tier: the plain sentence once open rooms take one). A notice
+ * written but not read back is returned without `at`, so the start-up pass reads it again rather than write a second.
+ */
+export async function writeOfferNotice(
+  ports: Pick<RoomReadPorts, 'features' | 'writeNotice' | 'readBack' | 'ownerName' | 'offerNoticeText'>,
+  record: Pick<AgentConnection, 'agentDid' | 'name'>,
+  row: AgentRoom
+): Promise<{ key: string; at?: string } | undefined> {
+  if (!ports.offerNoticeText) return undefined
+  if (!listsOfferNotice(await ports.features(row.roomId).catch(() => undefined))) return undefined
+  const owner = await ports.ownerName(row)
+  const written = await ports.writeNotice(row.roomId, {
+    type: 'agentNotice',
+    kind: OFFERED_NOTICE_KIND,
+    body: ports.offerNoticeText({ owner, agent: record.name }),
+    members: { agent: record.agentDid },
+  })
+  const at = await readBackAt(ports, row.roomId, written.key)
+  return at ? { key: written.key, at } : { key: written.key }
+}
+
+/**
+ * The start-up pass for offer notices: every room offered to an active agent without a notice read back gets one
+ * (rooms offered before this step, and adds whose notice was not written), or has its written notice read again. Once a
+ * notice's time is known, an agent that announced `roomReadGrant/1` is sent the room's offer again with it (and with
+ * the room's grant, where it holds one). Returns how many notices it settled.
+ */
+export async function writeDueOfferNotices(ports: RoomReadPorts): Promise<number> {
+  if (!ports.connections.list || !ports.offerNoticeText) return 0
+  let settled = 0
+  for (const record of await ports.connections.list()) {
+    if (record.state !== 'active') continue
+    for (const row of record.rooms ?? []) {
+      if (row.offerRefused || row.offerNoticeAt) continue
+      const notice = row.offerNoticeKey
+        ? { key: row.offerNoticeKey, at: await readBackAt(ports, row.roomId, row.offerNoticeKey) }
+        : await writeOfferNotice(ports, record, row).catch(() => undefined)
+      if (!notice) continue
+      await ports.connections.update(record.id, (r) =>
+        setRow(r, row.roomId, (x) => ({
+          ...x,
+          offerNoticeKey: notice.key,
+          ...(notice.at ? { offerNoticeAt: notice.at } : {}),
+        }))
+      )
+      if (!notice.at) continue
+      settled += 1
+      const now = await ports.connections.get(record.id)
+      const current = now?.rooms?.find((r) => r.roomId === row.roomId)
+      if (now && current && announcesRoomReadGrant(now))
+        await offerFor(ports, now, current, current.readGrant).catch(() => undefined)
+    }
+  }
+  return settled
 }

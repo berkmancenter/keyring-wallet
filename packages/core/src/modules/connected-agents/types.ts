@@ -171,6 +171,12 @@ export type AgentConnection = {
    * Not `capabilities`, which is what the VTA entry grants.
    */
   announces?: string[]
+  /**
+   * What the agent's VTA entry held at the last room list write or check (room reads R5a/R5, `rooms/roomList.ts`): `held`
+   * when the entry's room list is the rooms offered, and the leaf-lifetime cap it read back with. The labels of what
+   * holds a grant (`roomReadLabelKeys`) are drawn from it. Absent: never checked, which draws the weakest label.
+   */
+  roomList?: { held: boolean; lifetimeCapSecs?: number; checkedAt: string }
 }
 
 /**
@@ -203,6 +209,13 @@ export type AgentRoom = {
   readOffNoticeDue?: Pick<RoomReadGrant, 'agent' | 'grantId' | 'window' | 'endsAt'> & { text?: string }
   /** The `off` notice's words, made in the owner's language when the switch was turned on, for an end met later. */
   readOffText?: string
+  /**
+   * The room's offer notice ("<owner> added their agent <agent>. …", kind `agentOffered`, section 5.4): its key and its
+   * host `createdAt` as read back, sent in each room offer as `offerNoticeAt`. Absent: not written yet (the start-up pass
+   * writes it). Only with the room reads switch on.
+   */
+  offerNoticeAt?: string
+  offerNoticeKey?: string
 }
 
 /** What a screen shows for one agent (the seam agreed with the UI/UX lane, 2026-11-26). */

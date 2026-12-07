@@ -256,7 +256,15 @@ export async function roomAgentsFor(
         agent: r,
       }),
       ...(badge ? { badge } : {}),
-      labelKeys: roomReadLabelKeys(undefined),
+      // What holds it, from what the agent's entry was last found to hold (R5a's list and VTI #3135's cap, read back).
+      labelKeys: roomReadLabelKeys(
+        r.roomList
+          ? {
+              listHeld: r.roomList.held,
+              ...(r.roomList.lifetimeCapSecs !== undefined ? { lifetimeCapSecs: r.roomList.lifetimeCapSecs } : {}),
+            }
+          : undefined
+      ),
       ...(classRoom ? { classRoom } : {}),
     }
   }

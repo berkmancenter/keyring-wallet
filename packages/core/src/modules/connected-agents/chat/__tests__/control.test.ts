@@ -331,6 +331,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
       readGrant: { grantId: 'g' } as unknown as NonNullable<RoomOffer['readGrant']>,
       recentPosts: true as const,
       optedOut: ['did:example:member'],
+      offerNoticeAt: '2026-11-26T12:00:03Z',
     }
     const on = () => {
       setAgentConnectEnabled(true)
@@ -353,6 +354,7 @@ describe("Keyring's four types round-trip through the envelope", () => {
       expect(payload).not.toHaveProperty('readGrant')
       expect(payload).not.toHaveProperty('recentPosts')
       expect(payload).not.toHaveProperty('optedOut')
+      expect(payload).not.toHaveProperty('offerNoticeAt')
     })
 
     it('with it on, the offer goes at 1.4 with the grant', async () => {
@@ -363,7 +365,13 @@ describe("Keyring's four types round-trip through the envelope", () => {
       const [{ plaintext }] = t.sent
       expect(body(plaintext)).toMatchObject({
         type: 'keyring/agent/room-offer/1.4',
-        payload: { readGrant: { grantId: 'g' }, recentPosts: true, optedOut: ['did:example:member'], version: '1.4' },
+        payload: {
+          readGrant: { grantId: 'g' },
+          recentPosts: true,
+          optedOut: ['did:example:member'],
+          offerNoticeAt: '2026-11-26T12:00:03Z',
+          version: '1.4',
+        },
       })
     })
 

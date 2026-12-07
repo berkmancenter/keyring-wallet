@@ -78,9 +78,11 @@ import {
 import { deleteMemoryItem, listMemoryItems, type MemoryWritePort, newNoteKey, saveMemoryItem } from './memoryItems'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
-import { syncRoomLists } from './rooms/roomList'
+import { type RoomListPorts, syncRoomLists } from './rooms/roomList'
 import {
   endEndedRoomReads,
+  writeDueOfferNotices,
+  writeOfferNotice,
   type RoomReadPorts,
   turnOffRoomReads,
   turnOnRoomReads,
@@ -91,7 +93,7 @@ import { DELEGATION_MEMBER, WEBVH_PREFIX } from './rooms/delegationRecord'
 import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
 import { roomContextsOf } from './status'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
-import type { AgentConnection } from './types'
+import type { AgentConnection, AgentRoom } from './types'
 import type { VdcSignPort } from './vdc'
 import { reissueDueGrants } from './vdcReissue'
 
@@ -466,6 +468,9 @@ export function connectedAgentsServices(
     const features = await reader.recordFeaturesIn(roomId)
     return features.unresolved ? undefined : features.listed
   }
+  // R5's labels: what the agent's entry held at the last room list write or check, and its leaf-lifetime cap.
+  const rememberRoomList: RoomListPorts['remember'] = (id, state) =>
+    connections.update(id, (r) => ({ ...r, roomList: { ...state, checkedAt: new Date(clock()).toISOString() } }))
   const roomPorts = (bound: RoomAddPorts['control']): RoomAddPorts => ({
     clock,
     access,
@@ -478,8 +483,17 @@ export function connectedAgentsServices(
     personaContextOf,
     vtaDid,
     recordMembersOf,
-    // R5a: the agent entry's room list, written before each offer, only with the room reads switch on.
-    ...(isRoomReadsEnabled() ? { writeRoomList: true } : {}),
+    // R5a: the agent entry's room list, written before each offer, only with the room reads switch on; R5: the offer
+    // notice before the offer.
+    ...(isRoomReadsEnabled() ? { writeRoomList: true, remember: rememberRoomList } : {}),
+    ...(isRoomReadsEnabled()
+      ? {
+          offerNotice: async (record: AgentConnection, row: AgentRoom) => {
+            const ports = roomReadPorts()
+            return ports ? writeOfferNotice(ports, record, row) : undefined
+          },
+        }
+      : {}),
   })
   // Room reads R5 (`rooms/roomReadSwitch.ts`): only with its switch on, a bound chat, and a rooms service that writes
   // records. `words` and `owner` come from the screen (the owner's language); the end pass uses the words stored at on.
@@ -500,6 +514,8 @@ export function connectedAgentsServices(
       },
       newGrantId: () => uuidV4(randomBytes(16)),
       noticeText: words ?? ((w) => (w.state === 'off' ? `${w.owner}'s agent no longer reads messages here.` : '')),
+      offerNoticeText: ({ owner: name, agent: agentName }) =>
+        i18n.t('ConnectedAgents.RoomReads.OfferNotice', { owner: name, agent: agentName }),
       ownerName: async (row) =>
         owner ?? (await personas()).find((p) => p.did === row.personaDid)?.label ?? row.personaDid,
     }
@@ -740,11 +756,15 @@ export function connectedAgentsServices(
     // entry from the rooms already offered, the backfill for agents paired before it and the retry for a withdrawal's
     // list. Only with the room reads switch on (off in every build): with it off nothing is read or written.
     if (isRoomReadsEnabled())
-      await step(scope, 'roomLists', (g) => syncRoomLists(g({ clock, access, vtaDid, connections })))
+      await step(scope, 'roomLists', (g) =>
+        syncRoomLists(g({ clock, access, vtaDid, connections, remember: rememberRoomList }))
+      )
     // Room reads R5: grants past their end time are turned off and `off` notices left due are written. Only with the
     // room reads switch on and a rooms service that writes records.
     const endPorts = roomReadPorts()
     if (endPorts) await step(scope, 'roomReadEnds', () => endEndedRoomReads(endPorts))
+    // R5: the offer notice for each room offered before it, or whose notice was not written or read back at the add.
+    if (endPorts) await step(scope, 'offerNotices', () => writeDueOfferNotices(endPorts))
     // Each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent. Before
     // the resend, so a locale change is one send, not the old locale's resend and then the new one.
     if (bound) await step(scope, 'settings', (g) => syncSettings(g(bound), g))
