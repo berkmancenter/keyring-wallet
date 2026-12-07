@@ -55,6 +55,11 @@ export const ENVELOPE_TYPE = {
   vdcGrant: 'keyring/agent/vdc-grant/1.0',
   vdcAcceptance: 'keyring/agent/vdc-acceptance/1.0',
   heartbeat: 'keyring/agent/heartbeat/1.0',
+  /**
+   * The heartbeat at 1.1 adds the optional `host` (`{ product, model? }`, what the agent says it runs on; display only).
+   * `at` stays the one needed member. Either minor is read by the minor rule; this one is for sending and for tests.
+   */
+  heartbeat11: 'keyring/agent/heartbeat/1.1',
   /** The agent's report of a mention by someone else (backlog 3 B2 = (a); `vectors/mention-report.json`). */
   mentionReport: 'keyring/agent/mention-report/1.0',
   /** The agent's suggestion of a note about the person, shown as a card, added only on the person's tap (plugin #110). */

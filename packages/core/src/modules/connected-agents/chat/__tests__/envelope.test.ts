@@ -267,6 +267,36 @@ describe("Keyring's own envelopes", () => {
       expect(check.result).toBe('ok')
     })
 
+    it('the heartbeat at 1.1 is accepted with its host, and at 1.0 as before', async () => {
+      const heartbeat = (type: EnvelopeType, extra: Record<string, unknown>) =>
+        signedAs(agentSide, {
+          ...buildEnvelope({ type, recipient: keyring.did, payload: { at: NOW.toISOString(), ...extra }, now: NOW }),
+        })
+      const from = { receiver: keyring.did, issuer: agentSide.did, now: NOW }
+      const host = { product: 'Claude Code', model: 'x', extra: 1 }
+      const withHost = await heartbeat(ENVELOPE_TYPE.heartbeat11, { host, other: 1 })
+      expect(withHost.payload.version).toBe('1.1')
+      expect((await verifyEnvelope(verifier, withHost, { ...from, seen: new MemorySeenIdStore() })).result).toBe('ok')
+      const old = await heartbeat(ENVELOPE_TYPE.heartbeat, {})
+      expect((await verifyEnvelope(verifier, old, { ...from, seen: new MemorySeenIdStore() })).result).toBe('ok')
+    })
+
+    it('the heartbeat at 1.1 without `at` is refused, as at 1.0', async () => {
+      for (const type of [ENVELOPE_TYPE.heartbeat11, ENVELOPE_TYPE.heartbeat]) {
+        const doc = await signedAs(
+          agentSide,
+          buildEnvelope({ type, recipient: keyring.did, payload: { host: { product: 'p' } }, now: NOW })
+        )
+        const check = await verifyEnvelope(verifier, doc, {
+          receiver: keyring.did,
+          issuer: agentSide.did,
+          seen: new MemorySeenIdStore(),
+          now: NOW,
+        })
+        expect(['versionMismatch', 'malformed']).toContain(check.result)
+      }
+    })
+
     it('a higher minor that lacks a member Keyring needs is versionMismatch, and is not recorded', async () => {
       const payload: Record<string, unknown> = { ...chat().payload, version: '1.1' }
       delete payload.eventId
