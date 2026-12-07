@@ -46,12 +46,20 @@ export const whatItSawNotesShown = (notes: readonly WhatItSawNote[], all: boolea
  */
 type ReadNotes = { notes?: WhatItSawNote[] }
 
+/**
+ * Set only on a read row that shares its title and minute with another (a site that asked two questions in one visit),
+ * so the person can tell them apart: this is the `n`th, oldest first, of the `of` that match, and `noteCount` is how
+ * many notes this one read (when it read any). Never the question: it does not reach the VTA.
+ */
+export type ReadClash = { clash?: { n: number; of: number; noteCount?: number } }
+
 export type WhatItSawRow =
   | ({
       key: 'WhatItSawRead'
       params: { category: HcpCategoryLabel; purpose: HcpPurposeLabel; time: string }
-    } & ReadNotes)
-  | ({ key: 'WhatItSawReadOther'; params: { category: HcpCategoryLabel; time: string } } & ReadNotes)
+    } & ReadNotes &
+      ReadClash)
+  | ({ key: 'WhatItSawReadOther'; params: { category: HcpCategoryLabel; time: string } } & ReadNotes & ReadClash)
   | { key: GrantEventKey; params: { time: string } }
 
 type GrantEventKey = 'WhatItSawConnected' | 'WhatItSawRevoked' | 'WhatItSawTold' | 'WhatItSawNotTold'
@@ -154,6 +162,34 @@ function rowsOf(event: HcpAuditEvent): WhatItSawRow[] {
   return key ? [{ key, params: { time } }] : []
 }
 
+/**
+ * Marks the read rows that look the same to the person: the same row kind, category, purpose and minute. Rows are newest
+ * first, so the oldest of a group is read 1. A row that matches no other is left as it is.
+ */
+function markClashes(rows: WhatItSawRow[]): WhatItSawRow[] {
+  const groups = new Map<string, number[]>()
+  rows.forEach((row, i) => {
+    if (row.key !== 'WhatItSawRead' && row.key !== 'WhatItSawReadOther') return
+    const minute = Math.floor(Date.parse(row.params.time) / 60_000)
+    const purpose = row.key === 'WhatItSawRead' ? row.params.purpose : ''
+    const id = JSON.stringify([row.key, row.params.category, purpose, Number.isNaN(minute) ? row.params.time : minute])
+    groups.set(id, [...(groups.get(id) ?? []), i])
+  })
+  const out = [...rows]
+  for (const indexes of groups.values()) {
+    if (indexes.length < 2) continue
+    indexes.forEach((i, position) => {
+      const row = rows[i] as Extract<WhatItSawRow, { key: 'WhatItSawRead' | 'WhatItSawReadOther' }>
+      const noteCount = row.notes?.length ?? 0
+      out[i] = {
+        ...row,
+        clash: { n: indexes.length - position, of: indexes.length, ...(noteCount > 0 ? { noteCount } : {}) },
+      }
+    })
+  }
+  return out
+}
+
 function summaryLineOf(entry: HcpClientSummary | undefined, now: Date): WhatItSawSummaryLine | undefined {
   if (!entry || entry.retrievals === 0) return undefined
   const categories = [...new Set(entry.categories.map(hcpCategoryLabel))]
@@ -203,7 +239,7 @@ export function hcpWhatItSawView(
     .map((e, order) => ({ e, order, at: Date.parse(e.timestamp) }))
     // Newest first; events at the same instant keep the log's order reversed, as a newest-first list would.
     .sort((a, b) => b.at - a.at || b.order - a.order)
-  const rows = events.flatMap(({ e }) => rowsOf(e))
+  const rows = markClashes(events.flatMap(({ e }) => rowsOf(e)))
 
   const view: HcpWhatItSawView = { title: { key: 'WhatItSawTitle', params: { name: agent.name } }, rows }
   const summaryLine = summaryLineOf(summary.ok ? summary.value : undefined, now)
