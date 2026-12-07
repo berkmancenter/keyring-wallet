@@ -286,6 +286,8 @@ describe('ConnectedAgents words', () => {
       // Room reads R5a: the add flow's room list write, behind its own switch (roomReadsFlag.ts), which has no words.
       'modules/rooms/components/AddAgentFlow.tsx -> roomReadsFlag',
       'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',
+      // Room reads R6: "Posts it was shown here", drawn only where the reads port has readLog (switch on).
+      'modules/rooms/components/AddAgentFlow.tsx -> screens/RoomReadLogView',
       'modules/rooms/components/AddAgentFlow.tsx -> screens/WhatItRemembersSheet',
       // Room reads R6: the member's opt-out toggle in Room info, behind roomReadsFlag (the port is absent with it off).
       'modules/rooms/components/AgentContextOptOut.tsx -> components/agentStyle',

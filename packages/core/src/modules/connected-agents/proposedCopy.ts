@@ -228,6 +228,20 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   RoomOptOutNoticeOn: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
   RoomOptOutNoticeOff: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
   RoomOptOutNotSaved: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomReadLogOpen:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogTitle:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogSubline:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogEmpty:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogWithMention:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogInRecall:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogPostKey:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
   RoomCeilingTitle:
     'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
   RoomCeilingNotAllowed:

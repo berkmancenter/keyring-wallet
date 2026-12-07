@@ -56,6 +56,7 @@ import {
   verifyEnvelope,
 } from '../envelope'
 import { isDrawableName } from '../mentionReport'
+import { MemoryRoomReadLogStore } from '../../rooms/roomReadLog'
 import { parseProfileRead } from '../../../rooms/real/wire'
 import { MemorySeenIdStore } from '../seenIds'
 import { sendStoredGrant } from '../../grantSend'
@@ -387,6 +388,49 @@ describe("Keyring's four types round-trip through the envelope", () => {
       const stored = (await t.store.get(t.record.id)) as LiveAgentConnection
       expect(stored.announces).toEqual(['roomReadGrant/1'])
       expect(stored.hostClaim).toEqual({ product: 'P' })
+    })
+
+    // R6 "Posts it was shown here": the plugin's room-read-report/1.0 (`room_read_log.rs`), kept with the switch on.
+    const REPORT = {
+      entries: [
+        {
+          roomId: 'room-1',
+          shownAt: '2026-11-26T12:00:00Z',
+          grantId: 'g',
+          mentionKey: 'm1',
+          records: [{ key: 'k1', version: 1, author: 'did:example:member' }],
+        },
+      ],
+    }
+
+    it('keeps a room read report only with the switch on, once per envelope', async () => {
+      const roomReads = new MemoryRoomReadLogStore()
+      const t = setup({ roomReads })
+      await connectedWithGrant(t)
+      const off = await t.control.receive(await t.fromAgent(ENVELOPE_TYPE.roomReadReport, REPORT))
+      expect(off.result).toBe('notForKeyring')
+      expect(await roomReads.list(t.record.id, 'room-1')).toEqual([])
+      on()
+      t.advance(1000)
+      const inbound = await t.fromAgent(ENVELOPE_TYPE.roomReadReport, REPORT, {
+        id: 'urn:uuid:3f1c2a4e-1b2c-4d5e-8f90-123456789abc',
+      })
+      expect((await t.control.receive(inbound)).result).toBe('roomReadReport')
+      // The same batch again (a stop before the plugin's cursor moved): the same envelope id, kept once.
+      expect((await t.control.receive(inbound)).result).toBe('refused')
+      expect(await roomReads.list(t.record.id, 'room-1')).toEqual([
+        { key: 'k1', version: 1, author: 'did:example:member', shownAt: '2026-11-26T12:00:00Z', mentionKey: 'm1' },
+      ])
+    })
+
+    it('refuses a malformed room read report and keeps nothing', async () => {
+      const roomReads = new MemoryRoomReadLogStore()
+      const t = setup({ roomReads })
+      await connectedWithGrant(t)
+      on()
+      const receipt = await t.control.receive(await t.fromAgent(ENVELOPE_TYPE.roomReadReport, { entries: [] }))
+      expect(receipt).toMatchObject({ result: 'roomReadReportRefused', reason: 'entries' })
+      expect(await roomReads.list(t.record.id, 'room-1')).toEqual([])
     })
   })
 

@@ -16,6 +16,7 @@
  * | `keyring/agent/mention-report/1.0` | from the agent | `parseMentionReport`; on `ok` to `onMentionReport` |
  * | `keyring/agent/suggest-note/1.0` | from the agent | `parseSuggestNote`; on `ok` to `onSuggestNote` (plugin #110) |
  * | `keyring/agent/hcp-binding/1.0` | from the agent | `readHcpBinding`; on `ok` stored as the record's `hcpBinding` (plugin #98) |
+ * | `keyring/agent/room-read-report/1.0` | from the agent | room reads switch on only: `parseRoomReadReport`; on `ok` kept in `roomReads` (R6) |
  * | `keyring/chat/1.0`, Keyring's own line | to the agent | {@link AgentControl.sendCredentialRemoved} (7.23 K23-d); intent first |
  *
  * **On the wire.** One DIDComm v2 plaintext per envelope: its `type` is the envelope's `type`, its `id` the envelope's
@@ -102,6 +103,7 @@ import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
 import { readHostClaim } from '../hostClaim'
 import { isRoomReadsEnabled } from '../roomReadsFlag'
 import type { RoomReadGrant } from '../rooms/readGrant'
+import { parseRoomReadReport, type RoomReadLogStore, type RoomReadReportRefusal } from '../rooms/roomReadLog'
 import { agentLabel } from './agentLabel'
 import { readCapabilities } from './capabilities'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
@@ -193,6 +195,7 @@ const BASE = {
   mentionReport: envelopeBaseType(ENVELOPE_TYPE.mentionReport),
   suggestNote: envelopeBaseType(ENVELOPE_TYPE.suggestNote),
   hcpBinding: envelopeBaseType(ENVELOPE_TYPE.hcpBinding),
+  roomReadReport: envelopeBaseType(ENVELOPE_TYPE.roomReadReport),
 } as const
 
 /**
@@ -251,6 +254,8 @@ export interface AgentControlDeps {
   now?: () => number
   /** Where Keyring's own chat lines are kept. Default: the chat module's repository on `agent`. */
   lines?: KeyringLineEvents
+  /** Room reads R6: where the agent's room read reports are kept (`KeyedRoomReadLogStore` in the app). */
+  roomReads?: RoomReadLogStore
 }
 
 /** A send's outcome: the carrier's result, and the envelope id it carried. */
@@ -346,6 +351,9 @@ export type ControlReceipt =
    * when it already holds a newer binding.
    */
   | { result: 'hcpBindingRefused'; agentId: string; reason: HcpBindingRefusal | 'notActive' | 'older' }
+  /** Room reads R6: the agent's report of the room posts it was shown, kept (`rooms/roomReadLog.ts`). */
+  | { result: 'roomReadReport'; agentId: string }
+  | { result: 'roomReadReportRefused'; agentId: string; reason: RoomReadReportRefusal }
   | { result: 'notForKeyring'; agentId: string; type: string }
 
 /** A `keyring/chat/1.0` envelope from an agent, checked; for fb-C4. */
@@ -593,6 +601,27 @@ export class AgentControl {
       return { result: 'suggestNote', agentId: record.id }
     }
     if (base === BASE.hcpBinding) return this.hcpBinding(record, envelope, nowMs)
+    if (base === BASE.roomReadReport && isRoomReadsEnabled()) {
+      // Room reads R6: what the agent was shown of a room, keys, authors and times only. Refused, it is spent as a
+      // refused mention report is; with no store it throws and stays queued. A second copy of one batch carries the
+      // same envelope id, which `receiveEnvelope` already counts as `repeated`; the store keeps it once besides.
+      const parsed = parseRoomReadReport(envelope.payload)
+      if (!parsed.ok) {
+        this.deps.agent.config.logger.info(
+          `${LOG_PREFIX} a room read report from ${agentLabel(record.id)} was refused: ${parsed.reason}`
+        )
+        return { result: 'roomReadReportRefused', agentId: record.id, reason: parsed.reason }
+      }
+      if (!this.deps.roomReads) throw new Error(`${LOG_PREFIX} no room read log`)
+      await this.deps.roomReads.add({
+        agentId: record.id,
+        envelopeId: envelope.id,
+        at: iso(nowMs),
+        entries: parsed.entries,
+      })
+      await this.heard(record.id, 'lastReplyAt', heardAt)
+      return { result: 'roomReadReport', agentId: record.id }
+    }
     // The rest are the types Keyring only sends (`receiveEnvelope` refuses one it does not know, `unknownType`).
     return { result: 'notForKeyring', agentId: record.id, type: envelope.type }
   }

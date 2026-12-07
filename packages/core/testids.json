@@ -1865,6 +1865,12 @@
       "src/modules/rooms/screens/RoomPart.tsx"
     ],
     "RoomReadLabel": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadLog": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogClose": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogEmpty": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogOpen": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogRow": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogScrim": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
     "RoomReadSwitch": ["src/modules/rooms/components/RoomReadControls.tsx"],
     "RoomReadTurnOn": ["src/modules/rooms/components/RoomReadControls.tsx"],
     "RoomReadUnder18No": ["src/modules/rooms/components/RoomReadControls.tsx"],

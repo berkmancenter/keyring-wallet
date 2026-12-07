@@ -80,6 +80,11 @@ export const ENVELOPE_TYPE = {
    * `vectors/hcp-binding.json`).
    */
   hcpBinding: 'keyring/agent/hcp-binding/1.0',
+  /**
+   * The agent's report of the room posts it was shown (room reads R6, plugin step R4; `rooms/roomReadLog.ts`). Read
+   * only with the room reads switch on.
+   */
+  roomReadReport: 'keyring/agent/room-read-report/1.0',
 } as const
 
 export type EnvelopeType = (typeof ENVELOPE_TYPE)[keyof typeof ENVELOPE_TYPE]
@@ -103,6 +108,8 @@ const NEEDED_MEMBERS: Record<string, readonly string[]> = {
   // Not in control-messages.json: its own vector, `vectors/hcp-binding.json`, whose reader (`./hcpBinding.ts`) checks
   // every member itself, in the vector's order, so a missing one is refused with the vector's own reason.
   'keyring/agent/hcp-binding': [],
+  // Not in control-messages.json: room reads R6 (`rooms/roomReadLog.ts`, the plugin's `room_read_log.rs`).
+  'keyring/agent/room-read-report': ['entries'],
 }
 
 /** The types whose newest applied state wins (the vectors' `rules.state`). */

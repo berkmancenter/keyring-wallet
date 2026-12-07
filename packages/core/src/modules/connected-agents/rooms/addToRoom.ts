@@ -63,6 +63,7 @@
  *
  * @module connected-agents/rooms/addToRoom
  */
+import type { RoomReadLogRow } from './roomReadLog'
 import type { RoomSummary } from '../../rooms/types'
 import { keyScopeAllows, keyScopeListsExactly } from '../../trust-tasks/module/VtaClient'
 import type { ActionRecords } from '../actions'
@@ -257,6 +258,8 @@ export interface RoomAgentsPort extends MemberDelegationPort {
           member: string
           words: OptOutWords
         }): Promise<{ ok: true; key: string } | { ok: false; code: 'notListed' | 'notWritten' }>
+        /** R6 "Posts it was shown here": the posts `agentId` reported it was shown in `roomId`, newest first. No text. */
+        readLog?(agentId: string, roomId: string): Promise<RoomReadLogRow[]>
       }
     | undefined
 }

@@ -6,6 +6,7 @@
  * @module connected-agents/services
  */
 
+import { KeyedRoomReadLogStore } from './rooms/roomReadLog'
 import { taskDigestMultibase } from '@bifold/trust-tasks'
 import type { Agent } from '@credo-ts/core'
 import i18n from 'i18next'
@@ -116,7 +117,14 @@ export interface VtaSession {
 }
 
 /** The receipts of a document the agent sent and the control accepted. */
-const HEARD: ReadonlySet<string> = new Set(['heartbeat', 'accepted', 'chat', 'mentionReport', 'suggestNote'])
+const HEARD: ReadonlySet<string> = new Set([
+  'heartbeat',
+  'accepted',
+  'chat',
+  'mentionReport',
+  'suggestNote',
+  'roomReadReport',
+])
 
 /** What the services use of the chat's control (`ConnectedAgentsRoot` binds it once the chat is built). */
 export type BoundControl = Pick<
@@ -570,6 +578,8 @@ export function connectedAgentsServices(
             },
           }
         : {}),
+      // R6 "Posts it was shown here": what the agent reported it was shown, kept by the chat's control.
+      readLog: (agentId, roomId) => new KeyedRoomReadLogStore(agent).list(agentId, roomId),
       // R6: the member's own opt-out toggle, then the room's offers sent again so this phone's agents see it at once.
       optOut: async (roomId, memberDid) => {
         const ports = roomReadPorts()

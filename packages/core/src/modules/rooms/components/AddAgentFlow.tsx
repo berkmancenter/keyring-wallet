@@ -35,6 +35,7 @@ import {
 
 import { useRoomAgentsNamed } from './roomAgentsNamed'
 import WhatItRemembersSheet from '../../connected-agents/screens/WhatItRemembersSheet'
+import { RoomReadLogLink } from '../../connected-agents/screens/RoomReadLogView'
 import { isRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import AgentContextOptOut from './AgentContextOptOut'
@@ -253,7 +254,7 @@ export default AddAgentFlow
  * Room info's "Agents in this room", fed by `useRoomAgents(roomId)`. Draws nothing when the section is absent (not
  * offered, or no agent in the room and none to add). Mounted by RoomInfo only when `isAgentRoomsEnabled()`.
  */
-export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
+export const RoomInfoAgents: React.FC<{ roomId: string; roomName?: string }> = ({ roomId, roomName = '' }) => {
   const navigation = useNavigation()
   const room = useRoomAgentsNamed(roomId)
   const [adding, setAdding] = useState(false)
@@ -315,6 +316,21 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
           }}
         />
       ) : null}
+      {readsPort?.readLog
+        ? // R6 "Posts it was shown here": one line per agent of the owner's that the switch is drawn for.
+          room.inRoom
+            .filter((a) => a.reads)
+            .map((a) => (
+              <RoomReadLogLink
+                key={a.agentId}
+                agentId={a.agentId}
+                agentName={a.name}
+                roomId={roomId}
+                roomName={roomName}
+                port={readsPort}
+              />
+            ))
+        : null}
       {readsPort?.setCeiling && room.role ? (
         <RoomAgentReadsCeilingSetting roomId={roomId} port={readsPort} onChanged={() => void room.refresh()} />
       ) : null}
