@@ -23,6 +23,7 @@ import { PIN, APP_ID, TEST_ID_PREFIX } from "./config.js";
 import { answerConfirmSheet } from "./confirmSheet.js";
 import { switchState, toggleAction } from "./developerToggle.js";
 import { REAL_CLOCKS, parseClocks, textInSource } from "./clocks.js";
+import { typeExact } from "./typeExact.js";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -2669,6 +2670,26 @@ export async function pasteLinkFromHome(driver, link) {
   await openQrSheet(driver);
   await tapTestId(driver, "ScanQRCode", 15000);
   await pasteLinkOnScanScreen(driver, link);
+}
+
+/**
+ * {@link pasteLinkFromHome}'s sibling for AI agents' own scanner: the My Agent tab, "Connect an agent"
+ * (AgentListConnect), and the link given through that scanner's "Paste the link instead" (ConnectScanPaste,
+ * ConnectScanLink, ConnectScanLinkContinue). The code then goes where that scanner sends it (AiAgentsScreen's
+ * HcpLaneList, `openConnectFor`), not where the main scanner does. That scanner is the first screen of "Connect an
+ * agent" only on a VTA serving HCP; elsewhere the base form comes first, and this throws, saying so.
+ */
+export async function pasteLinkFromAgents(driver, link, timeoutMs = 60000) {
+  await ensureAppForeground(driver);
+  await tapTestId(driver, "MyAgent", 30000);
+  await tapTestId(driver, "AgentListConnect", timeoutMs);
+  // The scanner's camera may ask for its permission first.
+  await acceptSystemAlertIfPresent(driver);
+  if (!(await existsTestId(driver, "ConnectScan", timeoutMs)))
+    throw new Error(`[${deviceTag(driver)}] "Connect an agent" on AI agents did not open its scanner (ConnectScan) in ${timeoutMs} ms`);
+  await tapTestId(driver, "ConnectScanPaste", 30000);
+  await typeExact(await waitForTestId(driver, "ConnectScanLink", 30000), link, { platform: driver.e2ePlatform });
+  await tapTestId(driver, "ConnectScanLinkContinue", 30000);
 }
 
 /**

@@ -7,6 +7,8 @@ import test from "node:test";
 
 import { hasEntry, isStamp, madeSince, phoneKey, readAcl } from "./acl.mjs";
 import {
+  APPROVE_ROUTE,
+  approveClaimLineVerdict,
   BACK_TO_BACK,
   base32Lower,
   budgets,
@@ -35,24 +37,37 @@ import {
   mcSourceOf,
   mcSourceVerdict,
   mcTeacherVerdict,
+  mergeRows,
   metricLines,
+  NAME_STEP_IDS,
+  navLinesOf,
+  navLogVerdict,
   NEEDS,
+  noNameStepVerdict,
+  NOT_A_PAIRING_CODE,
   plain,
   postsIn,
   postsWith,
+  READER_NAME_UNCHECKED,
   readGfxinfo,
+  requestRowsOf,
+  requestsRowsVerdict,
   ROOM_RECORD_MEMBERS,
   roomCreateArgs,
   ROW_NAMES,
   ROWS,
   sampleOf,
   approveScreenOf,
+  scannerRoutesAskVerdict,
   spanVerdict,
+  suggestionAfterReplyVerdict,
+  suggestionOrderOf,
   codexIsolated,
   turnLogOf,
+  wordsUnder,
 } from "./plan.mjs";
 import { formFilled, formSources, formSubmitted, hasRead, isAsking, isEnded, isUnavailable, isWaiting, siteSummary, submitBody, waitSite } from "./site.mjs";
-import { ROOM_ANSWER, SUGGESTION } from "./fake-claude.mjs";
+import { CHAT_ANSWER, ROOM_ANSWER, SUGGESTION } from "./fake-claude.mjs";
 import { DIRECT_NOTE } from "./plan.mjs";
 import { formOf } from "../lab-agent-connect/hcp-site/school.mjs";
 
@@ -325,6 +340,7 @@ ${rows}
     wants: "“Lincoln High School 1206-0756” says it wants: Carry out a task you asked the agent to do",
     reads: "Reads: general preferences",
     until: "For: 2 hours",
+    unchecked: "",
   };
   // Run 5's shape: each accessible line's words are its content-desc (React Native's from its children), and getText of
   // the View is "" (which is why the row read nothing).
@@ -340,6 +356,7 @@ ${rows}
     wants: "",
     reads: "",
     until: "",
+    unchecked: "",
   });
 });
 
@@ -386,6 +403,7 @@ test("run 6's Approve screen shape: HcpApprove holds nothing, the title is drawn
     wants: "“Lincoln High School 1206-0905” says it wants: Carry out a task you asked the agent to do",
     reads: "Reads: general preferences",
     until: "For: 2 hours",
+    unchecked: "",
   });
   // CONTROL: a "Let …" text on another screen is not taken for the title.
   assert.equal(approveScreenOf(xml.replace(`resource-id="${P}HcpApprove"`, 'resource-id=""')).title, "");
@@ -565,4 +583,196 @@ test("MC remove dialog: read, cancelled, nothing waiting; the teacher's 0.95 con
 
 test("metricLines prints the MC steps' seconds", () => {
   assert.deepEqual(metricLines({ steps: [{ name: "mc-set-tap-to-main", seconds: 4.24 }, { name: "mc-card-open", seconds: null }] }), ["METRIC step mc-set-tap-to-main 4.2s", "METRIC step mc-card-open unmeasured"]);
+});
+
+// ---------------------------------------------------------------- the UX fixes (#1756, #1758, #1759, #1760)
+
+test("UX rows: each after what it reads, needing it, so a build without the fixes FAILs them and SKIPs nothing else", () => {
+  const at = (n) => ROW_NAMES.indexOf(n);
+  assert.deepEqual(NEEDS["ux-suggestion-after-reply"], ["chat-suggestion"]);
+  assert.equal(at("ux-suggestion-after-reply"), at("chat-suggestion") + 1);
+  assert.deepEqual(NEEDS["ux-scanner-routes-ask"], NEEDS["riverside-ask"], "it runs where Riverside's ask runs");
+  assert.equal(at("ux-scanner-routes-ask"), at("riverside-ask") + 1);
+  assert.deepEqual(NEEDS["ux-no-name-step"], ["lincoln-ask"]);
+  assert.deepEqual(NEEDS["ux-approve-claim-line"], ["lincoln-approve-screen"]);
+  assert.deepEqual(NEEDS["ux-requests-rows"], ["lincoln-approve", "riverside-approve"]);
+  // Both visits are read: after CH4's rows, before CH5.
+  for (const n of ["ux-no-name-step", "ux-approve-claim-line", "ux-requests-rows"]) assert.ok(at("await-fetch") < at(n) && at(n) < at("room-created"), n);
+  assert.equal(ROW_NAMES.at(-1), "nav-log", "read at the end");
+  assert.deepEqual(NEEDS["nav-log"], [], "the leg's link-student only (judged by legBlock)");
+  assert.match(legBlock("nav-log", legOutcomes("link-student=FAIL,link-teacher=PASS")), /link-student/);
+  // CONTROL: no row needs a ux-* row or nav-log: on a build without the fixes they FAIL alone.
+  for (const [name, needs] of ROWS) for (const n of needs) assert.ok(!/^ux-|^nav-log$/.test(n), `${name} needs ${n}`);
+});
+
+test("elementsOf reads where a node is drawn; none where the source gives no bounds", () => {
+  const [e] = elementsOf(`<a resource-id="${P}X" text="" bounds="[0,275][1080,2196]"/>`);
+  assert.deepEqual([e.top, e.bottom], [275, 2196]);
+  assert.deepEqual([elementsOf(`<a resource-id="x"/>`)[0].top, elementsOf(`<a resource-id="x"/>`)[0].bottom], [null, null]);
+});
+
+test("ux-no-name-step: the number right after Yes in each visit; a name step fails it, even answered", () => {
+  const lincoln = { school: "Lincoln High School", reachedYes: true, nameStep: "ConnectNumber", numberAsked: true };
+  const riverside = { school: "Riverside STEM Academy", reachedYes: true, nameStep: "ConnectNumber", numberAsked: true };
+  const v = noNameStepVerdict([lincoln, riverside]);
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /Lincoln High School: ConnectNumber after Yes, the number asked · Riverside/);
+  // The number slower than the 90 s look (nothing seen yet), then asked: still no name step.
+  assert.equal(noNameStepVerdict([{ ...lincoln, nameStep: null }]).ok, true);
+  // CONTROLS: an older build's "Connect “<name>”" or "Name this site" (each answered by the visit, so the number came).
+  for (const step of NAME_STEP_IDS) {
+    const old = noNameStepVerdict([lincoln, { ...riverside, nameStep: step }]);
+    assert.equal(old.ok, false, step);
+    assert.match(old.detail, new RegExp(`Riverside STEM Academy: ${step} shown after Yes \\(a name step\\)`));
+  }
+  // CONTROL: no number after Yes is no proof.
+  assert.equal(noNameStepVerdict([{ ...lincoln, nameStep: "ConnectFailure", numberAsked: false }]).ok, false);
+  // A visit that never reached Yes is said, not judged; none at all fails.
+  const notReached = noNameStepVerdict([lincoln, { school: "Riverside STEM Academy", reachedYes: false }]);
+  assert.equal(notReached.ok, true);
+  assert.match(notReached.detail, /Riverside STEM Academy: Yes not reached/);
+  assert.equal(noNameStepVerdict([{ school: "x", reachedYes: false }]).ok, false);
+  assert.equal(noNameStepVerdict(undefined).ok, false);
+});
+
+// The Approve screen as #1760 draws it where the code gave the name: the unchecked line above the flow's view.
+const approvePage = (unchecked, name = "Lincoln High School 1207-0900") => `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+${unchecked === null ? "" : `<android.view.ViewGroup class="android.view.ViewGroup" text="" resource-id="${P}HcpConnectNameUnverified"><android.widget.TextView class="android.widget.TextView" text="${unchecked}" resource-id=""/></android.view.ViewGroup>`}
+<android.view.ViewGroup class="android.view.ViewGroup" text="" resource-id="${P}HcpApprove" />
+<android.widget.TextView class="android.widget.TextView" text="Let “${name}” read your profile?" resource-id="" />
+<android.view.ViewGroup class="android.view.ViewGroup" text="" content-desc="“${name}” says it wants: Carry out a task you asked the agent to do" resource-id="${P}HcpApproveWants" />
+</hierarchy>`;
+
+test("ux-approve-claim-line: Approve says the school's name is not checked, in the reader row's words", () => {
+  assert.equal(READER_NAME_UNCHECKED, "Its name isn't checked. Anyone can type any name.");
+  const shown = approveScreenOf(approvePage(READER_NAME_UNCHECKED.replace("'", "&apos;")));
+  assert.equal(shown.unchecked, READER_NAME_UNCHECKED);
+  const visit = (school, screen) => ({ school, shown: screen.shown, title: screen.title, unchecked: screen.unchecked });
+  const riverside = approveScreenOf(approvePage(READER_NAME_UNCHECKED, "Riverside STEM Academy 1207-0905"));
+  const v = approveClaimLineVerdict([visit("Lincoln High School 1207-0900", shown), visit("Riverside STEM Academy 1207-0905", riverside)]);
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /Lincoln High School 1207-0900: titled with its name · the unchecked line shown/);
+  // CONTROL: an older build's Approve has no such line (its "not checked" words were on the name step, gone by now).
+  const old = approveScreenOf(approvePage(null));
+  assert.equal(old.unchecked, "");
+  const oldV = approveClaimLineVerdict([visit("Lincoln High School 1207-0900", old)]);
+  assert.equal(oldV.ok, false);
+  assert.match(oldV.detail, /NO unchecked line/);
+  // CONTROL: other words in that place, or the line under another school's title, fail it.
+  assert.equal(approveClaimLineVerdict([visit("Lincoln High School 1207-0900", approveScreenOf(approvePage("Is this name checked?")))]).ok, false);
+  assert.equal(approveClaimLineVerdict([visit("Lincoln High School 1207-0900", riverside)]).ok, false);
+  // CONTROL: the line read off another screen is not the Approve screen's.
+  assert.equal(approveScreenOf(approvePage(READER_NAME_UNCHECKED).replace(`${P}HcpApprove"`, '"')).unchecked, "");
+  // A school whose Approve never showed is said, not judged; none shown fails.
+  assert.equal(approveClaimLineVerdict([visit("Lincoln High School 1207-0900", shown), { school: "Riverside", shown: false }]).ok, true);
+  assert.equal(approveClaimLineVerdict([{ school: "Lincoln", shown: false }]).ok, false);
+});
+
+test("ux-scanner-routes-ask: AI agents' scanner opens the ask; an older build's refusal fails it, with its words", () => {
+  const v = scannerRoutesAskVerdict({ at: "VtaAsk", words: [] }, "VtaAsk");
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /AI agents' scanner → VtaAsk · Lincoln from the home scanner: VtaAsk/);
+  assert.equal(scannerRoutesAskVerdict({ at: "VtaAskResult", words: ["You answered this code already."] }, "VtaAsk").ok, true, "the same screen, with its answer");
+  // CONTROL: the base path's failure (ConnectFailureView), read from its page, then the visit from the home scanner.
+  const failure = `<hierarchy><android.view.ViewGroup resource-id="${P}ConnectFailure" text=""><android.widget.TextView text="${NOT_A_PAIRING_CODE.replace("'", "&apos;")}" resource-id=""/><android.widget.Button resource-id="${P}ConnectFailureClose" text="" content-desc="Close"/></android.view.ViewGroup></hierarchy>`;
+  const words = wordsUnder(failure, "ConnectFailure");
+  assert.deepEqual(words, [NOT_A_PAIRING_CODE, "Close"]);
+  const old = scannerRoutesAskVerdict({ at: "ConnectFailure", words, fellBack: true, homeAt: "VtaAsk" }, "VtaAsk");
+  assert.equal(old.ok, false);
+  assert.match(old.detail, /→ ConnectFailure \(the base path's "not a code for connecting an agent"\) .* the visit went on from the home scanner: VtaAsk/);
+  // CONTROL: nothing, a paste that failed, or no code at all.
+  assert.equal(scannerRoutesAskVerdict({ at: null, words: [] }, "VtaAsk").ok, false);
+  assert.match(scannerRoutesAskVerdict({ at: null, words: [], error: "ConnectScan not shown" }).detail, /the paste failed: ConnectScan not shown/);
+  assert.equal(scannerRoutesAskVerdict(undefined, "VtaAsk").ok, false);
+  assert.deepEqual(wordsUnder(failure, "VtaAsk"), []);
+});
+
+// The agent chat as GiftedChat draws it: an inverted list, so the source has the newest first and the bounds say where.
+const chatPage = ({ cardTop, replyTop }) => `<hierarchy>
+<android.view.ViewGroup resource-id="${P}AgentChat" bounds="[0,0][1080,2400]">
+<android.view.ViewGroup resource-id="${P}AgentChatSuggestion" bounds="[40,${cardTop}][1040,${cardTop + 300}]"><android.widget.TextView resource-id="${P}AgentChatSuggestionText" text="${SUGGESTION}" bounds="[60,${cardTop + 20}][1000,${cardTop + 120}]"/></android.view.ViewGroup>
+<android.view.ViewGroup resource-id="${P}AgentChatMessage" content-desc="${CHAT_ANSWER}, 10:05" bounds="[40,${replyTop}][900,${replyTop + 150}]"/>
+<android.view.ViewGroup resource-id="${P}AgentChatMessage" content-desc="${HOMEWORK}, 10:04" bounds="[180,${replyTop - 200}][1040,${replyTop - 50}]"/>
+</android.view.ViewGroup></hierarchy>`;
+
+test("ux-suggestion-after-reply: the card drawn below the reply, by where each is on screen, not the source's order", () => {
+  const order = suggestionOrderOf(chatPage({ cardTop: 1500, replyTop: 1300 }), CHAT_ANSWER, SUGGESTION);
+  assert.deepEqual(order, { reply: { top: 1300, bottom: 1450 }, card: { top: 1500, bottom: 1800 } });
+  const v = suggestionAfterReplyVerdict(order);
+  assert.equal(v.ok, true, v.detail);
+  assert.equal(v.detail, "the reply at y 1300–1450, the card at y 1500–1800: the card below the reply");
+  // CONTROL: an older build placed the card by its time, above the reply of the same turn.
+  const old = suggestionAfterReplyVerdict(suggestionOrderOf(chatPage({ cardTop: 1000, replyTop: 1400 }), CHAT_ANSWER, SUGGESTION));
+  assert.equal(old.ok, false);
+  assert.match(old.detail, /the card ABOVE the reply/);
+  // CONTROL: either one off the page, or no bounds, is no verdict.
+  assert.match(suggestionAfterReplyVerdict(suggestionOrderOf(chatPage({ cardTop: 1500, replyTop: 1300 }), "Another reply", SUGGESTION)).detail, /the reply is not on the page/);
+  assert.equal(suggestionAfterReplyVerdict(suggestionOrderOf(PAGE, CHAT_ANSWER, SUGGESTION)).ok, false);
+  assert.match(suggestionAfterReplyVerdict({ reply: { top: null, bottom: null }, card: { top: 1, bottom: 2 } }).detail, /no bounds/);
+  assert.equal(suggestionAfterReplyVerdict(undefined).ok, false);
+});
+
+// Requests after both visits: #1759's decided card (one accessible View saying it all), and an older build's card.
+const doneRow = (handle, name, state) =>
+  `<android.view.ViewGroup resource-id="${P}MemoryAccessRequestDone_${handle}" text=""><android.view.ViewGroup resource-id="" text="" content-desc="${name}, Website, Asks to read your profile, ${READER_NAME_UNCHECKED.replace("'", "&apos;")}, ${state}"><android.widget.TextView resource-id="${P}RequestAsks" text="${name}"/><android.view.ViewGroup resource-id="${P}MemoryAccessRequestState"><android.widget.TextView resource-id="" text="${state}"/></android.view.ViewGroup></android.view.ViewGroup><android.widget.Button resource-id="${P}RequestTaskToggle" text="" content-desc="Technical name"/></android.view.ViewGroup>`;
+const oldRow = (handle, who, state) =>
+  `<android.view.ViewGroup resource-id="${P}AgentApprovalCard_${handle}" text=""><android.widget.TextView resource-id="${P}RequestAsks" text="${who}"/><android.view.ViewGroup resource-id="${P}AgentApprovalDecided_${handle}"><android.widget.TextView resource-id="${P}AgentApprovalDecided" text="${state}"/></android.view.ViewGroup></android.view.ViewGroup>`;
+const requestsPage = (...rows) => `<hierarchy><android.widget.ScrollView resource-id="${P}Requests"><android.view.ViewGroup resource-id="${P}RequestsEarlier">${rows.join("")}</android.view.ViewGroup></android.widget.ScrollView></hierarchy>`;
+const SCHOOL_NAMES = [
+  { name: "Lincoln High School 1207-0900", approved: true },
+  { name: "Riverside STEM Academy 1207-0905", approved: true },
+];
+
+test("ux-requests-rows: both schools' rows use their kept names and none says Declined; the rows' words are evidence", () => {
+  const top = requestRowsOf(requestsPage(doneRow("a1", SCHOOL_NAMES[0].name, "Approved")));
+  const scrolled = requestRowsOf(requestsPage(doneRow("a1", SCHOOL_NAMES[0].name, "Approved"), doneRow("b2", SCHOOL_NAMES[1].name, "Approved")));
+  const rows = mergeRows(top, scrolled);
+  assert.deepEqual(rows.map((r) => r.id), ["MemoryAccessRequestDone_a1", "MemoryAccessRequestDone_b2"]);
+  assert.equal(rows[0].words[0], `${SCHOOL_NAMES[0].name}, Website, Asks to read your profile, ${READER_NAME_UNCHECKED}, Approved`);
+  assert.ok(rows[0].words.includes("Approved"));
+  const v = requestsRowsVerdict(rows, SCHOOL_NAMES);
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /^Lincoln High School 1207-0900: 1 row\(s\) · Riverside STEM Academy 1207-0905: 1 row\(s\) · 2 row\(s\) read: "Lincoln/);
+  // CONTROL: an older build titles each row with the name the VTA gives the requester: no school is named.
+  const old = requestsRowsVerdict(requestRowsOf(requestsPage(oldRow("a1", "Agent …k3xq asks to read your profile", "Approved"), oldRow("b2", "Agent …p9zt asks to read your profile", "Declined"))), SCHOOL_NAMES);
+  assert.equal(old.ok, false);
+  assert.match(old.detail, /Lincoln High School 1207-0900: no row names it .* 2 row\(s\) read, 1 saying Declined\/Denied: "Agent …k3xq/);
+  // CONTROL: a school's own row saying Declined (or Denied) for a request it approved.
+  for (const word of ["Declined", "Denied"]) {
+    const declined = requestsRowsVerdict(requestRowsOf(requestsPage(doneRow("a1", SCHOOL_NAMES[0].name, word), doneRow("b2", SCHOOL_NAMES[1].name, "Approved"))), SCHOOL_NAMES);
+    assert.equal(declined.ok, false, word);
+    assert.match(declined.detail, /Lincoln High School 1207-0900: 1 row\(s\), 1 saying Declined\/Denied/);
+  }
+  // A school not approved is not judged; none approved, or no rows, fails.
+  assert.equal(requestsRowsVerdict(requestRowsOf(requestsPage(doneRow("a1", SCHOOL_NAMES[0].name, "Approved"))), [SCHOOL_NAMES[0], { ...SCHOOL_NAMES[1], approved: false }]).ok, true);
+  assert.equal(requestsRowsVerdict(rows, SCHOOL_NAMES.map((s) => ({ ...s, approved: false }))).ok, false);
+  assert.equal(requestsRowsVerdict([], SCHOOL_NAMES).ok, false);
+  // mergeRows keeps the read with more words (a row half under the fold read first).
+  assert.deepEqual(mergeRows([{ id: "x", words: ["a"] }], [{ id: "x", words: ["a", "b"] }]), [{ id: "x", words: ["a", "b"] }]);
+});
+
+test("nav-log: this run's [Nav] lines, the Approve screen's route among them; names only, counted", () => {
+  const log = [
+    "--------- beginning of main",
+    "  1765000000.100  4321  4400 I ReactNativeJS: [Nav] My Agent › AI agents",
+    "  1765090000.200  4321  4400 I ReactNativeJS: [Nav] Tab Stack › Contacts",
+    "  1765090100.300  4321  4400 I ReactNativeJS: [Nav] My Agent › Which VTA?",
+    `  1765090160.400  4321  4400 I ReactNativeJS: [Nav] My Agent › ${APPROVE_ROUTE}`,
+    "  1765090300.500  4321  4400 I ReactNativeJS: [Nav] Tab Stack › Contacts",
+  ].join("\n");
+  assert.deepEqual(navLinesOf(log, 1765090000), ["Tab Stack › Contacts", "My Agent › Which VTA?", `My Agent › ${APPROVE_ROUTE}`, "Tab Stack › Contacts"]);
+  assert.equal(navLinesOf(log).length, 5, "with no start, every line");
+  const v = navLogVerdict(navLinesOf(log, 1765090000));
+  assert.equal(v.ok, true, v.detail);
+  assert.equal(v.detail, `4 [Nav] line(s) · 3 screen(s): Tab Stack › Contacts | My Agent › Which VTA? | My Agent › ${APPROVE_ROUTE} · the Approve screen's route "${APPROVE_ROUTE}" logged`);
+  assert.deepEqual(v.screens, ["Tab Stack › Contacts", "My Agent › Which VTA?", `My Agent › ${APPROVE_ROUTE}`]);
+  // CONTROL: a build without the screen log writes none.
+  const none = navLogVerdict(navLinesOf("--------- beginning of main\n  1765090000.1 1 1 I ReactNativeJS: rooms: record members read"));
+  assert.equal(none.ok, false);
+  assert.match(none.detail, /no \[Nav\] line in logcat/);
+  // CONTROL: lines, but not the Approve screen's (another route only, or an earlier run's lines alone).
+  assert.equal(navLogVerdict(navLinesOf(log.replace(`My Agent › ${APPROVE_ROUTE}`, "My Agent › Connect an agent"), 1765090000)).ok, false);
+  assert.equal(navLogVerdict(navLinesOf(log, 1765090200)).ok, false);
+  assert.match(navLogVerdict(["My Agent › Connect an agent (HCP) extra"]).detail, /NOT logged/);
 });

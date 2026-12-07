@@ -58,6 +58,7 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | `chat-daemon-up` | `vta-agent-memory daemon --provider claude` is running. |
 | `chat-reply` | Tutor answers in the private chat. |
 | `chat-suggestion` | Tutor's `suggest_note` shows "Add to my profile?". |
+| `ux-suggestion-after-reply` | #1758: the suggestion card is drawn below Tutor's reply it came with. The row compares where each is on screen (the page source's bounds), since GiftedChat's list is inverted. |
 | `chat-note-added` | Add saves the note. |
 | `profile-note-listed` | Your profile lists the note. |
 | `profile-note-direct` | A note added in the app (name, courses, awards) is listed. |
@@ -78,7 +79,16 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | `<school>-form-sources` | Every field shows its source, and each source is one of the two notes this run added (the chat's suggestion and the note added in the app). |
 | `<school>-form-submit` | Submit (`POST /submit` with the filled values, as the person presses it) is accepted by the site. |
 | `<school>-what-it-saw` | Keyring's "What it saw" lists the read. |
+| `ux-scanner-routes-ask` | #1760: Riverside's code is pasted in AI agents' own scanner ("Connect an agent"), and it opens "Let “<school>” send you a request?", not "This isn't a code for connecting an agent". Lincoln's code is pasted in the home scanner, the control. When the ask doesn't open, the row records what showed, and the visit goes on from the home scanner. |
 | `await-fetch` | SKIP (see "Not covered"). |
+
+### UX: the two visits, and Requests after them
+
+| Row | What it proves |
+| --- | --- |
+| `ux-no-name-step` | #1760: after Yes, in each visit, the number comes next. Neither "Connect “<school>”" (`HcpConnectLabel`) nor "Name this site" (`HcpConnectName`) shows. On an older build the visit still answers that step, and the row fails. |
+| `ux-approve-claim-line` | #1760: each school's Approve screen, titled with its name, shows "Its name isn't checked. Anyone can type any name." (`HcpConnectNameUnverified`), read from the same page source as the Approve screen. |
+| `ux-requests-rows` | #1759: Requests (My VTA → its Requests row) lists each approved school's request under the name the phone kept for it, and none of those rows says "Declined" or "Denied". The detail records every row's words. |
 
 ### CH5 The class room
 
@@ -126,6 +136,14 @@ Tutor's model changes from Claude to Codex. The agent, its home and its grants s
 | `lincoln-told`, `span-revoke-told` | The notice line says `Revoked. "<school>" was told at …`. |
 | `lincoln-read-again-not-sent` | The site's own guard: a question after the end is not sent. |
 | `riverside-still-reads` | "Read again" on Riverside still reads. |
+
+### At the end
+
+| Row | What it proves |
+| --- | --- |
+| `nav-log` | #1756: the student's logcat has this run's `[Nav] <Stack> › <Screen>` lines (read after the visits and at the end, by the phone's clock), with the Approve screen's route (`Connect an agent (HCP)`) among them. A `NAV_LOG` line lists the screens, by route name only. |
+
+On a build without these fixes, each `ux-*` row and `nav-log` fails with its reason. Nothing needs them, so no other row is skipped.
 
 ### Cleanup
 

@@ -15,8 +15,9 @@
  *   CH1    tutor-pair (`vta-agent-memory pair`, the link pasted, the number typed, Approve with the fingerprint:
  *          run-agent-connect-pair.mjs), tutor-connected (AI agents shows Tutor, Connected)
  *   CH2    chat-daemon-up (`daemon --provider claude`, the stand-in claude first on PATH), chat-reply, chat-suggestion
- *          (Tutor's suggest_note shows "Add to my profile?"), chat-note-added (Add), profile-note-listed (Your profile
- *          lists it), profile-note-direct (a note added in the app: name, courses, awards)
+ *          (Tutor's suggest_note shows "Add to my profile?"), ux-suggestion-after-reply (#1758: the card drawn below the
+ *          reply it came with), chat-note-added (Add), profile-note-listed (Your profile lists it), profile-note-direct
+ *          (a note added in the app: name, courses, awards)
  *   CH3    Lincoln High School (site A): lincoln-ask (the one-scan code pasted; "Let “Lincoln …” send you a request?",
  *          Yes: only the VTA's address), hcp-management-client (the VTA routes the request to the phone, or
  *          MANAGEMENT_CLIENT_NEEDED <the phone's admin DID>), lincoln-number, lincoln-approve-screen, lincoln-approve
@@ -25,7 +26,12 @@
  *          /state.json: filled from this run's profile notes, each field's source, Submit accepted),
  *          lincoln-what-it-saw
  *   CH4    Riverside STEM Academy (site B, its own time limit): the same rows, riverside-time-limit (Approve says its own
- *          hours), and await-fetch (SKIP: the site has no --await-fetch mode at this branch)
+ *          hours), and await-fetch (SKIP: the site has no --await-fetch mode at this branch). Its code is pasted in AI
+ *          agents' own scanner: ux-scanner-routes-ask (#1760: it opens the ask, not "This isn't a code for connecting
+ *          an agent"; where it does not, the visit goes on from the home scanner, Lincoln's path)
+ *   UX     ux-no-name-step (#1760: no name step after Yes, in either visit), ux-approve-claim-line (#1760: Approve says
+ *          the school's name is not checked), ux-requests-rows (#1759: Requests' rows for the two schools use their
+ *          kept names, none says Declined)
  *   CH5    room-created (C's admin, with its step-up), curator-teacher and curator-student (each admitted with `curate`:
  *          a curator of the room; CURATOR_GRANT lines for the leg's cleanup), teacher-in-room, student-sees-offer,
  *          span-offer-visible, student-joins (fingerprint), span-join-in, tutor-added, tutor-listed, serve-up (`serve`
@@ -39,6 +45,10 @@
  *          in the same words as under claude), codex-no-owner-servers (`--ignore-user-config`, the memory server alone)
  *   CH6    revoke-lincoln, lincoln-ended (within REVOKE_LIMIT_S), span-revoke-ended, lincoln-told ("was told at"),
  *          span-revoke-told, lincoln-read-again-not-sent (the site's own guard), riverside-still-reads
+ *   end    nav-log (#1756: the student's logcat has this run's [Nav] lines, the Approve screen's route among them)
+ *
+ * The ux-* rows and nav-log check the app's UX fixes; on a build without them each FAILs with its reason, and the flow
+ * goes on as before (an older build's name step is still answered, Riverside's code still pasted at home).
  *
  * Rows are lib/rows.js rows: a failing row never stops the later ones, and `needs` SKIPs its dependents. Every row
  * records its seconds; span-* rows are timed spans with budgets (CLASSROOM_BUDGET_<NAME>_S) that WARN rather than FAIL
@@ -106,15 +116,26 @@ import {
   MENTION_QUESTION,
   metricLines,
   NEEDS,
+  approveClaimLineVerdict,
   approveScreenOf,
+  mergeRows,
+  navLinesOf,
+  navLogVerdict,
+  noNameStepVerdict,
   postsIn,
   postsWith,
   readGfxinfo,
+  requestRowsOf,
+  requestsRowsVerdict,
   ROOM_QUESTION,
   roomCreateArgs,
   sampleOf,
+  scannerRoutesAskVerdict,
   spanVerdict,
+  suggestionAfterReplyVerdict,
+  suggestionOrderOf,
   turnLogOf,
+  wordsUnder,
 } from "./classroom/plan.mjs";
 import { formFilled, formSources, formSubmitted, hasRead, isApproved, isAsking, isEnded, isUnavailable, isWaiting, press, siteState, siteSummary, startOneScan, submitBody, waitSite } from "./classroom/site.mjs";
 import { createAndroidHcpDriver } from "./lab-agent-connect/drivers/hcpAndroid.mjs";
@@ -122,7 +143,7 @@ import { pluginEnv } from "./lab-agent-connect/lib/chat.mjs";
 import { TOLD } from "./lab-agent-connect/lib/hcpScript.mjs";
 import { APP_ID, APPIUM_PORT, androidCaps } from "./lib/config.js";
 import { byTestId, createSession, ensureAppium, existsTestId, scrollToTestId, sleep, stopAppium, tapTestId, waitForTestId } from "./lib/driver.js";
-import { pasteLinkFromHome } from "./lib/flows.js";
+import { openMyVta, pasteLinkFromAgents, pasteLinkFromHome } from "./lib/flows.js";
 import { unlockToHome } from "./lib/keyringRoles.js";
 import { join, readMemberState } from "./lib/pages/join.js";
 import { troubleOn } from "./lib/pages/rooms.js";
@@ -939,23 +960,38 @@ async function mcChapter() {
  * One school's visit, as the person does it: Connect on the site (its one-scan code), the code pasted on the phone,
  * "Let “<school>” send you a request?" answered Yes, the school's name kept, the number typed, the Approve screen read,
  * Approve with the fingerprint; then the site's own state until it reads. Every step's evidence is kept for the rows.
+ *
+ * `via`: where the code is pasted. "home" is the home scanner (the QR tab). "agents" is AI agents' own scanner
+ * ("Connect an agent", ux-scanner-routes-ask, #1760). Where that scanner does not open the ask (an older build's
+ * "This isn't a code for connecting an agent"), what it showed is kept, and the visit goes on from the home scanner,
+ * so the school's rows still run.
  */
-async function visitSchool(school) {
+async function visitSchool(school, { via = "home" } = {}) {
   const phone = phones.student;
   const d = phone.d;
-  const v = { school: school.name };
+  const v = { school: school.name, via };
   await startOneScan(school.url);
   const asking = await waitSite(school.url, isAsking, 120000);
   v.asking = asking;
   if (!isAsking(asking.state)) return v;
-  await pasteLinkFromHome(d, asking.state.link);
+  if (via === "agents") {
+    v.scan = await scanFromAgents(phone, asking.state.link);
+    if (v.scan.at !== "VtaAsk" && v.scan.at !== "VtaAskResult") {
+      await cleanStart(phone).catch(() => undefined);
+      v.scan.fellBack = true;
+      await pasteLinkFromHome(d, asking.state.link);
+    }
+  } else await pasteLinkFromHome(d, asking.state.link);
   v.askShown = await firstShown(d, ["VtaAsk", "VtaAskResult"], 60000);
+  if (v.scan?.fellBack) v.scan.homeAt = v.askShown;
   v.askTitle = await said(d, "VtaAskTitle");
   v.onlyAddress = await said(d, "VtaAskOnlyAddress");
   await shot(d, `classroom-${school.key}-ask`);
   if (v.askShown !== "VtaAsk") return v;
   await tapTestId(d, "VtaAskYes", 30000);
+  v.yesTapped = true;
   // The code named the school: its name is offered as the agent's ("Connect “<school>”"), kept with Continue.
+  // #1760 drops that step: the number comes next (ux-no-name-step). An older build's step is still answered here.
   v.nameStep = await firstShown(d, ["HcpConnectLabel", "HcpConnectName", "ConnectNumber", "VtaAskResult", "ConnectFailure"], 90000);
   v.labelTitle = v.nameStep === "HcpConnectLabel" ? await said(d, "HcpConnectLabelTitle") : null;
   if (v.nameStep === "HcpConnectLabel") await tapTestId(d, "HcpConnectLabelContinue", 30000);
@@ -979,6 +1015,7 @@ async function visitSchool(school) {
   v.wants = screen.wants;
   v.reads = screen.reads;
   v.until = screen.until;
+  v.unchecked = screen.unchecked;
   if (!v.approve.shown) {
     v.phoneEnd = (await said(d, "ConnectFailure")) ?? (await said(d, "HcpConnectEnd"));
     return v;
@@ -992,6 +1029,26 @@ async function visitSchool(school) {
   v.siteApprovedSeconds = isApproved(v.siteApproved.state) ? secs(v.approveAt) : null;
   v.read = await waitSite(school.url, (s) => hasRead(s) || s.phase === "ended", 240000);
   return v;
+}
+
+/**
+ * A school's code pasted in AI agents' own scanner (pasteLinkFromAgents): `{ at, words, error }`, the screen it reached
+ * (VtaAsk or its result, the base connect's form or failure) and, where that is not VtaAsk, the words drawn there.
+ * Never throws: a paste that could not be made is its `error`.
+ */
+async function scanFromAgents(phone, link) {
+  const d = phone.d;
+  const scan = { at: null, words: [], error: null };
+  try {
+    await pasteLinkFromAgents(d, link);
+    scan.at = await firstShown(d, ["VtaAsk", "VtaAskResult", "ConnectFailure", "ConnectAgentForm"], 60000);
+    if (scan.at && scan.at !== "VtaAsk") scan.words = wordsUnder(await page(phone), scan.at);
+  } catch (err) {
+    scan.error = firstLine(err);
+  }
+  log(`${phone.role}: AI agents' scanner → ${scan.at ?? "nothing"}${scan.error ? ` (${scan.error})` : ""}`);
+  await shot(d, "classroom-agents-scanner").catch(() => undefined);
+  return scan;
 }
 
 /**
@@ -1009,7 +1066,7 @@ async function cleanStart(phone) {
       await sleep(1000);
       continue;
     }
-    const inFlow = await firstShown(d, ["HcpApprove", "ConnectNumber", "HcpConnectLabel", "HcpConnectName", "ConnectFailure", "HcpConnectEnd", "VtaAsk", "ConnectScan"], 1500);
+    const inFlow = await firstShown(d, ["HcpApprove", "ConnectNumber", "HcpConnectLabel", "HcpConnectName", "ConnectFailure", "HcpConnectEnd", "VtaAsk", "ConnectScan", "ConnectAgentForm"], 1500);
     if (!inFlow) break;
     await d.back().catch(() => undefined);
     await sleep(1000);
@@ -1091,6 +1148,12 @@ async function main() {
   if (legRows["link-student"] === "PASS") await openPhone(phones.student);
   if (legRows["link-teacher"] === "PASS") await openPhone(phones.teacher);
   rows.setDriver(phones.student.d ?? phones.teacher.d);
+  // The phone's clock at the start: nav-log reads only this run's [Nav] lines.
+  try {
+    navSince = Number(adbOf(phones.student)("shell", "date", "+%s").trim()) || null;
+  } catch {
+    navSince = null;
+  }
 
   // ---- setup: both join C
   await chapter("setup", ["student", "teacher"], async () => {
@@ -1152,6 +1215,8 @@ async function main() {
         chat = { reply: await chatMessage(phones.student, CHAT_ANSWER, 180000), seconds: secs(t0) };
         chat.suggestion = await waitForTestId(phones.student.d, "AgentChatSuggestion", 60000).then(() => true, () => false);
         chat.suggestionText = await said(phones.student.d, "AgentChatSuggestionText");
+        // Where the card and the reply are drawn, from one source (ux-suggestion-after-reply, #1758).
+        if (chat.suggestion) chat.order = suggestionOrderOf(await page(phones.student), CHAT_ANSWER, SUGGESTION);
       } catch (err) {
         chat = { error: firstLine(err) };
       }
@@ -1173,6 +1238,7 @@ async function main() {
       return { ok: /refused/.test(line) && !onPhone, detail: `${line ? line.slice(line.indexOf("hidden reply probe:"), line.indexOf("hidden reply probe:") + 200) : "no probe line in the stand-in's log"} · on the phone: ${onPhone ? "SHOWN" : "not shown"}` };
     }, { skip: process.env.CLASSROOM_PROBE_HIDDEN_REPLY === "1" ? undefined : "probe off (CLASSROOM_PROBE_HIDDEN_REPLY is not 1)" });
     await row("chat-suggestion", () => ({ ok: Boolean(chat?.suggestion) && chat?.suggestionText === SUGGESTION, detail: chat?.error ?? `card ${chat?.suggestion} · text "${chat?.suggestionText ?? ""}"` }));
+    await row("ux-suggestion-after-reply", () => (chat?.error ? { ok: false, detail: chat.error } : suggestionAfterReplyVerdict(chat?.order)));
     await row("chat-note-added", async () => {
       await tapTestId(phones.student.d, "AgentChatSuggestionAdd", 15000);
       let outcome = null;
@@ -1209,7 +1275,8 @@ async function main() {
       const flowNeeded = legBlock(`${k}-ask`, legRows) === null && (k === "lincoln" || rows.outcome("hcp-management-client") !== "FAIL");
       if (flowNeeded) {
         try {
-          v = await visitSchool(school);
+          // Riverside's code goes in through AI agents' own scanner (#1760); Lincoln's through the home scanner, the control.
+          v = await visitSchool(school, { via: k === "riverside" ? "agents" : "home" });
         } catch (err) {
           v.error = firstLine(err);
         } finally {
@@ -1221,6 +1288,7 @@ async function main() {
         ok: v.askShown === "VtaAsk" && String(v.askTitle ?? "").includes(school.name) && Boolean(v.onlyAddress) && !isAsking(v.waiting?.state ?? { phase: "asking", link: "x" }),
         detail: v.error ?? `code ${isAsking(v.asking?.state) ? "shown" : siteSummary(v.asking?.state)} · "${v.askTitle ?? v.askShown}" · "${v.onlyAddress ?? ""}" · after Yes: ${v.nameStep ?? "-"}${v.labelTitle ? ` "${v.labelTitle}"` : ""} · site ${siteSummary(v.waiting?.state)}`,
       }));
+      if (k === "riverside") await row("ux-scanner-routes-ask", () => scannerRoutesAskVerdict(v.scan, ctx.schools.lincoln?.askShown));
       if (k === "lincoln")
         // The verdict is the request's route alone; what the MC chapter did is said beside it (mcNote).
         await row("hcp-management-client", () =>
@@ -1282,6 +1350,25 @@ async function main() {
         });
     });
   }
+
+  // ---- UX: what the two visits showed (#1760), and Requests after them (#1759)
+  await chapter("UX", ["student"], async () => {
+    rows.setDriver(phones.student.d);
+    const visits = ["lincoln", "riverside"].map((k) => ctx.schools[k]).filter(Boolean);
+    await row("ux-no-name-step", () =>
+      noNameStepVerdict(visits.map((v) => ({ school: v.school, reachedYes: v.yesTapped === true, nameStep: v.nameStep ?? null, numberAsked: v.number?.asked === true }))),
+    );
+    await row("ux-approve-claim-line", () =>
+      approveClaimLineVerdict(visits.map((v) => ({ school: v.school, shown: Boolean(v.approve?.shown), title: v.approve?.text ?? "", unchecked: v.unchecked ?? "" }))),
+    );
+    await row("ux-requests-rows", async () => {
+      const read = await readRequests(phones.student);
+      console.log(`REQUESTS_ROWS ${read.length} row(s)${read.map((r) => ` · ${r.id.replace(/_.*$/, "")} "${r.words.join(" | ").slice(0, 160)}"`).join("")}`);
+      return requestsRowsVerdict(read, Object.values(SCHOOLS).map((s) => ({ name: s.name, approved: passed(`${s.key}-approve`) })));
+    });
+    // The [Nav] lines so far: the Approve screens were shown in CH3 and CH4, and a long run can roll them out of logcat.
+    noteNavLines(phones.student);
+  });
 
   // ---- CH5 The class room
   await chapter("CH5", ["student", "teacher"], async () => {
@@ -1590,6 +1677,67 @@ async function main() {
       return { ok: (got.state.reads ?? 0) > (before.reads ?? 0) && hasRead(got.state), detail: `reads ${before.reads ?? 0} → ${got.state.reads ?? 0} after ${got.seconds} s · ${siteSummary(got.state)}` };
     });
   });
+
+  // ---- #1756: the screens the student phone logged in this run, read from logcat at the end
+  await row("nav-log", () => {
+    const error = noteNavLines(phones.student);
+    if (error && !navSeen.size) return { ok: false, detail: `logcat not read: ${error}` };
+    const v = navLogVerdict(navLinesOf([...navSeen].join("\n"), navSince));
+    console.log(`NAV_LOG student ${v.screens.length ? `screens: ${v.screens.join(" | ")}` : "no [Nav] line"}`);
+    return { ok: v.ok, detail: `${v.detail}${navSince === null ? " · every line in logcat (the phone's clock was not read)" : ""}` };
+  });
+}
+
+/**
+ * #1756's [Nav] lines on the student phone (`[Nav] <Stack> › <Screen>`), read from logcat (`-v epoch`, so nav-log
+ * keeps only the lines since `navSince`, this run's start on the phone's clock) and kept, each logcat line once: read
+ * after the school visits and again at the end. Resolves to the error's first line when logcat could not be read.
+ */
+const navSeen = new Set();
+let navSince = null;
+function noteNavLines(phone) {
+  try {
+    for (const l of adbOf(phone)("logcat", "-d", "-v", "epoch", "-e", "\\[Nav\\]").split("\n")) if (/\[Nav\] /.test(l)) navSeen.add(l.trim());
+    return null;
+  } catch (e) {
+    return firstLine(e);
+  }
+}
+
+/**
+ * Requests, opened as a person opens it with nothing waiting: My VTA, then Your agent's Requests row
+ * (AgentRequestsRow; AI agents' own Requests row shows only while something waits). Its rows (requestRowsOf) read once
+ * its list has loaded, then with the earlier ones scrolled into view and after a few scrolls on, merged by id. Then
+ * Back out of Requests (only when it opened: Back on My VTA's own screen would leave the tab), and the home tabs.
+ */
+async function readRequests(phone) {
+  const d = phone.d;
+  let opened = false;
+  try {
+    await openMyVta(d, 30000);
+    await scrollToTestId(d, "AgentRequestsRow", 8).catch(() => undefined);
+    await tapTestId(d, "AgentRequestsRow", 15000);
+    await waitForTestId(d, "Requests", 30000);
+    opened = true;
+    let xml = "";
+    for (const until = Date.now() + 30000; Date.now() < until; await sleep(1000)) {
+      xml = await page(phone);
+      if (!xml.includes('id/RequestsLoading"')) break;
+    }
+    const reads = [requestRowsOf(xml)];
+    const scrollable = "new UiScrollable(new UiSelector().scrollable(true))";
+    await d.$(`android=${scrollable}.scrollIntoView(new UiSelector().resourceId(${JSON.stringify(`${P}RequestsEarlier`)}))`).catch(() => undefined);
+    reads.push(requestRowsOf(await page(phone)));
+    for (let i = 0; i < 3; i++) {
+      await d.$(`android=${scrollable}.scrollForward()`).catch(() => undefined);
+      reads.push(requestRowsOf(await page(phone)));
+    }
+    await shot(d, "classroom-requests").catch(() => undefined);
+    return mergeRows(...reads);
+  } finally {
+    if (opened) await d.back().catch(() => undefined);
+    await tapTestId(d, "Contacts", 15000).catch(() => undefined);
+  }
 }
 
 /** The driver's own cleanup on the phones and the Tutor (the leg's fin() does the community, the keys and the devices). */

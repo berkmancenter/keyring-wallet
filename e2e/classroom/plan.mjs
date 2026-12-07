@@ -36,7 +36,8 @@ export const LEG_ROWS = Object.freeze(["link-student", "link-teacher"]);
 /**
  * The driver's rows, in the order they run, with what each needs (a row SKIPs when a need did not pass). The chapters
  * follow the demo video (CH1 to CH6), then what fork.14 adds beyond it, then CH7 (Tutor's model switched to codex)
- * before CH6.
+ * before CH6. The ux-* rows and nav-log check the app's UX fixes (#1756, #1758–#1760) on the same run; on a build
+ * without them each FAILs with its reason, and the visits still go on as before.
  */
 export const ROWS = Object.freeze([
   // Setup: both join C; the student's VTA must route a school's request to the phone.
@@ -61,6 +62,8 @@ export const ROWS = Object.freeze([
   ["chat-turn-tools", ["chat-reply"]],
   ["chat-hidden-reply-refused", ["chat-reply"]],
   ["chat-suggestion", ["chat-daemon-up"]],
+  // #1758: the card below the reply it came with.
+  ["ux-suggestion-after-reply", ["chat-suggestion"]],
   ["chat-note-added", ["chat-suggestion"]],
   ["profile-note-listed", ["chat-note-added"]],
   ["profile-note-direct", ["link-student"]],
@@ -78,6 +81,8 @@ export const ROWS = Object.freeze([
   ["lincoln-what-it-saw", ["lincoln-read"]],
   // CH4 Riverside STEM Academy (its own time limit).
   ["riverside-ask", ["hcp-management-client"]],
+  // #1760: Riverside's code goes in through AI agents' own scanner (Lincoln's through the home scanner, the control).
+  ["ux-scanner-routes-ask", ["hcp-management-client"]],
   ["riverside-number", ["riverside-ask"]],
   ["riverside-approve-screen", ["riverside-number"]],
   ["riverside-time-limit", ["riverside-approve-screen"]],
@@ -89,6 +94,10 @@ export const ROWS = Object.freeze([
   ["riverside-form-submit", ["riverside-form-filled"]],
   ["riverside-what-it-saw", ["riverside-read"]],
   ["await-fetch", ["riverside-ask"]],
+  // UX: what the two visits showed (#1760), and Requests after them (#1759).
+  ["ux-no-name-step", ["lincoln-ask"]],
+  ["ux-approve-claim-line", ["lincoln-approve-screen"]],
+  ["ux-requests-rows", ["lincoln-approve", "riverside-approve"]],
   // CH5 The class room in C; both personas curators.
   ["room-created", ["join-student", "join-teacher"]],
   ["curator-teacher", ["room-created"]],
@@ -125,6 +134,8 @@ export const ROWS = Object.freeze([
   ["span-revoke-told", ["lincoln-told"]],
   ["lincoln-read-again-not-sent", ["lincoln-ended"]],
   ["riverside-still-reads", ["riverside-read", "revoke-lincoln"]],
+  // #1756: the screens the student phone logged, read from logcat at the end.
+  ["nav-log", ["link-student"]],
 ]);
 
 export const ROW_NAMES = Object.freeze(ROWS.map(([n]) => n));
@@ -232,7 +243,17 @@ export function elementsOf(xml) {
     }
     const a = {};
     for (const [, k, v] of attrs.matchAll(ATTR)) a[k] = decode(v);
-    out.push({ depth, id: String(a["resource-id"] ?? "").replace(/^.*:id\//, ""), text: a.text ?? "", desc: a["content-desc"] ?? "", cls: a.class ?? tag });
+    // Where it is drawn: `bounds="[x1,y1][x2,y2]"` (UiAutomator2 gives every node one); null where a source has none.
+    const b = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/.exec(a.bounds ?? "");
+    out.push({
+      depth,
+      id: String(a["resource-id"] ?? "").replace(/^.*:id\//, ""),
+      text: a.text ?? "",
+      desc: a["content-desc"] ?? "",
+      cls: a.class ?? tag,
+      top: b ? Number(b[2]) : null,
+      bottom: b ? Number(b[4]) : null,
+    });
     if (!selfClose) depth++;
   }
   return out;
@@ -291,7 +312,10 @@ export function postsWith(posts, body, name) {
  * The HCP Approve screen read from one page source, so Approve is tapped at once after it (the code expires): its
  * title ("Let “<site>” read your profile?", the header text under HcpApprove), and its three lines. Each line is an
  * accessible View (HcpApproveView.tsx), so its words are its content-desc (React Native's description from its
- * children) or, failing that, the texts under it. `{ shown, title, wants, reads, until }`, "" for a line not drawn.
+ * children) or, failing that, the texts under it. `{ shown, title, wants, reads, until, unchecked }`, "" for a line not
+ * drawn. `unchecked`: the line #1760 draws above Approve when the code gave the name (HcpConnectScreen.tsx,
+ * HcpConnectNameUnverified: {@link READER_NAME_UNCHECKED}), read only where the Approve screen is; an older build draws
+ * that id only on its name step, never here.
  */
 export function approveScreenOf(xml) {
   const lineOf = (id) => {
@@ -308,11 +332,207 @@ export function approveScreenOf(xml) {
     wants: lineOf("HcpApproveWants"),
     reads: lineOf("HcpApproveReads"),
     until: lineOf("HcpApproveUntil"),
+    unchecked: shown ? lineOf("HcpConnectNameUnverified") : "",
   };
 }
 
 /** The agent chat's messages (AgentChatMessage: content-desc "<text>, <time>[, <delivery>]") on a page. */
 export const chatMessagesIn = (xml) => elementsOf(xml).filter((e) => e.id === "AgentChatMessage").map((e) => e.desc);
+
+/** The words of `els[i]` and of every node under it, in order, each once: descriptions and texts, icon glyphs out. */
+function wordsAt(els, i) {
+  const out = [];
+  const add = (s) => {
+    const w = plain(s);
+    if (w && !out.includes(w)) out.push(w);
+  };
+  add(els[i].desc);
+  add(els[i].text);
+  for (let j = i + 1; j < els.length && els[j].depth > els[i].depth; j++) {
+    add(els[j].desc);
+    add(els[j].text);
+  }
+  return out;
+}
+
+/** The words drawn under testID `id` on a page (the first such node), or [] where it is not drawn. */
+export function wordsUnder(xml, id) {
+  const els = elementsOf(xml);
+  const i = els.findIndex((e) => e.id === id);
+  return i < 0 ? [] : wordsAt(els, i);
+}
+
+// ---------------------------------------------------------------- the UX fixes (#1756, #1758, #1759, #1760)
+
+/**
+ * The line said of a name a code gave (en.json ConnectedAgents.ReaderNameUnchecked, the reader row's words), which
+ * #1760 draws above Approve (HcpConnectScreen.tsx, testID HcpConnectNameUnverified).
+ */
+export const READER_NAME_UNCHECKED = "Its name isn't checked. Anyone can type any name.";
+/** What the base connect says of a code that is not a pairing code (ConnectedAgents.FailNotAPairingCode). */
+export const NOT_A_PAIRING_CODE = "This isn't a code for connecting an agent.";
+/** The name step's screens, which #1760 removes where the code gave a name: "Connect “<name>”", and "Name this site". */
+export const NAME_STEP_IDS = Object.freeze(["HcpConnectLabel", "HcpConnectName"]);
+/** The route the Approve screen is drawn on (navigators.ts Screens.HcpConnect): the name #1756's [Nav] lines give it. */
+export const APPROVE_ROUTE = "Connect an agent (HCP)";
+
+const quoted = (s, n = 120) => `"${String(s ?? "").slice(0, n)}"`;
+
+/**
+ * ux-no-name-step (#1760): after Yes on a school's "send you a request?", no name step showed before the number.
+ * `visits`: each `{ school, reachedYes, nameStep, numberAsked }`, where `nameStep` is the first screen the visit saw
+ * after Yes (a name step's, the number's, a result, a failure; null when none showed in its wait) and `numberAsked`
+ * whether the number step then showed. An older build's name step is answered by the visit (Continue, or the name
+ * typed), so the number still comes: the name step itself fails the row. A visit that never reached Yes is said, not
+ * judged.
+ */
+export function noNameStepVerdict(visits) {
+  const all = visits ?? [];
+  const judged = all.filter((v) => v?.reachedYes);
+  const said = (v) =>
+    !v?.reachedYes
+      ? "Yes not reached"
+      : NAME_STEP_IDS.includes(v.nameStep)
+        ? `${v.nameStep} shown after Yes (a name step)`
+        : `${v.nameStep ?? "nothing in 90 s"} after Yes, the number ${v.numberAsked ? "asked" : "NOT asked"}`;
+  const ok = judged.length > 0 && judged.every((v) => !NAME_STEP_IDS.includes(v.nameStep) && v.numberAsked === true);
+  return { ok, detail: judged.length ? all.map((v) => `${v?.school ?? "?"}: ${said(v)}`).join(" · ") : "no visit reached Yes" };
+}
+
+/**
+ * ux-approve-claim-line (#1760): each school's Approve screen (approveScreenOf, the one source read before the tap) is
+ * titled with the school's name and shows the line that the name is not checked, in the reader row's words
+ * ({@link READER_NAME_UNCHECKED}). `visits`: each `{ school, shown, title, unchecked }`; a school whose Approve screen
+ * never showed is said, not judged.
+ */
+export function approveClaimLineVerdict(visits) {
+  const all = visits ?? [];
+  const judged = all.filter((v) => v?.shown);
+  const named = (v) => String(v.title ?? "").includes(v.school);
+  const lined = (v) => v.unchecked === READER_NAME_UNCHECKED;
+  const said = (v) =>
+    !v?.shown
+      ? "no Approve screen"
+      : `${named(v) ? "titled with its name" : `title ${quoted(v.title)}`} · ${lined(v) ? "the unchecked line shown" : v.unchecked ? `line ${quoted(v.unchecked)}` : "NO unchecked line"}`;
+  return { ok: judged.length > 0 && judged.every((v) => named(v) && lined(v)), detail: judged.length ? all.map((v) => `${v?.school ?? "?"}: ${said(v)}`).join(" · ") : "no Approve screen read" };
+}
+
+/**
+ * ux-scanner-routes-ask (#1760): Riverside's code, pasted in AI agents' own scanner ("Connect an agent"), opens the
+ * screen the main scanner opens for it ("Which VTA?": VtaAsk, or its result on the same screen), not the base path's
+ * "This isn't a code for connecting an agent". `scan`: `{ at, words, error, fellBack, homeAt }`: the screen that paste
+ * reached, the words drawn there when it was not VtaAsk, and, when the visit went on from the home scanner instead,
+ * what that showed. `lincolnAt`: what Lincoln's home paste showed, the control.
+ */
+export function scannerRoutesAskVerdict(scan, lincolnAt) {
+  const control = ` · Lincoln from the home scanner: ${lincolnAt ?? "not run"}`;
+  if (!scan) return { ok: false, detail: `not run: the site gave no code to paste${control}` };
+  const ok = scan.at === "VtaAsk" || scan.at === "VtaAskResult";
+  const words = (scan.words ?? []).join(" | ");
+  const refused = words.includes(NOT_A_PAIRING_CODE);
+  const reached = scan.error ? `the paste failed: ${scan.error}` : `AI agents' scanner → ${scan.at ?? "nothing in 60 s"}`;
+  return {
+    ok,
+    detail: `${reached}${ok ? "" : `${refused ? " (the base path's \"not a code for connecting an agent\")" : ""}${words ? ` ${quoted(words, 160)}` : ""}`}${scan.fellBack ? ` · the visit went on from the home scanner: ${scan.homeAt ?? "nothing"}` : ""}${control}`,
+  };
+}
+
+/**
+ * Where the agent's reply and the suggestion card are drawn in the agent chat, from one page source: the
+ * AgentChatMessage whose words start with `reply` (the lowest, if several) and the AgentChatSuggestion card (the one
+ * holding `suggestion`, else the first), each `{ top, bottom }`, or null where it is not on the page. By place on the
+ * screen, never by the source's order: GiftedChat's list is inverted, so the source lists the newest first.
+ */
+export function suggestionOrderOf(xml, reply, suggestion) {
+  const els = elementsOf(xml);
+  const replies = els.filter((e) => e.id === "AgentChatMessage" && e.desc.startsWith(reply)).sort((a, b) => (b.top ?? 0) - (a.top ?? 0));
+  const cards = els.map((e, i) => ({ e, i })).filter(({ e }) => e.id === "AgentChatSuggestion");
+  const card = (suggestion && cards.find(({ i }) => wordsAt(els, i).some((w) => w.includes(suggestion)))) || cards[0];
+  const at = (e) => (e ? { top: e.top, bottom: e.bottom } : null);
+  return { reply: at(replies[0]), card: at(card?.e) };
+}
+
+/** ux-suggestion-after-reply (#1758): the suggestion card is drawn below the agent's reply it came with. */
+export function suggestionAfterReplyVerdict(order) {
+  const { reply, card } = order ?? {};
+  if (!reply || !card) return { ok: false, detail: [reply ? null : "the reply is not on the page", card ? null : "the suggestion card is not on the page"].filter(Boolean).join(" · ") };
+  if (reply.top === null || card.top === null) return { ok: false, detail: "the page source gives no bounds" };
+  const ok = card.top > reply.top;
+  return { ok, detail: `the reply at y ${reply.top}–${reply.bottom}, the card at y ${card.top}–${card.bottom}: the card ${ok ? "below" : "ABOVE"} the reply` };
+}
+
+/**
+ * Requests' rows on a page (VtaRequests.tsx), each `{ id, words }`: a memory-access request's card, waiting or decided
+ * (#1759: `MemoryAccessRequest_<handle>`, `MemoryAccessRequestDone_<handle>`), or an older build's card for any
+ * request (RequestCard: `AgentApprovalCard_<handle>`). The words are every description and text under it: #1759's
+ * decided card is one accessible View whose description says it all ("<name>, Website, …, Approved").
+ */
+export function requestRowsOf(xml) {
+  const els = elementsOf(xml);
+  const out = [];
+  els.forEach((e, i) => {
+    if (/^(MemoryAccessRequest_|MemoryAccessRequestDone_|AgentApprovalCard_)/.test(e.id)) out.push({ id: e.id, words: wordsAt(els, i) });
+  });
+  return out;
+}
+
+/** Rows read from several sources (the screen scrolled between them), each once by id: the read with the most words. */
+export function mergeRows(...lists) {
+  const by = new Map();
+  for (const r of lists.flat()) if (!by.has(r.id) || by.get(r.id).words.length < r.words.length) by.set(r.id, r);
+  return [...by.values()];
+}
+
+const REFUSED_WORD = /\b(Declined|Denied)\b/;
+
+/**
+ * ux-requests-rows (#1759): after both visits, Requests' rows for the two schools, both approved. Each approved school
+ * has a row that names it (the name this phone kept for its connection, never "Agent …" and the end of a key), and no
+ * such row says "Declined" (MyAgent.Denied's words) or "Denied". `schools`: each `{ name, approved }`; a school not
+ * approved is not judged. Every row's words are said, as evidence.
+ */
+export function requestsRowsVerdict(rows, schools) {
+  const all = rows ?? [];
+  const judged = (schools ?? []).filter((s) => s?.approved);
+  const each = judged.map((s) => {
+    const mine = all.filter((r) => r.words.some((w) => w.includes(s.name)));
+    return { s, mine, refused: mine.filter((r) => r.words.some((w) => REFUSED_WORD.test(w))) };
+  });
+  const ok = judged.length > 0 && each.every((x) => x.mine.length > 0 && x.refused.length === 0);
+  const perSchool = each.map((x) => `${x.s.name}: ${x.mine.length ? `${x.mine.length} row(s)${x.refused.length ? `, ${x.refused.length} saying Declined/Denied` : ""}` : "no row names it"}`);
+  const refusedAll = all.filter((r) => r.words.some((w) => REFUSED_WORD.test(w))).length;
+  const evidence = all.map((r) => quoted(r.words.join(" | "), 140)).join(" ; ");
+  return { ok, detail: `${judged.length ? perSchool.join(" · ") : "no school approved"} · ${all.length} row(s) read${refusedAll ? `, ${refusedAll} saying Declined/Denied` : ""}${evidence ? `: ${evidence}` : ""}` };
+}
+
+/**
+ * The screen labels of #1756's [Nav] lines (navLog.ts: `[Nav] <Stack> › <Screen>`) in a logcat dump, in order. With
+ * `since` (seconds on the phone's clock), a line `logcat -v epoch` stamped earlier is left out: an earlier run's.
+ */
+export function navLinesOf(text, since = null) {
+  const out = [];
+  for (const l of String(text ?? "").split("\n")) {
+    const label = /\[Nav\] (.+?)\s*$/.exec(l)?.[1];
+    if (!label) continue;
+    const at = Number(/^\s*(\d+\.\d+)\s/.exec(l)?.[1] ?? NaN);
+    if (since !== null && Number.isFinite(at) && at < since) continue;
+    out.push(label);
+  }
+  return out;
+}
+
+/**
+ * nav-log (#1756): the student phone logged the screens it showed, the Approve screen's route among them. `labels`:
+ * {@link navLinesOf}'s. Route names only, as the app writes them: the detail says how many lines and which screens.
+ */
+export function navLogVerdict(labels, route = APPROVE_ROUTE) {
+  const lines = labels ?? [];
+  const screens = [...new Set(lines)];
+  const isRoute = (s) => s === route || s.endsWith(` › ${route}`);
+  const has = screens.some(isRoute);
+  if (!lines.length) return { ok: false, detail: "no [Nav] line in logcat (a build without the screen log, #1756)", screens };
+  return { ok: has, detail: `${lines.length} [Nav] line(s) · ${screens.length} screen(s): ${screens.join(" | ").slice(0, 600)} · the Approve screen's route "${route}" ${has ? "logged" : "NOT logged"}`, screens };
+}
 
 // ---------------------------------------------------------------- the Management Client card (MC, PR #1749)
 
