@@ -87,10 +87,15 @@ export const WHAT_IT_SAW_ICONS: Record<WhatItSawRow['key'], string> = {
   WhatItSawNotTold: 'bell-off-outline',
 }
 
-/** The hint under a read that looks the same as another: "Read 1 of 2 · 3 notes". Undefined for any other row. */
+/**
+ * The hint under a read that looks the same as another: "Same minute: read 1 of 2 · 3 notes read". Undefined for any
+ * other row. `separator` joins its two parts: the middle dot on screen, but a comma in the spoken label, which a screen
+ * reader would otherwise say as "middle dot".
+ */
 export function whatItSawClashHint(
   row: WhatItSawRow,
-  words: (line: Parameters<typeof hcpWhatItSawText>[0]) => string
+  words: (line: Parameters<typeof hcpWhatItSawText>[0]) => string,
+  separator = ' \u00B7 '
 ): string | undefined {
   if (!('clash' in row) || row.clash === undefined) return undefined
   const { n, of, noteCount } = row.clash
@@ -100,7 +105,7 @@ export function whatItSawClashHint(
     noteCount === 1
       ? words({ key: 'WhatItSawNotesOne' })
       : words({ key: 'WhatItSawNotesMany', params: { count: noteCount } })
-  return `${nth} \u00B7 ${notes}`
+  return `${nth}${separator}${notes}`
 }
 
 /** The time parameters of every line of the view: each is an ISO-8601 instant the screen formats. */
@@ -289,8 +294,10 @@ const HcpWhatItSawView: React.FC<HcpWhatItSawViewProps> = ({ view, formatTime, o
             {view.rows.map((row, i) => {
               const hint = whatItSawClashHint(row, words)
               const text = words(row)
-              // The row said aloud with its hint, so two reads that look the same sound different too.
-              const label = hint ? `${text}. ${hint}` : text
+              // The row said aloud with its hint, so two reads that look the same sound different too. The hint's dot
+              // becomes a comma here: a screen reader says a middle dot aloud.
+              const spokenHint = hint ? whatItSawClashHint(row, words, ', ') : undefined
+              const label = spokenHint ? `${text}. ${spokenHint}` : text
               const rowBody = (
                 <View style={styles.rowTexts}>
                   <ThemedText style={styles.rowText}>{text}</ThemedText>
