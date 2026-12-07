@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement, the Keyring maintainers, privately: send a direct message to a maintainer on Signal (reach us through the [Keyring testers group](https://signal.group/#CjQKIEFrPntxzJWIqaymoPmBakVxfBcsiY8Hk4eVZzSZ44t8EhBTm3UCPt5SUSq6Z_H6H2eK)), or use GitHub's **Report content** option on the issue or comment. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement, the Keyring maintainers, privately, using GitHub's **Report content** option on the issue or comment. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

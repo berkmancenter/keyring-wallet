@@ -37,7 +37,7 @@ specifications.
 > builds. See [issues](https://github.com/berkmancenter/keyring-wallet/issues).
 
 **Getting the app.** Keyring is available only as a test build. It has no
-public store listing.
+public store listing, and access is by invitation from the maintainers.
 
 ## Talk to us
 
@@ -421,8 +421,7 @@ We welcome issues and pull requests. Please read
 [Code of Conduct](CODE_OF_CONDUCT.md) first.
 
 - **Report a problem or ask for a feature** with the
-  [issue forms](https://github.com/berkmancenter/keyring-wallet/issues/new/choose),
-  or see [Talk to us](#talk-to-us).
+  [issue forms](https://github.com/berkmancenter/keyring-wallet/issues/new/choose).
 - **Security problems:** report them
   [privately](https://github.com/berkmancenter/keyring-wallet/security/advisories/new),
   not in a public issue.
