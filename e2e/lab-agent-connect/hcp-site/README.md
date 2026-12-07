@@ -51,9 +51,26 @@ Set any `SCHOOL_*` and the site becomes a fictional school's enrollment form (`s
 
 1. **Fill with Keyring** starts the one scan.
 2. Once the person approves, the form fills from what the site read of their profile. Each field shows the note it came from.
-3. **Submit application** (`POST /submit`) is accepted only while access lasts, and only when every field has a value. Nothing is sent anywhere.
+   A field the profile does not fill says "Not in your profile — type it".
+3. **Submit application** (`POST /submit`) is accepted only while access lasts, and only when every field has a value
+   (the browser holds Submit until then, and the server refuses an empty field too). Nothing is sent anywhere.
+4. After access ends, **Ask to read again** (`POST /ask-again-phone`) asks the last visit's VTA again with no scan: the
+   request goes straight to the person's phone, and the page shows the number. `POST /ask-again` still records a
+   question as not asked, as before.
 
-`/state.json` gives the form as `fields` (`{ name, label, value, source }`) and the last Submit as `submitted` (`{ accepted, at, why?, fields }`). The page still says "Test site, not OAuth" and that its data is made up.
+**Who fills the form.** By default the rules in `school.mjs` (`fill`): labelled notes ("Name: Sam Rivera."), plain
+sentences ("Maya is a 10th-grade student."), and first-person notes ("My name is Sam Rivera. I take Algebra II (A) and
+Biology (B+). I won first place at the regional science fair."). With `ANTHROPIC_API_KEY` set, a Claude model reads the
+notes into the form instead (`model-fill.mjs`, `SCHOOL_FILL_MODEL`, default `claude-haiku-5-5`), once per set of notes
+read. A value from the model is kept only when its source is one of the notes, word for word; anything else, and any
+error, refusal or timeout, falls back to the rules. The key comes from the environment only: it is never logged, never
+written, never shown, and the agent's CLI is started without it. Without the key nothing is loaded and nothing is sent.
+
+`/state.json` gives the form as `fields` (`{ name, label, value, source, by }`, `by` being `rules`, `model` or, after a
+Submit, `typed`), the form's `by`, `ai` (a model is set up), `filling` (the model is reading the notes now; the page
+says "Filling in your form…" until it is done), `askedAgain`, and the last Submit as `submitted` (`{ accepted, at,
+why?, fields }`). A value the rules give is always found inside its note; a model's may be worded differently, and
+only its source is a note word for word. The page still says "Test site, not OAuth" and that its data is made up.
 
 | Setting | What |
 | --- | --- |
@@ -63,6 +80,7 @@ Set any `SCHOOL_*` and the site becomes a fictional school's enrollment form (`s
 | `SCHOOL_FIELDS` | the form's fields: name, grade, courses, activities, awards (default name,grade,courses) |
 | `SCHOOL_PROGRAM`, `SCHOOL_INITIALS`, `SCHOOL_COLOR`, `SCHOOL_ACCENT`, `SCHOOL_TOWN` | its look |
 | `HCP_SITE_FROM_SITE=1` | the code carries the site marker (`--from-site`) |
+| `ANTHROPIC_API_KEY`, `SCHOOL_FILL_MODEL` | a Claude model fills the form (above); the optional `@anthropic-ai/sdk` in `e2e/package.json` (`cd e2e && npm ci`) |
 
 e2e/gate/legs/classroom.sh starts two schools this way, with the video's settings.
 
@@ -89,8 +107,9 @@ e2e/gate/legs/classroom.sh starts two schools this way, with the video's setting
 ## Tests
 
 ```sh
-node --test e2e/lab-agent-connect/hcp-site/hcp-site.test.mjs
+node --test e2e/lab-agent-connect/hcp-site/
 ```
 
-The tests use a fake CLI (`testing/fake-cli.mjs`) in a temporary home folder. They need no network and no packages
-beyond Node's own, and they run in the quality job with every other `*.test.mjs` under `e2e/`.
+The tests use a fake CLI (`testing/fake-cli.mjs`) in a temporary home folder, and a fake model
+(`school-fill.test.mjs`). They need no network and no packages beyond Node's own (the Anthropic SDK is never loaded),
+and they run in the quality job with every other `*.test.mjs` under `e2e/`.

@@ -140,13 +140,17 @@ ${body(s)}
 
 const hhmm = (iso) => (iso ? `${new Date(iso).toISOString().slice(11, 16)} UTC` : "unknown");
 
-/** The enrollment form: each field, its value and the note it came from; Submit only once it is filled. */
+/**
+ * The enrollment form: each field, its value and the note it came from; Submit only once it is filled. A field the
+ * profile did not fill asks to be typed, and the browser holds Submit until every field has a value (POST /submit
+ * refuses an empty one as well).
+ */
 function schoolForm(s, filled) {
   const fields = s.fields ?? [];
   const rows = fields
     .map(
       (f) => `<label class="field${f.value ? " filled" : ""}"><span>${esc(f.label)}</span>
-<input type="text" name="${esc(f.name)}" value="${esc(f.value)}" ${filled ? "" : "disabled"} placeholder="${filled ? "Not in your profile: type it" : "-"}">
+<input type="text" name="${esc(f.name)}" value="${esc(f.value)}" ${filled ? "required" : "disabled"} placeholder="${filled ? "Not in your profile — type it" : "-"}">
 ${f.value ? `<small class="from">From your Keyring profile: “${esc(f.source)}”</small>` : ""}</label>`,
     )
     .join("\n");
@@ -161,8 +165,20 @@ function steps(active) {
   return `<ol class="steps">${names.map((n, i) => `<li class="${i < active ? "done" : i === active ? "now" : ""}">${esc(n)}</li>`).join("")}</ol>`;
 }
 
+/** "Ask to read again": no scan, the request went straight to the person's phone. */
+function askedAgainCard(s) {
+  return `${steps(1)}
+<section class="card">
+<h2>Request sent to your phone</h2>
+<p>We asked to read your profile again. Open <b>Keyring</b>: the request is waiting for you.</p>
+<p>If it asks for a number, type:</p><p class="number">${esc(s.matchNumber ?? "····")}</p>
+<p class="muted">Waiting for your approval…</p>
+</section>`;
+}
+
 function schoolBody(s, school) {
   const name = school.name;
+  if (s.askedAgain && ["starting", "asking", "waiting"].includes(s.phase)) return askedAgainCard(s);
   switch (s.phase) {
     case "idle": {
       const error = s.error ? `<p class="error">${esc(s.error)}</p>` : "";
@@ -198,7 +214,8 @@ ${error}
 <p class="muted">Waiting for your approval…</p>
 </section>`;
     case "approved": {
-      const reading = (s.answers ?? []).length === 0;
+      // "Filling in your form…" until the first answers, and, with a model, while it reads them.
+      const reading = (s.answers ?? []).length === 0 || Boolean(s.filling);
       const sent = s.submitted;
       const texts = [...new Set((s.answers ?? []).flatMap((a) => a.texts ?? []))];
       return `${steps(sent?.accepted ? 4 : reading ? 2 : 3)}
@@ -210,6 +227,7 @@ ${
     ? `<div class="done"><b>Application received.</b> Thank you. The Admissions Office will be in touch. <span class="muted">(Test site: nothing was sent anywhere.)</span></div>`
     : `${schoolForm(s, !reading)}${sent && !sent.accepted ? `<p class="error">${esc(sent.why)}</p>` : ""}`
 }
+${s.ai ? `<p class="muted ai">This school uses an AI model to read the notes you share into this form; check each answer before you submit.</p>` : ""}
 <details class="receipt"><summary>What we read from your profile${s.reads ? ` (${s.reads} ${s.reads === 1 ? "read" : "reads"}, last at ${esc(hhmm(s.lastReadAt))})` : ""}</summary>
 <ul>${texts.map((t) => `<li>${esc(t)}</li>`).join("") || "<li class=muted>Nothing yet.</li>"}</ul>
 <p class="muted">We read only while your approval lasts. You can see the same list in Keyring, and end our access there at any time.</p>
@@ -224,7 +242,8 @@ ${
 <h2>${s.ended?.reason === "revoked" ? `You ended ${esc(name)}'s access` : "Our connection to your profile stopped"}</h2>
 <p><b>${esc(name)} can no longer read your profile.</b> To read it again we would have to ask you, and you would have to approve.</p>
 <p class="muted">What you already submitted stays with our Admissions Office, like any form you hand in.</p>
-<form method="post" action="/ask-again"><button type="submit" class="primary">Read again</button></form>
+<form method="post" action="/ask-again-phone"><button type="submit" class="primary">Ask to read again</button></form>
+<p class="muted">Test site: sends a new request straight to the student's phone. No scan needed, because we know where to send it from last time.</p>
 ${refused ? `<ul>${refused}</ul>` : ""}
 <form method="post" action="/reset"><button type="submit" class="link">Start a new application</button></form>
 </section>`;
@@ -242,7 +261,8 @@ ${refused ? `<ul>${refused}</ul>` : ""}
  * form filled from the profile with each field's source, and Submit. It says it is a test site with made-up data.
  */
 export function schoolPage(s, school) {
-  const pending = ["starting", "asking", "waiting"].includes(s.phase) || (s.phase === "approved" && !(s.answers ?? []).length) || Boolean(s.asking);
+  const pending =
+    ["starting", "asking", "waiting"].includes(s.phase) || (s.phase === "approved" && (!(s.answers ?? []).length || Boolean(s.filling))) || Boolean(s.asking);
   const program = String(school.program);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -279,6 +299,7 @@ main{max-width:62rem;margin:0 auto;padding:1.2rem 16px 3rem}
 .field input{font:inherit;padding:.6rem .7rem;border:1px solid var(--line);border-radius:8px;background:#fafbfc}
 .field.filled input{background:#eef7f1;border-color:#9cc9ad}
 .from{color:#2f7a4e;font-size:.78rem}
+.ai{font-size:.85rem;margin:.2rem 0 .6rem}
 button{font:inherit;cursor:pointer}
 .primary{background:var(--c);color:#fff;border:0;border-radius:8px;padding:.7rem 1.2rem;font-weight:600}
 .primary.big{font-size:1.05rem;padding:.85rem 1.4rem}

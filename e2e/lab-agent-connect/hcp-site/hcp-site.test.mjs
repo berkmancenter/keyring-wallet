@@ -556,7 +556,7 @@ test("school form: Submit is accepted when every field is filled while access la
   assert.deepEqual(ok.fields.map((f) => f.value), ["Sam Rivera", "10th grade", "Algebra II (A), Biology (B+)"]);
   // A field typed over keeps the person's value, its source "typed".
   const typed = submitForm(readSnapshot(), school, { name: "Samuel Rivera" }, now);
-  assert.deepEqual(typed.fields[0], { name: "name", label: "Student's full name", value: "Samuel Rivera", source: "typed" });
+  assert.deepEqual(typed.fields[0], { name: "name", label: "Student's full name", value: "Samuel Rivera", source: "typed", by: "typed" });
   // CONTROLS: a field the profile does not fill, before any read, after the end.
   const missing = submitForm(readSnapshot(["Grade: 10th grade."]), school, {}, now);
   assert.equal(missing.accepted, false);
