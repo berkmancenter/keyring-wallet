@@ -12,8 +12,8 @@
  *     the name is shown (Approve, Done) a line says it is the code's own and not checked
  *     (`ConnectedAgents.ReaderNameUnchecked`, as the reader's row says it). Renaming stays where it was.
  *   - Opened from Requests (`route.params.fromRequests`): the person did not scan anything, so nothing is asked. The
- *     name this phone keeps for that requester ({@link keptReaderName}: an earlier connection made with the scan and
- *     its number, never an `unchecked` or `listed` one), else "Unnamed reader" (`ConnectedAgents.UnnamedReader`:
+ *     name this phone keeps for that requester (`localReaderNames`, as Requests names it: an earlier connection made
+ *     with the scan and its number, never an `unchecked` or `listed` one), else "Unnamed reader" (`ConnectedAgents.UnnamedReader`:
  *     nothing scanned, so not even "site"). A kept name is still only what was typed, so Approve and Done say it is
  *     not checked, as for the code's own. Renaming stays where it was.
  *   - Otherwise the person names it (the name is Keyring's, never the request's; companion finding 6, step 2). What was
@@ -66,6 +66,7 @@ import { isHeldForScan, releaseScanHold, useScanHold } from '../../modules/trust
 import { sanitizeLabel } from '../../modules/trust-tasks/module/triggerLink'
 import { vtaAgent } from '../../modules/trust-tasks/module/vtaAgent'
 import { useMeasuredKeyboardOffset } from '../../modules/trust-tasks/screens/keyboardOffset'
+import { localReaderNames } from '../../modules/trust-tasks/screens/readerNames'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { testIdWithKey } from '../../utils/testable'
 
@@ -103,30 +104,6 @@ export function hcpNamePrefill(label: string | undefined): string | undefined {
   const clean = label === undefined ? undefined : sanitizeLabel(label)?.trim()
   if (!clean || clean.toLowerCase() === HCP_PLUGIN_DEFAULT_LABEL.toLowerCase()) return undefined
   return clean
-}
-
-/**
- * The name this phone keeps for requester key `clientVid`: the newest connection of that key with a name, made with
- * the scan and its number. Never an `unchecked` one (approved from Requests) or a `listed` one (read from the VTA's
- * grant list): their name is the requester's own claim, or an earlier "Unnamed reader". Undefined when none is kept.
- *
- * The same rule as `localReaderNames` (trust-tasks/screens/readerNames.ts, on its way to main separately), so one
- * replaces the other once both have landed.
- */
-export function keptReaderName(
-  connections: ReadonlyArray<{ id: string; name: string; unchecked?: true; listed?: true; approvedAt?: string }>,
-  clientVid: string
-): string | undefined {
-  let kept: { name: string; at: string } | undefined
-  for (const c of connections) {
-    if (c.id !== clientVid) continue
-    if (c.unchecked || c.listed) continue
-    const name = typeof c.name === 'string' ? c.name.trim() : ''
-    if (!name) continue
-    const at = c.approvedAt ?? ''
-    if (!kept || at > kept.at) kept = { name, at }
-  }
-  return kept?.name
 }
 
 /**
@@ -268,8 +245,8 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
   )
 
   // A name not asked for: the code's own, at once; or, from Requests, the one this phone keeps for that requester
-  // (`keptReaderName`), else "Unnamed reader". A store that cannot be read gives the default. `keptName`: a kept name
-  // was used, which is still only what was typed once.
+  // (`localReaderNames`, the rule Requests names it by), else "Unnamed reader". A store that cannot be read gives the
+  // default. `keptName`: a kept name was used, which is still only what was typed once.
   const unnamed = t('ConnectedAgents.UnnamedReader')
   const [keptName, setKeptName] = useState(false)
   useEffect(() => {
@@ -283,7 +260,7 @@ const HcpConnectScreen: React.FC<HcpConnectScreenProps> = ({ navigation, route }
     void store
       .list()
       .then(
-        (connections) => keptReaderName(connections, link.clientVid),
+        (connections) => localReaderNames(connections)[link.clientVid]?.name,
         () => undefined
       )
       .then((kept) => {
