@@ -131,7 +131,9 @@ export type BoundControl = Pick<
  * registered then, or undefined (none registered).
  */
 export type RoomRecordSource = () =>
-  | Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf' | 'memberProfiles' | 'sendRecord' | 'readNote'>
+  | (Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf' | 'memberProfiles'> &
+      // The room reads notice's write and read back. Optional: without them no notice is written (checked at use).
+      Partial<Pick<RoomsService, 'sendRecord' | 'readNote'>>)
   | undefined
 
 /**
@@ -515,7 +517,7 @@ export function connectedAgentsServices(
       newGrantId: () => uuidV4(randomBytes(16)),
       noticeText: words ?? ((w) => (w.state === 'off' ? `${w.owner}'s agent no longer reads messages here.` : '')),
       offerNoticeText: ({ owner: name, agent: agentName }) =>
-        i18n.t('ConnectedAgents.RoomReads.OfferNotice', { owner: name, agent: agentName }),
+        i18n.t('ConnectedAgents.RoomReadOfferNotice', { owner: name, agent: agentName }),
       ownerName: async (row) =>
         owner ?? (await personas()).find((p) => p.did === row.personaDid)?.label ?? row.personaDid,
     }

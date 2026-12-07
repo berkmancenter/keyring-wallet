@@ -42,7 +42,7 @@ describe('RoomReadControls', () => {
   it('says why there is no switch, with no switch', () => {
     const { tree } = draw([agent({ availability: { show: false, why: 'agentNotUpdated' }, labelKeys: [] })])
     expect(tree.queryByTestId(id('RoomReadSwitch'))).toBeNull()
-    expect(tree.getByTestId(id('RoomReadWhy'))).toHaveTextContent('ConnectedAgents.RoomReads.WhyUpdateAgent')
+    expect(tree.getByTestId(id('RoomReadWhy'))).toHaveTextContent('ConnectedAgents.RoomReadWhyUpdateAgent')
   })
 
   it('asks the under-18 question first; a yes turns nothing on', async () => {
@@ -75,17 +75,17 @@ describe('RoomReadControls', () => {
       agent({
         availability: { show: true },
         badge: { state: 'on', endsAt: null },
-        labelKeys: ['ConnectedAgents.RoomReads.LabelAgent'],
+        labelKeys: ['ConnectedAgents.RoomReadLabelAgent'],
       }),
     ])
-    expect(tree.getByTestId(id('RoomReadBadge'))).toHaveTextContent('ConnectedAgents.RoomReads.BadgeOnUntilOff')
-    expect(tree.getByTestId(id('RoomReadLabel'))).toHaveTextContent('ConnectedAgents.RoomReads.LabelAgent')
+    expect(tree.getByTestId(id('RoomReadBadge'))).toHaveTextContent('ConnectedAgents.RoomReadBadgeOnUntilOff')
+    expect(tree.getByTestId(id('RoomReadLabel'))).toHaveTextContent('ConnectedAgents.RoomReadLabelAgent')
     await act(async () => fireEvent(tree.getByTestId(id('RoomReadSwitch')), 'valueChange', false))
     expect(a.turnOff).toHaveBeenCalledWith('a1')
   })
 
   it('draws an ended grant as ended', () => {
     const { tree } = draw([agent({ availability: { show: true }, badge: { state: 'ended' }, labelKeys: [] })])
-    expect(tree.getByTestId(id('RoomReadBadge'))).toHaveTextContent('ConnectedAgents.RoomReads.BadgeEnded')
+    expect(tree.getByTestId(id('RoomReadBadge'))).toHaveTextContent('ConnectedAgents.RoomReadBadgeEnded')
   })
 })

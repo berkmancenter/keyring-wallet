@@ -262,16 +262,16 @@ describe('the smaller rules', () => {
     expect(endsAtFor('untilOff', 0)).toBeNull()
   })
   it('labels by what the VTA was read back holding', () => {
-    expect(roomReadLabelKeys(undefined)).toEqual(['ConnectedAgents.RoomReads.LabelAgent'])
+    expect(roomReadLabelKeys(undefined)).toEqual(['ConnectedAgents.RoomReadLabelAgent'])
     expect(roomReadLabelKeys({ listHeld: true })).toEqual([
-      'ConnectedAgents.RoomReads.LabelVta',
-      'ConnectedAgents.RoomReads.LabelVtaDetail',
+      'ConnectedAgents.RoomReadLabelVta',
+      'ConnectedAgents.RoomReadLabelVtaDetail',
     ])
     expect(roomReadLabelKeys({ listHeld: true, lifetimeCapSecs: 3600 })).toContain(
-      'ConnectedAgents.RoomReads.LabelWithinHour'
+      'ConnectedAgents.RoomReadLabelWithinHour'
     )
     expect(roomReadLabelKeys({ listHeld: true, lifetimeCapSecs: 14400 })).not.toContain(
-      'ConnectedAgents.RoomReads.LabelWithinHour'
+      'ConnectedAgents.RoomReadLabelWithinHour'
     )
   })
 })

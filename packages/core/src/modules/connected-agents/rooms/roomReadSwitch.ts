@@ -25,10 +25,13 @@
  */
 import type { RecordFeatures, RecordWrite } from '../../rooms/types'
 import type { AgentControl, ControlSendResult, ControlSendSkipped } from '../chat/control'
+import { readCapabilities } from '../chat/capabilities'
 import { buildRoomOffer } from '../chat/control'
 import type { AgentConnection, AgentRoom } from '../types'
 import { buildRoomReadGrant, ROOM_READ_SCOPE, ROOM_READ_WINDOW_MAX, type RoomReadGrant } from './readGrant'
 import { roomRecordAgentReads } from './roomReads'
+
+export { readCapabilities }
 
 /** What an agent announces when it enforces the room read grant (heartbeat 1.2 `capabilities`). */
 export const ROOM_READ_GRANT_CAPABILITY = 'roomReadGrant/1'
@@ -36,26 +39,6 @@ export const ROOM_READ_GRANT_CAPABILITY = 'roomReadGrant/1'
 export const RECENT_POSTS_NOTICE_KIND = 'agentRecentPosts'
 /** The offer notice's kind (section 5.4). */
 export const OFFERED_NOTICE_KIND = 'agentOffered'
-
-const MAX_CAPABILITIES = 32
-const MAX_CAPABILITY_LENGTH = 64
-
-/**
- * A heartbeat's `capabilities`, read strictly: an array of short strings without white space, at most 32 kept. Anything
- * else is none.
- */
-export function readCapabilities(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const kept: string[] = []
-  for (const item of raw) {
-    if (typeof item !== 'string' || item.length === 0 || item.length > MAX_CAPABILITY_LENGTH) continue
-    // eslint-disable-next-line no-control-regex
-    if (/[\s\u0000-\u001f\u007f]/u.test(item) || kept.includes(item)) continue
-    kept.push(item)
-    if (kept.length >= MAX_CAPABILITIES) break
-  }
-  return kept
-}
 
 /** Whether the agent said it enforces the room read grant. */
 export const announcesRoomReadGrant = (record: Pick<AgentConnection, 'announces'>): boolean =>
@@ -435,11 +418,11 @@ export function roomReadBadge(
  *   an hour" only when the entry was read back with the leaf-lifetime cap at an hour or less.
  */
 export function roomReadLabelKeys(vta: { listHeld: boolean; lifetimeCapSecs?: number } | undefined): string[] {
-  if (!vta?.listHeld) return ['ConnectedAgents.RoomReads.LabelAgent']
-  const keys = ['ConnectedAgents.RoomReads.LabelVta']
+  if (!vta?.listHeld) return ['ConnectedAgents.RoomReadLabelAgent']
+  const keys = ['ConnectedAgents.RoomReadLabelVta']
   if (vta.lifetimeCapSecs !== undefined && vta.lifetimeCapSecs <= 3600)
-    keys.push('ConnectedAgents.RoomReads.LabelWithinHour')
-  keys.push('ConnectedAgents.RoomReads.LabelVtaDetail')
+    keys.push('ConnectedAgents.RoomReadLabelWithinHour')
+  keys.push('ConnectedAgents.RoomReadLabelVtaDetail')
   return keys
 }
 
@@ -458,7 +441,8 @@ const readBackAt = async (ports: Pick<RoomReadPorts, 'readBack'>, roomId: string
 
 /**
  * The room's offer notice (section 5.4), written when the owner adds an agent: "<owner> added their agent <agent>.
- * <owner> can ask <agent> about this room's posts in a private chat.", a record of kind `agentOffered` naming the agent's
+ * <owner> can ask <agent> about this room's posts privately." (the plan's "in a private chat", reworded for the §6 copy
+ * rule against "private"), a record of kind `agentOffered` naming the agent's
  * DID, then read back. Its host `createdAt` (`at`) goes to the agent in each room offer as `offerNoticeAt`, the start of
  * its private-chat search of the room. Undefined when nothing was written: no words given, or a room whose profile does
  * not list `kind` and `agentOffered`. **Assumption:** no plain-message form is written in such a room (an open room

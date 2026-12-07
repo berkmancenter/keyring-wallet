@@ -311,12 +311,18 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/RoomMessageRow.tsx -> rooms/ownAgentNames',
       // T6GD-RSA4: the room's member names call the owner's own agent by its Keyring name, from the phone's own
       // record. Read only, no words.
+      // Room reads R5: the owner's read switch in Room info, behind roomReadsFlag (via roomReadSwitch).
+      'modules/rooms/components/RoomReadControls.tsx -> components/agentStyle',
+      'modules/rooms/components/RoomReadControls.tsx -> rooms/hooks',
+      'modules/rooms/components/RoomReadControls.tsx -> rooms/roomReadSwitch',
       'modules/rooms/components/memberWords.tsx -> rooms/ownAgentNames',
       // 283.9 (eb): the room's persona named for the person where room info and the composer draw it, not by its label.
       'modules/rooms/components/roomAgentsNamed.ts -> personaNames',
       'modules/rooms/components/roomAgentsNamed.ts -> rooms/hooks',
       'modules/rooms/components/roomAgentsNamed.ts -> usePersonaNames',
       // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
+      // Room reads R6: the notice record write is refused unless the room reads switch is on.
+      'modules/rooms/real/agentRoomsService.ts -> roomReadsFlag',
       'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
       // T2: Room's composer reads the room hooks only with the switch on.

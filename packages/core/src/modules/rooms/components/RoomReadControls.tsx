@@ -52,22 +52,22 @@ export const shortDate = (at: Date, locale: string): string =>
 /** The notice's words in the owner's language (what members read in the room). */
 export function noticeTextFor(t: TFunction, locale: string): (w: RoomReadNoticeWords) => string {
   return (w) => {
-    if (w.state === 'off') return t('ConnectedAgents.RoomReads.NoticeOff', { owner: w.owner, ...RAW })
+    if (w.state === 'off') return t('ConnectedAgents.RoomReadNoticeOff', { owner: w.owner, ...RAW })
     return w.endsAt
-      ? t('ConnectedAgents.RoomReads.NoticeOn', {
+      ? t('ConnectedAgents.RoomReadNoticeOn', {
           owner: w.owner,
           count: w.maxPosts,
           date: shortDate(w.endsAt, locale),
           ...RAW,
         })
-      : t('ConnectedAgents.RoomReads.NoticeOnUntilOff', { owner: w.owner, count: w.maxPosts, ...RAW })
+      : t('ConnectedAgents.RoomReadNoticeOnUntilOff', { owner: w.owner, count: w.maxPosts, ...RAW })
   }
 }
 
 const WHY_KEY = {
-  classRoom: 'ConnectedAgents.RoomReads.WhyClassRoom',
-  noNotice: 'ConnectedAgents.RoomReads.WhyNoNotice',
-  agentNotUpdated: 'ConnectedAgents.RoomReads.WhyUpdateAgent',
+  classRoom: 'ConnectedAgents.RoomReadWhyClassRoom',
+  noNotice: 'ConnectedAgents.RoomReadWhyNoNotice',
+  agentNotUpdated: 'ConnectedAgents.RoomReadWhyUpdateAgent',
 } as const
 
 export type RoomReadConfirm = { end: RoomReadEnd; under18?: boolean }
@@ -96,15 +96,15 @@ export const RoomReadConfirmSheet: React.FC<{
         <View style={styles.sheet} testID={testIdWithKey('RoomReadConfirm')}>
           {asking ? (
             <>
-              <ThemedText style={styles.sheetTitle}>{t('ConnectedAgents.RoomReads.Under18Question')}</ThemedText>
-              <ThemedText style={styles.line}>{t('ConnectedAgents.RoomReads.Under18Help')}</ThemedText>
+              <ThemedText style={styles.sheetTitle}>{t('ConnectedAgents.RoomReadUnder18Question')}</ThemedText>
+              <ThemedText style={styles.line}>{t('ConnectedAgents.RoomReadUnder18Help')}</ThemedText>
               <Pressable
                 style={styles.button}
                 accessibilityRole="button"
                 testID={testIdWithKey('RoomReadUnder18Yes')}
                 onPress={() => onConfirm({ end, under18: true })}
               >
-                <ThemedText style={styles.buttonText}>{t('ConnectedAgents.RoomReads.Under18Yes')}</ThemedText>
+                <ThemedText style={styles.buttonText}>{t('ConnectedAgents.RoomReadUnder18Yes')}</ThemedText>
               </Pressable>
               <Pressable
                 style={styles.button}
@@ -115,16 +115,16 @@ export const RoomReadConfirmSheet: React.FC<{
                   setAsking(false)
                 }}
               >
-                <ThemedText style={styles.buttonText}>{t('ConnectedAgents.RoomReads.Under18No')}</ThemedText>
+                <ThemedText style={styles.buttonText}>{t('ConnectedAgents.RoomReadUnder18No')}</ThemedText>
               </Pressable>
             </>
           ) : (
             <>
               <ThemedText style={styles.sheetTitle}>
-                {t('ConnectedAgents.RoomReads.ConfirmTitle', { agent: agentName, ...RAW })}
+                {t('ConnectedAgents.RoomReadConfirmTitle', { agent: agentName, ...RAW })}
               </ThemedText>
               <ThemedText style={styles.line}>
-                {t('ConnectedAgents.RoomReads.ConfirmBody', { agent: agentName, ...RAW })}
+                {t('ConnectedAgents.RoomReadConfirmBody', { agent: agentName, ...RAW })}
               </ThemedText>
               {(['oneDay', 'sevenDays', 'untilOff'] as const).map((choice) => (
                 <Pressable
@@ -135,7 +135,7 @@ export const RoomReadConfirmSheet: React.FC<{
                   testID={testIdWithKey(`RoomReadEnd-${choice}`)}
                   onPress={() => setEnd(choice)}
                 >
-                  <ThemedText>{t(`ConnectedAgents.RoomReads.End_${choice}`)}</ThemedText>
+                  <ThemedText>{t(`ConnectedAgents.RoomReadEnd_${choice}`)}</ThemedText>
                 </Pressable>
               ))}
               <Pressable
@@ -144,7 +144,7 @@ export const RoomReadConfirmSheet: React.FC<{
                 testID={testIdWithKey('RoomReadTurnOn')}
                 onPress={() => onConfirm({ end, ...(under18 === false ? { under18: false } : {}) })}
               >
-                <ThemedText style={styles.buttonText}>{t('ConnectedAgents.RoomReads.TurnOn')}</ThemedText>
+                <ThemedText style={styles.buttonText}>{t('ConnectedAgents.RoomReadTurnOn')}</ThemedText>
               </Pressable>
             </>
           )}
@@ -182,12 +182,12 @@ export const RoomReadRow: React.FC<{
       {availability.show || on ? (
         <View style={styles.top}>
           <ThemedText style={styles.title}>
-            {t('ConnectedAgents.RoomReads.SwitchTitle', { agent: agent.name, ...RAW })}
+            {t('ConnectedAgents.RoomReadSwitchTitle', { agent: agent.name, ...RAW })}
           </ThemedText>
           <Switch
             value={on}
             disabled={busy}
-            accessibilityLabel={t('ConnectedAgents.RoomReads.SwitchTitle', { agent: agent.name, ...RAW })}
+            accessibilityLabel={t('ConnectedAgents.RoomReadSwitchTitle', { agent: agent.name, ...RAW })}
             testID={testIdWithKey('RoomReadSwitch')}
             onValueChange={(next) => (next ? onTurnOn() : onTurnOff())}
           />
@@ -201,14 +201,14 @@ export const RoomReadRow: React.FC<{
       {reads.badge ? (
         <ThemedText style={styles.line} testID={testIdWithKey('RoomReadBadge')}>
           {reads.badge.state === 'ended'
-            ? t('ConnectedAgents.RoomReads.BadgeEnded', { agent: agent.name, ...RAW })
+            ? t('ConnectedAgents.RoomReadBadgeEnded', { agent: agent.name, ...RAW })
             : reads.badge.endsAt
-              ? t('ConnectedAgents.RoomReads.BadgeOn', {
+              ? t('ConnectedAgents.RoomReadBadgeOn', {
                   agent: agent.name,
                   date: shortDate(reads.badge.endsAt, i18n.language),
                   ...RAW,
                 })
-              : t('ConnectedAgents.RoomReads.BadgeOnUntilOff', { agent: agent.name, ...RAW })}
+              : t('ConnectedAgents.RoomReadBadgeOnUntilOff', { agent: agent.name, ...RAW })}
         </ThemedText>
       ) : null}
       {on
@@ -218,7 +218,7 @@ export const RoomReadRow: React.FC<{
             </ThemedText>
           ))
         : null}
-      {failed ? <ThemedText style={styles.line}>{t('ConnectedAgents.RoomReads.NotChanged')}</ThemedText> : null}
+      {failed ? <ThemedText style={styles.line}>{t('ConnectedAgents.RoomReadNotChanged')}</ThemedText> : null}
     </View>
   )
 }
