@@ -1,0 +1,511 @@
+{
+  "_note": "Room read grant `keyring/agent/room-read-grant/1.0` vector (keyring-wallet docs/plans/agent-connect-plan/2026-12-07-bam.md section 3, step R3). Written by the vta-agent-memory plugin, which reads the grant; Keyring copies this file unchanged and holds its own reader and writer to the `expect` of every case. Each case starts from `grant`, applies `set` (members replaced, null kept as null) and `remove` (members deleted), or takes the case's own `grant` whole when it has one, and checks it for the case's `room`, `agent` and `now` (the top-level ones unless the case gives its own). `expect.valid` is whether the grant is taken; when it is, `expect.window` is the window after each member is capped at D69's bound (20 posts, 1000 characters, 12288 bytes) and `expect.endsAt` the end time as given; when it is not, `expect.refusal` names why and, for `malformed`, `expect.member` the member at fault. A grant not taken means the room is mentions only.",
+  "room": "did:webvh:QmRoom:rooms.example",
+  "agent": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBJ1Az8cn4vkQWjvq",
+  "now": "2026-12-08T12:00:00Z",
+  "grant": {
+    "type": "keyring/agent/room-read-grant/1.0",
+    "grantId": "6f1c2a9e-4b7d-4c1e-9a53-2f8d0b7e1c44",
+    "room": "did:webvh:QmRoom:rooms.example",
+    "agent": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBJ1Az8cn4vkQWjvq",
+    "grantor": "did:webvh:QmPersona:community.example",
+    "scope": "recentPosts",
+    "window": {
+      "maxPosts": 20,
+      "maxChars": 1000,
+      "maxBytes": 12288
+    },
+    "notBefore": "2026-12-07T10:00:00Z",
+    "notBeforeVersion": 412,
+    "endsAt": "2026-12-14T00:00:00Z",
+    "issuedAt": "2026-12-07T10:00:05Z"
+  },
+  "cases": [
+    {
+      "name": "the grant as Keyring writes it",
+      "expect": {
+        "valid": true,
+        "window": {
+          "maxPosts": 20,
+          "maxChars": 1000,
+          "maxBytes": 12288
+        },
+        "endsAt": "2026-12-14T00:00:00Z"
+      }
+    },
+    {
+      "name": "endsAt null: until the owner turns it off",
+      "set": {
+        "endsAt": null
+      },
+      "expect": {
+        "valid": true,
+        "window": {
+          "maxPosts": 20,
+          "maxChars": 1000,
+          "maxBytes": 12288
+        },
+        "endsAt": null
+      }
+    },
+    {
+      "name": "a window lower than D69's bounds is kept as given",
+      "set": {
+        "window": {
+          "maxPosts": 5,
+          "maxChars": 200,
+          "maxBytes": 4096
+        }
+      },
+      "expect": {
+        "valid": true,
+        "window": {
+          "maxPosts": 5,
+          "maxChars": 200,
+          "maxBytes": 4096
+        },
+        "endsAt": "2026-12-14T00:00:00Z"
+      }
+    },
+    {
+      "name": "a window over D69's bounds is capped at them, not refused",
+      "set": {
+        "window": {
+          "maxPosts": 50,
+          "maxChars": 5000,
+          "maxBytes": 65536
+        }
+      },
+      "expect": {
+        "valid": true,
+        "window": {
+          "maxPosts": 20,
+          "maxChars": 1000,
+          "maxBytes": 12288
+        },
+        "endsAt": "2026-12-14T00:00:00Z"
+      }
+    },
+    {
+      "name": "a member this version does not know (a later proof) is ignored",
+      "set": {
+        "proof": {
+          "type": "DataIntegrityProof"
+        }
+      },
+      "expect": {
+        "valid": true,
+        "window": {
+          "maxPosts": 20,
+          "maxChars": 1000,
+          "maxBytes": 12288
+        },
+        "endsAt": "2026-12-14T00:00:00Z"
+      }
+    },
+    {
+      "name": "issuedAt with fractional seconds is read",
+      "set": {
+        "issuedAt": "2026-12-07T10:00:05.123Z"
+      },
+      "expect": {
+        "valid": true,
+        "window": {
+          "maxPosts": 20,
+          "maxChars": 1000,
+          "maxBytes": 12288
+        },
+        "endsAt": "2026-12-14T00:00:00Z"
+      }
+    },
+    {
+      "name": "one second before endsAt it still holds",
+      "now": "2026-12-13T23:59:59Z",
+      "expect": {
+        "valid": true,
+        "window": {
+          "maxPosts": 20,
+          "maxChars": 1000,
+          "maxBytes": 12288
+        },
+        "endsAt": "2026-12-14T00:00:00Z"
+      }
+    },
+    {
+      "name": "at endsAt it has ended (no grace)",
+      "now": "2026-12-14T00:00:00Z",
+      "expect": {
+        "valid": false,
+        "refusal": "ended"
+      }
+    },
+    {
+      "name": "after endsAt it has ended",
+      "now": "2026-12-15T00:00:00Z",
+      "expect": {
+        "valid": false,
+        "refusal": "ended"
+      }
+    },
+    {
+      "name": "an unknown scope is refused, so the room is mentions only",
+      "set": {
+        "scope": "allPosts"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "unknownScope"
+      }
+    },
+    {
+      "name": "a grant for another room is refused",
+      "room": "did:webvh:QmOther:rooms.example",
+      "expect": {
+        "valid": false,
+        "refusal": "wrongRoom"
+      }
+    },
+    {
+      "name": "a grant for another agent is refused",
+      "agent": "did:key:z6MkmYfXi4nM8PKsWHzYSta1cwf4pXwXwFWjc8SpqEoRC8XA",
+      "expect": {
+        "valid": false,
+        "refusal": "wrongAgent"
+      }
+    },
+    {
+      "name": "another type is refused",
+      "set": {
+        "type": "keyring/agent/room-read-grant/2.0"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "wrongType"
+      }
+    },
+    {
+      "name": "no type is refused",
+      "remove": [
+        "type"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "wrongType"
+      }
+    },
+    {
+      "name": "not an object",
+      "grant": [
+        {
+          "type": "keyring/agent/room-read-grant/1.0",
+          "grantId": "6f1c2a9e-4b7d-4c1e-9a53-2f8d0b7e1c44",
+          "room": "did:webvh:QmRoom:rooms.example",
+          "agent": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBJ1Az8cn4vkQWjvq",
+          "grantor": "did:webvh:QmPersona:community.example",
+          "scope": "recentPosts",
+          "window": {
+            "maxPosts": 20,
+            "maxChars": 1000,
+            "maxBytes": 12288
+          },
+          "notBefore": "2026-12-07T10:00:00Z",
+          "notBeforeVersion": 412,
+          "endsAt": "2026-12-14T00:00:00Z",
+          "issuedAt": "2026-12-07T10:00:05Z"
+        }
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "notAnObject"
+      }
+    },
+    {
+      "name": "null in place of the grant",
+      "grant": null,
+      "expect": {
+        "valid": false,
+        "refusal": "notAnObject"
+      }
+    },
+    {
+      "name": "endsAt missing (it must be given, or null)",
+      "remove": [
+        "endsAt"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "endsAt"
+      }
+    },
+    {
+      "name": "endsAt as a number",
+      "set": {
+        "endsAt": 1765670400
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "endsAt"
+      }
+    },
+    {
+      "name": "endsAt with an offset, not Z",
+      "set": {
+        "endsAt": "2026-12-14T01:00:00+01:00"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "endsAt"
+      }
+    },
+    {
+      "name": "notBefore missing",
+      "remove": [
+        "notBefore"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "notBefore"
+      }
+    },
+    {
+      "name": "notBefore with fractional seconds (it is whole seconds)",
+      "set": {
+        "notBefore": "2026-12-07T10:00:00.500Z"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "notBefore"
+      }
+    },
+    {
+      "name": "notBefore with an offset, not Z",
+      "set": {
+        "notBefore": "2026-12-07T11:00:00+01:00"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "notBefore"
+      }
+    },
+    {
+      "name": "notBefore not a time",
+      "set": {
+        "notBefore": "yesterday"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "notBefore"
+      }
+    },
+    {
+      "name": "notBeforeVersion negative",
+      "set": {
+        "notBeforeVersion": -1
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "notBeforeVersion"
+      }
+    },
+    {
+      "name": "notBeforeVersion as a string",
+      "set": {
+        "notBeforeVersion": "412"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "notBeforeVersion"
+      }
+    },
+    {
+      "name": "issuedAt missing",
+      "remove": [
+        "issuedAt"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "issuedAt"
+      }
+    },
+    {
+      "name": "grantId in uppercase",
+      "set": {
+        "grantId": "6F1C2A9E-4B7D-4C1E-9A53-2F8D0B7E1C44"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "grantId"
+      }
+    },
+    {
+      "name": "grantId not version 4",
+      "set": {
+        "grantId": "6f1c2a9e-4b7d-1c1e-9a53-2f8d0b7e1c44"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "grantId"
+      }
+    },
+    {
+      "name": "grantId missing",
+      "remove": [
+        "grantId"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "grantId"
+      }
+    },
+    {
+      "name": "room not a DID",
+      "set": {
+        "room": "room-b"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "room"
+      }
+    },
+    {
+      "name": "agent missing",
+      "remove": [
+        "agent"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "agent"
+      }
+    },
+    {
+      "name": "grantor as a number",
+      "set": {
+        "grantor": 7
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "grantor"
+      }
+    },
+    {
+      "name": "grantor with a space",
+      "set": {
+        "grantor": "did:webvh:Qm Persona"
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "grantor"
+      }
+    },
+    {
+      "name": "scope missing",
+      "remove": [
+        "scope"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "scope"
+      }
+    },
+    {
+      "name": "window missing",
+      "remove": [
+        "window"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "window"
+      }
+    },
+    {
+      "name": "window maxPosts zero",
+      "set": {
+        "window": {
+          "maxPosts": 0,
+          "maxChars": 1000,
+          "maxBytes": 12288
+        }
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "window"
+      }
+    },
+    {
+      "name": "window maxChars a fraction",
+      "set": {
+        "window": {
+          "maxPosts": 20,
+          "maxChars": 1.5,
+          "maxBytes": 12288
+        }
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "window"
+      }
+    },
+    {
+      "name": "window maxBytes as a string",
+      "set": {
+        "window": {
+          "maxPosts": 20,
+          "maxChars": 1000,
+          "maxBytes": "12288"
+        }
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "window"
+      }
+    },
+    {
+      "name": "window maxPosts missing",
+      "set": {
+        "window": {
+          "maxChars": 1000,
+          "maxBytes": 12288
+        }
+      },
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "window"
+      }
+    },
+    {
+      "name": "a malformed grant for another room is malformed (shape before room)",
+      "room": "did:webvh:QmOther:rooms.example",
+      "remove": [
+        "notBefore"
+      ],
+      "expect": {
+        "valid": false,
+        "refusal": "malformed",
+        "member": "notBefore"
+      }
+    }
+  ]
+}
