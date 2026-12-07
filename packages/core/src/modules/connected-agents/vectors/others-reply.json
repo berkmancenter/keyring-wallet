@@ -4,5 +4,5 @@
   "en": "I'm an AI agent and I can't respond to anyone but the person I work for.",
   "fr": "Je suis un agent IA et je ne peux répondre qu'à la personne pour qui je travaille.",
   "pt-br": "Sou um agente de IA e só posso responder à pessoa para quem trabalho.",
-  "source": { "en": "plan §3.13", "fr": "PROPOSED", "pt-br": "PROPOSED" }
+  "source": { "en": "plan §3.13", "fr": { "reviewed": "2026-12-06" }, "pt-br": { "reviewed": "2026-12-06" } }
 }

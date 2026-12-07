@@ -1062,14 +1062,16 @@ describe("the release gate's room conditions (backlog 3, fb-P1h)", () => {
     const proposed = withSource({ fr: 'PROPOSED', 'pt-br': 'PROPOSED' })
     // On by default the switch is reachable, so conditions 1 and 2 apply too: the wired add file holds them.
 
-    // The mechanism, with no exception: today's two native locales are both under Alberto's exception (below).
+    // The mechanism, with no exception: the tree's two native locales are reviewed; PROPOSED ones are under Alberto's exception (below).
     const NO_EXCEPTION = { d16Exception: [] as string[] }
 
-    it("the tree: agents in rooms are on for everyone (the app's start-up), and passes by Alberto's exception to D16", () => {
-      expect(proposedLocales(nativeOfTree().othersReply)).toEqual(['fr', 'pt-br'])
+    it("the tree: agents in rooms are on for everyone (the app's start-up), and passes because fr and pt-br are reviewed", () => {
+      // Both were approved on 2026-12-06 (the maintainer's note): nothing is PROPOSED, so no exception is needed.
+      expect(proposedLocales(nativeOfTree().othersReply)).toEqual([])
       expect(roomGate(treeFiles(), nativeOfTree()).missing).toEqual([])
-      // CONTROL: the same tree without the exception fails, naming both: it is the exception that lets it pass.
-      expect(roomGate(treeFiles(), nativeOfTree(), NO_EXCEPTION).missing).toEqual([
+      expect(roomGate(treeFiles(), nativeOfTree(), NO_EXCEPTION).missing).toEqual([])
+      // CONTROL: the same tree with both locales back at PROPOSED fails without the exception, naming both.
+      expect(roomGate(treeFiles(), { othersReply: proposed }, NO_EXCEPTION).missing).toEqual([
         'room condition 4: others-reply.json still PROPOSED for fr, pt-br',
       ])
       // Off by default and not turned on at start-up, nothing is asked.

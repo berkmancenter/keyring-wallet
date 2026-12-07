@@ -12,7 +12,8 @@ memories, revoking it, and the room screens where an agent can be added to a gro
 
 **Status.** The English is decided, except the rows marked † (a wording decision on their English is still open;
 read them, but expect them to change). Every French and Portuguese string is **PROPOSED**: no
-native reader has read any of them yet. This is that read.
+native reader has read any of them yet. This is that read. One row is the exception: row 162 (`OthersReply`, the agent's
+fixed reply) was approved in French and Portuguese on 2026-12-06 (the maintainer's note), with neither text changed.
 
 ## How to read it
 

@@ -3,9 +3,10 @@
  * shared vector file `vectors/others-reply.json`, so Keyring's preview (`ConnectedAgents.OthersReply`, one per locale
  * file) and the plugin's `src/connect/others/messages.json` cannot drift (§8.1). The plugin's test is the other side's.
  *
- * The vector is §3.13's table, verbatim; its `source` says the English is the plan's and fr and pt-br are PROPOSED.
- * Each becomes `{ "reviewed": "<ISO date>" }` only on Alberto's word, in a pull request that says so (native readers
- * read them first; he arranges the readers).
+ * The vector is §3.13's table, verbatim; its `source` says the English is the plan's and fr and pt-br are reviewed
+ * (`{ "reviewed": "2026-12-06" }`, from the maintainer's note that both were approved that day, neither text changed).
+ * A wording still PROPOSED becomes `{ "reviewed": "<ISO date>" }` only on the maintainers' word, in a pull request
+ * that says so.
  */
 import { readFileSync } from 'fs'
 import { join } from 'path'
