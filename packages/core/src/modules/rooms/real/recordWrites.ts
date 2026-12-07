@@ -106,16 +106,22 @@ export function keptMembers(prior: RecordMembers, features: RecordFeatures, now:
   }
 }
 
-/** A message's members: a plain message drops what the room doesn't take, as today; a reply can't lose its target. */
+/**
+ * A message's members: a plain message drops what the room doesn't take, as today; a reply can't lose its target.
+ * `agentContext` (room reads R6, the member's per-post opt-out marker): written only where the room's profile lists
+ * `agentContext`, dropped silently otherwise; the caller passes it only with the room reads switch on.
+ */
 export function messageMembers(
   inReplyTo: RecordMembers['inReplyTo'],
   features: RecordFeatures,
-  now: number
+  now: number,
+  agentContext?: 'exclude'
 ): RecordMembers {
   const listed = features.canSeal ? features.listed : []
   return {
     ...(listed.includes('kind') ? { kind: 'message' } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
     ...(listed.includes('writtenAt') ? { writtenAt: recordTime(now) } : {}),
-  }
+    ...(agentContext && listed.includes('agentContext') ? { agentContext } : {}),
+  } as RecordMembers
 }

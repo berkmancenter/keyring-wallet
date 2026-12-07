@@ -989,6 +989,36 @@ describe("a member's opt-out in an open room (room reads R6)", () => {
   })
 })
 
+describe("a post's agentContext marker (room reads R6)", () => {
+  const post: RecordWrite = { type: 'message', body: 'Not for agents', agentContext: 'exclude' }
+  const on = (enabled: boolean) => {
+    setAgentConnectEnabled(enabled)
+    setAgentRoomsEnabled(enabled)
+    setRoomReadsEnabled(enabled)
+  }
+  afterEach(() => on(false))
+
+  it('is sealed where the profile lists agentContext', async () => {
+    on(true)
+    const s = setup({ listed: [...ALL, 'agentContext'] })
+    await send(s, post)
+    expect(s.sealedBody().body).toMatchObject({ kind: 'message', body: 'Not for agents', agentContext: 'exclude' })
+  })
+
+  it('is dropped where the profile does not list it, and the post still goes', async () => {
+    on(true)
+    const s = setup({ listed: ALL })
+    await send(s, post)
+    expect(s.sealedBody().body).not.toHaveProperty('agentContext')
+  })
+
+  it('is dropped with the room reads switch off', async () => {
+    const s = setup({ listed: [...ALL, 'agentContext'] })
+    await send(s, post)
+    expect(s.sealedBody().body).not.toHaveProperty('agentContext')
+  })
+})
+
 describe('a reaction', () => {
   const like: RecordWrite = { type: 'reaction', value: '👍', target: { key: 'm1' } }
 

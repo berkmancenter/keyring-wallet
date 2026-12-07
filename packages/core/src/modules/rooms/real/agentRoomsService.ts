@@ -495,6 +495,10 @@ interface OwnName {
   editedAt?: string
 }
 
+/** Room reads R6: a message's opt-out marker, only with the room reads switch on. */
+const markerOf = (write: { agentContext?: 'exclude' }): 'exclude' | undefined =>
+  write.agentContext === 'exclude' && isRoomReadsEnabled() ? 'exclude' : undefined
+
 /** The most member opt-out records `agentContextOptOuts` opens in one room (decided there). */
 export const OPT_OUT_READS = 200
 
@@ -2602,7 +2606,7 @@ export class AgentRoomsService implements RoomsService {
       ownKey = !!write.idempotencyKey
       body = write.body
       // As an attributed room's message: `kind` and `writtenAt` too where the room lists them.
-      members = messageMembers(write.inReplyTo, features, now)
+      members = messageMembers(write.inReplyTo, features, now, markerOf(write))
     } else if (write.type === 'reaction') {
       requireReactionValue(write.value)
       key = this.backend.newId()
@@ -3128,7 +3132,10 @@ export class AgentRoomsService implements RoomsService {
       ownKey = !!write.idempotencyKey
       body = write.body
       // The mentioned agents only where the profile lists `mentions` (fb-P1d): otherwise the body is as before.
-      members = { ...messageMembers(write.inReplyTo, features, now), ...mentionsMember(write.mentions ?? [], features) }
+      members = {
+        ...messageMembers(write.inReplyTo, features, now, markerOf(write)),
+        ...mentionsMember(write.mentions ?? [], features),
+      }
     } else if (write.type === 'reaction') {
       requireReactionValue(write.value)
       key = this.backend.newId()

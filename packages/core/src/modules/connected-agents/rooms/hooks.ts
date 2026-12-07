@@ -379,6 +379,28 @@ export function useRoomAgents(roomId: string): RoomAgents & { refresh: () => Pro
 }
 
 /**
+ * Room reads R6: whether the member, as the persona they act as in this room, has opted out of agents' context here,
+ * so each post they send carries the `agentContext: "exclude"` marker. False with the room reads switch off, where the
+ * room's profile does not list the opt-out, and while it has not been read.
+ */
+export function useOwnAgentContextOptOut(roomId: string): boolean {
+  const readsPort = useRoomReadsPort()
+  const roomsService = useRoomsService()
+  const load = useCallback(async () => {
+    if (!readsPort?.optOut || !roomsService) return false
+    try {
+      const room = await roomsService.getRoom(roomId)
+      return (await readsPort.optOut(roomId, room.actingAs.did)).on === true
+    } catch {
+      return false
+    }
+  }, [readsPort, roomsService, roomId])
+  const { value, refresh } = useLoaded(load, false)
+  useReloadOnRoomAgentsChanged(refresh)
+  return readsPort ? value : false
+}
+
+/**
  * The add (T1, step 7.13). The room and the community's setting are read again at the press, so a setting changed
  * since the list is `'settingNo'` or `'settingNotStated'`, and an agent that left `addable` is `'notAddable'`.
  *

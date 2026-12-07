@@ -28,7 +28,7 @@ import { DeviceEventEmitter } from 'react-native'
 
 import { MAX_TEXT_LENGTH } from '../chat/chatEvent'
 import { newEventId } from '../chat/eventId'
-import { useRoomMentionables } from '../connected-agents/rooms/hooks'
+import { useOwnAgentContextOptOut, useRoomMentionables } from '../connected-agents/rooms/hooks'
 import { mentionedAgents } from '../connected-agents/rooms/mentions'
 
 import { permanentRefusal, type PostRefusal } from './postRefusal'
@@ -82,6 +82,8 @@ export interface PendingPost {
    * record path, sealed only where the profile lists `mentions`; the note path never writes it.
    */
   mentions?: string[]
+  /** Room reads R6: the member opted out of agents' context here, so the record carries the marker where listed. */
+  agentContext?: 'exclude'
 }
 
 /** How a post goes, beyond its words and file: decided by the screen from what the room takes (useRecordSending). */
@@ -171,6 +173,7 @@ async function deliver(service: RoomsService, roomId: string, post: PendingPost)
         idempotencyKey: post.localId,
         ...(post.inReplyTo ? { inReplyTo: post.inReplyTo } : {}),
         ...(post.mentions?.length ? { mentions: post.mentions } : {}),
+        ...(post.agentContext ? { agentContext: post.agentContext } : {}),
       })
     const preview = await service.prepareWrite(roomId, {
       title: '',
@@ -269,6 +272,10 @@ export function useRoomSend(
   const mentionables = useRoomMentionables(roomId)
   const mentionablesRef = useRef(mentionables)
   mentionablesRef.current = mentionables
+  // Room reads R6: false with its switch off, so no post carries the marker.
+  const optedOut = useOwnAgentContextOptOut(roomId)
+  const optedOutRef = useRef(optedOut)
+  optedOutRef.current = optedOut
   const { onScreen = false, roomName } = where
 
   useEffect(() => {
@@ -322,6 +329,7 @@ export function useRoomSend(
       // inserts "@handle ", so onSend's signature is unchanged; a note (a file) never carries them.
       const mentions = post.asRecord ? mentionedAgents(trimmed, mentionablesRef.current) : []
       if (mentions.length > 0) post.mentions = mentions
+      if (post.asRecord && optedOutRef.current) post.agentContext = 'exclude'
       change(outboxOf(service, roomId), (all) => [post, ...all])
       void deliver(service, roomId, post)
       return true
