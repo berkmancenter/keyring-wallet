@@ -12,6 +12,8 @@
  *                                           (default name,grade,courses)
  *   SCHOOL_PROGRAM, SCHOOL_INITIALS, SCHOOL_COLOR, SCHOOL_ACCENT, SCHOOL_TOWN   its look
  *   HCP_SITE_FROM_SITE=1                    the code carries the site marker (`--from-site`)
+ *   ANTHROPIC_API_KEY, SCHOOL_FILL_MODEL    a Claude model reads the notes into the form (model-fill.mjs); without the
+ *                                           key, the rules below fill it and nothing is sent anywhere
  *
  * Any SCHOOL_* set makes the site a school; without them it is the plain test site, as before. Either way the page says
  * "Test site, not OAuth" and that its data is made up.
@@ -105,7 +107,8 @@ const cap = (s) => s.trim().replace(/^\w/, (c) => c.toUpperCase());
  * came from. A labelled note ("Grade: 10th grade", or several labels in one note, each value running to the next
  * label; without a colon a label counts only at the start) wins; plain sentences, as an agent writes a note ("Maya is
  * a 10th-grade student.", "I currently have grades as A in algebra and B in biology", "Plays violin.", "won awards in
- * robotics"), fill only what no labelled note did. Only `fields` are filled.
+ * robotics"), and then first-person notes ("My name is Sam Rivera.", "I take Algebra II (A) and Biology (B+)", "I play
+ * violin", "I won first place at …"), fill only what no labelled note did. Only `fields` are filled.
  */
 export function fill(texts, fields) {
   const all = Object.entries(LABELS).flatMap(([field, words]) => words.map((w) => ({ field, w })));
@@ -152,28 +155,80 @@ export function fill(texts, fields) {
       put("awards", field ? `${cap(field)} awards` : "Awards (see profile)", s);
     }
   }
-  if (acts.length) put("activities", [...new Set(acts.map((a) => a.value))].join(", "), acts[0].source);
+  // First-person notes, as a person writes them or an agent passes them on: "My name is Sam Rivera.", "I'm in 10th
+  // grade", "I take Algebra II (A) and Biology (B+)", "I got an A in Algebra 2.", "I play violin in the school
+  // orchestra.", "I won first place at the regional science fair." Each sentence of a note on its own; the source is
+  // the whole note. Also only where nothing above filled a field. Values the note spells out are kept in its own words
+  // (no capital added), so each one is found inside its note.
+  const courses = [];
+  const awards = [];
+  for (const t of texts) {
+    const note = String(t).trim();
+    for (const raw of note.split(/(?<=[.!?])\s+|\n+/)) {
+      const s = raw.trim();
+      let m;
+      if ((m = s.match(/\b[Mm]y name is\s+([A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+)*)/u))) put("name", m[1], note);
+      if ((m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)[-\s]?grade(?:r)?\b/i) ?? s.match(/\bgrade\s+(\d{1,2})\b/i))) put("grade", m[1], note);
+      // "I take Algebra II (A) and Biology (B+)": a list with each grade in brackets, kept as the note says it, up to
+      // the end of the sentence or the next "and I …".
+      const list = s.match(/\bI\s+(?:take|took|am taking|have taken|completed|finished)\s+(.+?)(?=,?\s+and\s+I\b|[;!.](?:\s|$)|$)/i)?.[1];
+      if (list && /\([A-F][+-]?\)/.test(list)) courses.push({ value: list.replace(/[,;\s]+$/, ""), source: note });
+      else if ((m = s.match(/\bI\s+(?:take|took|am taking|have taken|completed|finished)\s+(.+?)\s+and\s+(?:I\s+)?(?:got|have|received|earned|get)\s+an?\s+([A-F][+-]?)(?=[\s,;.!]|$)/i)))
+        courses.push({ value: `${cap(m[1])} (${m[2].toUpperCase()})`, source: note });
+      else
+        for (const p of s.matchAll(/\b(?:(?:got|have|received|earned|get)|(?<=\band))\s+an?\s+([A-F][+-]?)\s+in\s+([\p{L}0-9][\p{L}0-9 ]*?)(?=\s+and\s+|[,;.!]|$)/giu))
+          courses.push({ value: `${cap(p[2])} (${p[1].toUpperCase()})`, source: note });
+      // "won first place at the regional science fair": the award as the note words it.
+      if ((m = s.match(/\b(?:won|received|earned|got|took)\s+((?:(?:first|second|third|1st|2nd|3rd)\s+place|an?\s+[\p{L} ]*?(?:award|prize|medal)|[\p{L} ]*?(?:award|prize|medal))(?:\s+(?:at|in|for)\s+[\p{L}0-9 ]+?)?)(?=[,;.!]|$)/iu)))
+        awards.push({ value: m[1].replace(/^an?\s+/i, ""), source: note });
+      if ((m = s.match(/\bI\s+(?:play|do|am in|joined|belong to|am on|am a member of)\s+(?:the\s+)?([\p{L} ]+?)(?=[,;.!]|$)/iu)))
+        acts.push({ value: m[1].trim(), source: note });
+    }
+  }
+  const joined = (list, sep) => (list.length ? { value: [...new Set(list.map((x) => x.value))].join(sep), source: list[0].source } : null);
+  const c = joined(courses, ", ");
+  if (c) put("courses", c.value, c.source);
+  const a = joined(awards, "; ");
+  if (a) put("awards", a.value, a.source);
+  if (acts.length) put("activities", [...new Set(acts.map((x) => x.value))].join(", "), acts[0].source);
   return v;
 }
 
-/** The form as /state.json shows it: each configured field, `{ name, label, value, source }` ("" when not filled). */
-export function formOf(s, school) {
-  const filled = fill(readTexts(s), school.fields);
-  return school.fields.map((name) => ({ name, label: FIELD_INFO[name].label, value: filled[name]?.value ?? "", source: filled[name]?.source ?? "" }));
+/** The key of a set of notes: a fill made from other notes is not this one's. */
+export const notesKey = (notes) => JSON.stringify(notes);
+
+/**
+ * The form as /state.json shows it: each configured field, `{ name, label, value, source, by }` ("" when not filled).
+ * `by` says what filled it: "rules" (`fill` above) or "model" (model-fill.mjs). With `extracted` (model-fill.mjs's
+ * `extractFields` result, with the `key` of the notes it read) for the notes read now, that is the form; otherwise, or
+ * for other notes, the rules fill it.
+ */
+export function formOf(s, school, extracted = null) {
+  const texts = readTexts(s);
+  const done = extracted && extracted.key === notesKey(texts) ? extracted.fields : null;
+  const filled = done ?? Object.fromEntries(Object.entries(fill(texts, school.fields)).map(([k, f]) => [k, { ...f, by: "rules" }]));
+  return school.fields.map((name) => ({
+    name,
+    label: FIELD_INFO[name].label,
+    value: filled[name]?.value ?? "",
+    source: filled[name]?.source ?? "",
+    by: filled[name]?.value ? filled[name].by : "",
+  }));
 }
 
 /**
  * Submit: accepted only while the site holds a grant and has read, with every field holding a value. `posted` is the
- * form as sent (a field typed over keeps its value, its source then "typed"); a field left out of it keeps its filled
- * value. Resolves to `{ accepted, at, why?, fields }`. Nothing goes anywhere: it is a test site.
+ * form as sent (a field typed over keeps its value, its source and `by` then "typed"); a field left out of it keeps its
+ * filled value. `extracted` as for formOf. Resolves to `{ accepted, at, why?, fields }`. Nothing goes anywhere: it is a
+ * test site.
  */
-export function submitForm(s, school, posted = {}, now = () => new Date()) {
+export function submitForm(s, school, posted = {}, now = () => new Date(), extracted = null) {
   const at = now().toISOString();
   if (s?.phase !== "approved" || !(s.answers ?? []).length)
     return { accepted: false, at, why: "The form can be sent only after your profile was read, while access lasts.", fields: [] };
-  const fields = formOf(s, school).map((f) => {
+  const fields = formOf(s, school, extracted).map((f) => {
     const sent = typeof posted[f.name] === "string" ? posted[f.name].trim() : undefined;
-    return sent === undefined || sent === f.value ? f : { ...f, value: sent, source: sent ? "typed" : "" };
+    return sent === undefined || sent === f.value ? f : { ...f, value: sent, source: sent ? "typed" : "", by: sent ? "typed" : "" };
   });
   const empty = fields.filter((f) => !f.value).map((f) => f.label);
   if (empty.length) return { accepted: false, at, why: `Please fill in: ${empty.join(", ")}.`, fields };
