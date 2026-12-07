@@ -4286,6 +4286,8 @@
     "DeleteMemoryRecordsLeft_many": "Excluída. {{count}} agentes ainda a listam até o Keyring verificar de novo.",
     "UnnamedAgent": "um agente sem nome",
     "AgentsInThisRoom": "Agentes nesta sala",
+    "AgentsChecking": "Verificando os agentes…",
+    "AgentsCheckFailed": "Não foi possível verificar os agentes. Tente novamente.",
     "AddAnAgent": "Adicionar um agente",
     "WhatItRemembers": "Do que {{name}} se lembra",
     "WhatItRemembersBody": "{{name}} só pode usar estas memórias: {{names}}, quando você conversa com ele. Ele não usa memórias quando responde em uma sala. Seu VTA o limita a elas.",

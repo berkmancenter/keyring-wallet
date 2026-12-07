@@ -4371,6 +4371,8 @@
     "DeleteMemoryRecordsLeft_many": "Supprimée. {{count}} agents la mentionnent encore jusqu'à la prochaine vérification de Keyring.",
     "UnnamedAgent": "un agent sans nom",
     "AgentsInThisRoom": "Agents dans ce salon",
+    "AgentsChecking": "Vérification des agents…",
+    "AgentsCheckFailed": "Impossible de vérifier les agents. Réessayez.",
     "AddAnAgent": "Ajouter un agent",
     "WhatItRemembers": "Ce dont {{name}} se souvient",
     "WhatItRemembersBody": "{{name}} ne peut utiliser que ces mémoires : {{names}}, quand vous discutez avec lui. Il n'utilise pas de mémoires quand il répond dans un salon. Votre VTA le limite à celles-ci.",

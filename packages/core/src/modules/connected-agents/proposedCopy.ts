@@ -185,6 +185,10 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   DeleteItemBodyAgents:
     "step 7.31 part 3 (12-05): the item delete's body, after D68; §6's earlier body named sites and tools, which read no memory",
   MemoryItemDeleteFailed: 'step 7.31 part 3 (12-05): an item delete that did not go through; the item stays listed',
+  // Room info's wait (12-06): "Agents in this room" was absent until its answer, and a failed read looked like none.
+  AgentsChecking: 'room info\'s wait (12-06): under "Agents in this room" until the room\'s agents are first read',
+  AgentsCheckFailed:
+    'room info\'s wait (12-06): under "Agents in this room" when they could not be read; pressing it reads again',
 }
 
 /**

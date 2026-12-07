@@ -4406,6 +4406,8 @@
     "DeleteMemoryRecordsLeft_other": "Deleted. {{count}} agents still list it until Keyring checks again.",
     "UnnamedAgent": "an agent with no name",
     "AgentsInThisRoom": "Agents in this room",
+    "AgentsChecking": "Checking agents…",
+    "AgentsCheckFailed": "Couldn't check agents. Try again.",
     "AddAnAgent": "Add an agent",
     "WhatItRemembers": "What {{name}} remembers",
     "WhatItRemembersBody": "{{name}} can use only these memories: {{names}}, when you chat with it. It doesn't use memories when it answers in a room. Your VTA keeps it to them.",
