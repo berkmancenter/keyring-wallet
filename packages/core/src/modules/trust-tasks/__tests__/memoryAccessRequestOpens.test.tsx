@@ -116,10 +116,9 @@ describe('a memory-access request in Requests', () => {
     expect(screen).toBe(Screens.HcpConnect)
     // The link the approval screen reads, naming this request's agent and thread.
     expect(readHcpConnectLink(params.link)).toEqual(LINK)
-    // The link and `site` (the card is drawn as a site, so its Done and details are too), never `fromOwnScan`, so that
-    // approve keeps "Only continue if…" on its main screen.
-    expect(params.site).toBe(true)
-    expect(Object.keys(params).sort()).toEqual(['link', 'site'])
+    // The link alone: no stored connection says a site, so no `site`; and never `fromOwnScan`, so that approve keeps
+    // "Only continue if…" on its main screen.
+    expect(Object.keys(params)).toEqual(['link'])
   })
 
   // control: any other request is still the request card, with its own Approve and Decline.
@@ -171,6 +170,7 @@ describe("a memory-access row in Requests, as a reader's card", () => {
     jest.setSystemTime(NOW)
     ;(useAgent as jest.Mock).mockReturnValue({ agent: { config: { logger: {} } } })
     navigation = useNavigation() as unknown as typeof navigation
+    navigation.navigate.mockClear()
     navigation.getState = jest.fn(() => ({
       index: 1,
       routeNames: [Screens.AiAgents, Screens.HcpConnect, Screens.VtaRequests],
@@ -211,6 +211,29 @@ describe("a memory-access row in Requests, as a reader's card", () => {
       .join(',')
   const spokenOf = (card: ReturnType<typeof row>) =>
     card.getByTestId(id('MemoryAccessRequest')).props.accessibilityLabel as string
+
+  const openedParams = async (kept: HcpConnection[]) => {
+    const tree = await show([agentNamed()], kept)
+    fireEvent.press(tree.getByTestId(id('MemoryAccessRequest')))
+    expect(navigation.navigate).toHaveBeenCalledTimes(1)
+    const [screen, params] = navigation.navigate.mock.calls[0]
+    expect(screen).toBe(Screens.HcpConnect)
+    return params as Record<string, unknown>
+  }
+
+  it('opening a request with no stored connection of its key passes no site (neutral)', async () => {
+    expect(Object.keys(await openedParams([]))).toEqual(['link'])
+  })
+
+  it('opening a request whose key has a stored site connection passes site', async () => {
+    const params = await openedParams([connection({ kind: 'site' })])
+    expect(params.site).toBe(true)
+    expect(Object.keys(params).sort()).toEqual(['link', 'site'])
+  })
+
+  it('opening a request whose key has a stored agent connection passes no site (agent)', async () => {
+    expect(Object.keys(await openedParams([connection()]))).toEqual(['link'])
+  })
 
   it('a name kept from a site\'s connection is the title, with the globe, "Website" and a chevron', async () => {
     const tree = await show([agentNamed()], [connection({ kind: 'site' })])
