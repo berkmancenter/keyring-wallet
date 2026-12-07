@@ -1,8 +1,9 @@
 /**
- * The agent's suggested note drawn in its chat (plugin #110): a card among the messages with the agent's words, who
- * will be able to read them, and "Add" / "Don't add" in the bridge's words; nothing written before "Add"; the answer
- * said on the card; no "Add" where the VTA does not serve the profile. And the route: "Add" is "Add a note"'s own save,
- * read only with the HCP lane `hcp`, and an `ok` answer is recorded on the suggestion.
+ * The agent's suggested note drawn in its chat (plugin #110): a card among the messages, after the agent's reply of the
+ * same turn (`chatItems`), with the agent's words, who will be able to read them, and "Add" / "Don't add" in the
+ * bridge's words; nothing written before "Add"; the answer said on the card; no "Add" where the VTA does not serve the
+ * profile. And the route: "Add" is "Add a note"'s own save, read only with the HCP lane `hcp`, and an `ok` answer is
+ * recorded on the suggestion.
  */
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
@@ -17,6 +18,8 @@ import AgentChatView, {
   type AgentChatViewMessage,
   type AgentChatViewProps,
   type AgentChatViewSuggestion,
+  type ChatItem,
+  chatItems,
 } from '../screens/AgentChatView'
 
 let mockChat: UseAgentChat
@@ -212,6 +215,61 @@ describe('the suggestion card in AgentChatView', () => {
     expect(onEdit).toHaveBeenCalledWith(SUGGESTION.id)
     const notServed = view({ suggestions: [SUGGESTION], suggestionProfile: 'notServed', onEditSuggestion: onEdit })
     expect(notServed.queryByTestId(id('AgentChatSuggestionEdit'))).toBeNull()
+  })
+})
+
+describe('chatItems: a suggestion goes after the reply it came with', () => {
+  const ask: AgentChatViewMessage = { id: 'ask', mine: true, text: 'Hi', at: '2026-12-05T10:00:00.000Z' }
+  const reply = (at: string): AgentChatViewMessage => ({ id: 'reply', mine: false, text: 'Hello', at })
+  const suggestion = (id: string, at: string): AgentChatViewSuggestion => ({ id, text: id, at })
+  const ids = (items: ChatItem[]) =>
+    items.map((item) =>
+      item.kind === 'message' ? item.message.id : item.kind === 'report' ? 'report' : item.suggestion.id
+    )
+
+  it('a suggestion, then the reply 5 s later: the reply first, then the card', () => {
+    const items = chatItems(
+      [ask, reply('2026-12-05T10:00:15.000Z')],
+      [],
+      [suggestion('s1', '2026-12-05T10:00:10.000Z')]
+    )
+    expect(ids(items)).toEqual(['ask', 'reply', 's1'])
+  })
+
+  it('CONTROL: a suggestion with no reply stays in time order', () => {
+    const later: AgentChatViewMessage = { id: 'later', mine: true, text: 'Thanks', at: '2026-12-05T10:00:20.000Z' }
+    const items = chatItems([ask, later], [], [suggestion('s1', '2026-12-05T10:00:10.000Z')])
+    expect(ids(items)).toEqual(['ask', 's1', 'later'])
+    expect(ids(chatItems([ask], [], [suggestion('s1', '2026-12-05T10:00:10.000Z')]))).toEqual(['ask', 's1'])
+  })
+
+  it('CONTROL: a reply after the window does not move the card', () => {
+    const items = chatItems(
+      [ask, reply('2026-12-05T10:01:11.000Z')],
+      [],
+      [suggestion('s1', '2026-12-05T10:00:10.000Z')]
+    )
+    expect(ids(items)).toEqual(['ask', 's1', 'reply'])
+  })
+
+  it('two suggestions in one turn: both after the reply, in their order', () => {
+    const items = chatItems(
+      [ask, reply('2026-12-05T10:00:15.000Z')],
+      [],
+      [suggestion('s1', '2026-12-05T10:00:08.000Z'), suggestion('s2', '2026-12-05T10:00:09.000Z')]
+    )
+    expect(ids(items)).toEqual(['ask', 'reply', 's1', 's2'])
+  })
+
+  it('the view draws the card under the reply it came with', () => {
+    const tree = view({
+      messages: [...MESSAGES.slice(0, 2), { id: 'm2b', mine: false, text: 'Noted.', at: '2026-12-05T10:40:05.000Z' }],
+      suggestions: [SUGGESTION],
+      suggestionProfile: 'offered',
+      onAddSuggestion: jest.fn(),
+    })
+    const order = [...texts(tree.toJSON() as Node)].reverse()
+    expect(order.indexOf('Prefers short answers.')).toBeGreaterThan(order.indexOf('Noted.'))
   })
 })
 
