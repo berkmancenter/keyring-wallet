@@ -1,0 +1,12 @@
+#!/bin/sh
+# The classroom leg's stand-in for `claude` in the room session: put first on PATH, by absolute path, for the Tutor's
+# `vta-agent-memory room-session` only. The interactive session (it loads a development channel) is
+# ../roomSessionClient.mjs; anything else (a headless room turn, `-p`) is ../fake-claude.mjs. Never installed anywhere.
+here="$(dirname "$0")"
+for a in "$@"; do
+  case "$a" in
+    --dangerously-load-development-channels|--dangerously-load-development-channels=*)
+      exec node "$here/../roomSessionClient.mjs" "$@" ;;
+  esac
+done
+exec node "$here/../fake-claude.mjs" "$@"
