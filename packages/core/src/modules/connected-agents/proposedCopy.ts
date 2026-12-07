@@ -196,6 +196,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   OwnReadRequestApproved: 'own agent read request (12-06): the card once approved',
   OwnReadRequestDeclined: 'own agent read request (12-06): the card once declined',
   OwnReadRequestNotApproved: 'own agent read request (12-06): an Approve that did not go through; the buttons stay',
+  AgentsGivenMentions:
+    "room reads R2 (12-07, 2026-12-07-bam.md section 10): Room info's line on what agents added here are given; behind roomReadsFlag",
 }
 
 /**

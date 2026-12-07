@@ -81,7 +81,7 @@ function fakeVta(options: { rooms?: AclRoomItem[]; cap?: number; refuseRooms?: b
       if (change.rooms && options.refuseRooms)
         throw Object.assign(new Error('permissionDenied'), { name: 'VtiRefusal' })
       // What the wire carries: the cap member is never in it, so the stored cap stays.
-      const payload = agentAccessWrites({ subject: entry.subject, ...change }).at(-1)?.payload ?? {}
+      const payload = agentAccessWrites(change).at(-1)?.payload ?? {}
       const ext = payload.ext as Record<string, unknown> | undefined
       if (ext && CAP in ext) cap = ext[CAP] as number
       entry = {
