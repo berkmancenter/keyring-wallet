@@ -268,7 +268,9 @@ The room session sees only mentions of the agent. This is what any combination w
   to that agent, updating it with `acl/update/0.3` on every offer and withdrawal, on a VTA at 0.93.0 or later. "Which
   rooms" is then enforced by the VTA, for every client holding the agent's key. **Assumption:** Keyring's admin
   session may update the entry it created at pairing. Fallback (same tier): the owner runs `pnm acl rooms`, same
-  effect; on an older VTA, "which rooms" stays the plugin's (D52).
+  effect; on an older VTA, "which rooms" stays the plugin's (D52). If Keyring's own entry is ever room-scoped,
+  VTI-ACL-053 also bounds the end times it can write (a granter cannot write a later or absent end time than its
+  own); probably moot for an admin entry.
 - The plugin sends the grant with every `read` present for that room, under `ext["org.openvtc.rooms"].readGrant`,
   once VTI's maintainers agree that name (VTI note D2), and nothing before; later as a typed `readGrant` member of a
   new `present` version (`rooms/keys/present/0.3`, VTI note D2). Every version of
@@ -293,7 +295,7 @@ The limits the VTA and host can hold, aligned with the VTI companion note
 | VTA layer | Limit | Enforced by | VTI change | Keyring's part |
 |---|---|---|---|---|
 | (a) | which rooms | VTA, at `present` | **none**: the entry's room list (section 2.3) | write the list on every offer and withdrawal (section 4.2) |
-| (b) | until when | VTA at `present`, and the host through the leaf's `validUntil` | **small**: an optional end time per room on the entry's room list; after it `present` refuses the room, before it the leaf ends at `min(now + 4 h, until)` | write the grant's `endsAt` as that room's end time, once the VTA announces support |
+| (b) | until when | VTA at `present`, and the host through the leaf's `validUntil` | **small**: an optional end time per room on the entry's room list; after it `present` refuses the room (and `rooms/keys/act`, `rooms/keys/seal` with `signAsPrincipal` and every member task for that room, which the same list gates), before it the leaf ends at `min(now + 4 h, until)`; an older VTA refuses an entry carrying one (`malformedRequest`, nothing stored) | write the grant's `endsAt` as that room's end time, once the VTA announces support, or where the write is accepted (section 4.4) |
 | (c) | nothing older than the notice | room host, on `list` and `get`, tested against each record's `createdAt` | **larger, optional**: an optional floor per room beside the end time on the entry's room list, written by the VTA into the leaf as a credential member and checked by hosts, as purposes were added | write the grant's `notBefore` as that room's floor on the entry, once the VTA and host announce support |
 
 Counts and sizes (20 posts, 1000 characters, 12 KiB), member opt-out and one room per turn stay the plugin's policy at
@@ -312,7 +314,7 @@ optional member that an older reader ignores:
   `keyring/agent/settings` acknowledgement carries it.
 - **VTA to Keyring and the plugin:** what the VTA serves, read from `trust-task-discovery/0.4` (section 2.3): the
   version of the ACL tasks that takes a per-room end time (layer (b)), and a `present` version with a typed
-  `readGrant`. Layer (a) needs no announcement beyond the VTA's version (0.93.0 or later). The Farm VTA runs 0.95.0,
+  `readGrant`. An older VTA also refuses an object in the room list with `malformedRequest` and stores nothing (`rooms_from_ext` accepts only an array of strings or null), so support for (b) can also be detected by that refusal, and Keyring then fails closed to the plugin's bound; this is the lighter path in the VTI note (§5.2), if its maintainers prefer it to a version announcement. Layer (a) needs no announcement beyond the VTA's version (0.93.0 or later). The Farm VTA runs 0.95.0,
   so it has the room list by version; **Assumption:** not yet exercised there by Keyring. Fallback (same tier): if
   Keyring's list write is refused, Keyring keeps the plugin's bound only and says so in the label.
 - **Host to the plugin:** for layer (c), a version or flag in `rooms/info`, per the VTI note.
