@@ -188,6 +188,8 @@ export function createSession({
         VTI_SECURE_STORE: "file",
         VTA_AGENT_MEMORY_CONFIG: path.join(configDir, "config.json"),
       };
+      // The CLI never needs the site's model key (model-fill.mjs).
+      delete env.ANTHROPIC_API_KEY;
       const args = (
         vtaDid
           ? ["hcp", "connect", "--vta-did", vtaDid]
