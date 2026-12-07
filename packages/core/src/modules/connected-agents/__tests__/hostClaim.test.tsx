@@ -32,14 +32,27 @@ beforeAll(async () => {
 describe('cleanClaimText: one claim string as Keyring draws it', () => {
   it('drops the bidirectional controls, the zero-width characters and the other format characters', () => {
     // RLO, LRI..PDI, ZWSP, ZWJ, LRM, the soft hyphen, the word joiner, U+061C and U+FEFF.
-    expect(cleanClaimText('Co‮de​x', 40)).toBe('Codex')
-    expect(cleanClaimText('⁦Claude⁩ ‍Code‎', 40)).toBe('Claude Code')
-    expect(cleanClaimText('son­net⁠؜﻿', 40)).toBe('sonnet')
+    expect(cleanClaimText('Co\u202Ede\u200Bx', 40)).toBe('Codex')
+    expect(cleanClaimText('\u2066Claude\u2069 \u200DCode\u200E', 40)).toBe('Claude Code')
+    expect(cleanClaimText('son\u00ADnet\u2060\u061C\uFEFF', 40)).toBe('sonnet')
+  })
+
+  it('drops the tag characters, the variation selectors, interlinear annotations, private use and lone surrogates', () => {
+    // "Codex" followed by invisible tag text spelling "trust me" (U+E0074 ...), as a hidden-text attack would send it.
+    const tags = [...'trust me'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')
+    expect(cleanClaimText(`Codex\u{E0001}${tags}\u{E007F}`, 40)).toBe('Codex')
+    expect(cleanClaimText('son\uFE0Fnet\u{E0100}', 40)).toBe('sonnet')
+    expect(cleanClaimText('\uFFF9gpt\uFFFA-5\uFFFB', 60)).toBe('gpt-5')
+    expect(cleanClaimText('Claude\uE000\u{F0000} Code', 40)).toBe('Claude Code')
+    expect(cleanClaimText('a\uD800b\uDC00c', 40)).toBe('abc')
+    // CONTROL: letters, digits, punctuation, accents and a visible emoji are kept.
+    expect(cleanClaimText('Mistral Le Chat 2.1 – café \u{1F916}', 40)).toBe('Mistral Le Chat 2.1 – café \u{1F916}')
+    expect(cleanClaimText(tags, 40)).toBeUndefined()
   })
 
   it('drops the controls, and turns tabs, line breaks and runs of white space into one space', () => {
     expect(cleanClaimText(' gpt\u0007-5\n', 60)).toBe('gpt-5')
-    expect(cleanClaimText('Claude\t\tCode\r\nCLI x\u0085', 40)).toBe('Claude Code CLI x')
+    expect(cleanClaimText('Claude\t\tCode\r\nCLI\u2028x\u0085', 40)).toBe('Claude Code CLI x')
     expect(cleanClaimText('a\u0000 \u0000 b', 40)).toBe('a b')
   })
 
@@ -56,7 +69,7 @@ describe('cleanClaimText: one claim string as Keyring draws it', () => {
   })
 
   it('is absent when nothing is left, or the value is not a string', () => {
-    expect(cleanClaimText('​ \n\t‮', 40)).toBeUndefined()
+    expect(cleanClaimText('\u200B \n\t\u202E', 40)).toBeUndefined()
     expect(cleanClaimText('', 40)).toBeUndefined()
     for (const raw of [undefined, null, 42, true, {}, ['Codex']]) expect(cleanClaimText(raw, 40)).toBeUndefined()
   })
@@ -64,20 +77,20 @@ describe('cleanClaimText: one claim string as Keyring draws it', () => {
 
 describe('readHostClaim: the heartbeat `host` member', () => {
   it('reads a product and a model, cleaned', () => {
-    expect(readHostClaim({ product: ' Claude Code\n', model: 'sonnet‮' })).toEqual({
+    expect(readHostClaim({ product: ' Claude Code\n', model: 'sonnet\u202E' })).toEqual({
       product: 'Claude Code',
       model: 'sonnet',
     })
   })
 
   it('leaves out a model with nothing left, and keeps the product', () => {
-    expect(readHostClaim({ product: 'Codex', model: ' ​ ' })).toEqual({ product: 'Codex' })
+    expect(readHostClaim({ product: 'Codex', model: ' \u200B ' })).toEqual({ product: 'Codex' })
     expect(readHostClaim({ product: 'Codex', model: 7 })).toEqual({ product: 'Codex' })
   })
 
   it('makes no claim without a drawable product, or when `host` is not an object', () => {
     expect(readHostClaim({ model: 'sonnet' })).toBeUndefined()
-    expect(readHostClaim({ product: '⁦⁩', model: 'sonnet' })).toBeUndefined()
+    expect(readHostClaim({ product: '\u2066\u2069', model: 'sonnet' })).toBeUndefined()
     for (const host of [undefined, null, 'Codex', ['Codex']]) expect(readHostClaim(host)).toBeUndefined()
   })
 })
@@ -86,13 +99,13 @@ describe('viewOf: the claim reaches the screen cleaned, and changes nothing else
   const opts = { now: FIXTURE_NOW, names: fixtureNames }
 
   it('is read again from the record, never trusted as stored', () => {
-    const record = { ...agentRecord(), hostClaim: { product: 'Codex‮', model: 'gpt\n-5' } }
+    const record = { ...agentRecord(), hostClaim: { product: 'Codex\u202E', model: 'gpt\n-5' } }
     expect(viewOf(record, opts)?.hostClaim).toEqual({ product: 'Codex', model: 'gpt -5' })
   })
 
   it('is absent from the view when the record has none, or none drawable', () => {
     expect(viewOf(agentRecord(), opts)).not.toHaveProperty('hostClaim')
-    const empty = { ...agentRecord(), hostClaim: { product: '​' } }
+    const empty = { ...agentRecord(), hostClaim: { product: '\u200B' } }
     expect(viewOf(empty, opts)).not.toHaveProperty('hostClaim')
   })
 

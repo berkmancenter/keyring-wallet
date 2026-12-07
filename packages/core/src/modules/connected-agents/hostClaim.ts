@@ -9,8 +9,8 @@
  * simply draws no line.
  *
  * The plugin already cleans and caps both strings (`product` at 40 characters, `model` at 60). Keyring does the same
- * again rather than trust that it did: it drops control, format (bidirectional and zero-width) and line-break
- * characters, turns any other white space into one space, trims, and cuts a string longer than its cap to the cap,
+ * again rather than trust that it did: it turns white space (line breaks included) into one space, then drops every
+ * control, format, surrogate, private-use and unassigned character and the variation selectors, trims, and cuts a string longer than its cap to the cap,
  * ending in "…". A string with nothing left is treated as absent.
  *
  * @module connected-agents/hostClaim
@@ -27,31 +27,22 @@ export const HOST_MODEL_MAX = 60
 const READ_LIMIT = 1024
 
 /**
- * Characters never drawn: the C0, DEL and C1 controls, the soft hyphen, U+061C, U+180E, the zero-width characters and
- * the left-to-right and right-to-left marks, the bidirectional embeddings, overrides and isolates, the invisible
- * operators and the other format characters U+2060–U+206F, a lone surrogate (a cut can leave one), and U+FEFF. Written as code points so no invisible
- * character sits in this file.
+ * Characters never drawn, by Unicode category: controls (Cc), format characters (Cf: the bidirectional controls, the
+ * zero-width characters, U+FEFF, U+FFF9–FFFB, the tag characters U+E0000–E007F that can carry invisible text), private use (Co) and unassigned code points (Cn). The variation selectors (U+FE00–FE0F and
+ * U+E0100–E01EF) are marks, not a C category, and are invisible too, so they are listed by range. An unassigned code
+ * point is judged by the engine's own Unicode tables, so a character newer than them is dropped: a name may lose it,
+ * never gain one. Written as escapes, so no invisible character sits in this file.
  */
-const DROPPED: readonly (readonly [number, number])[] = [
-  [0x0000, 0x001f],
-  [0x007f, 0x009f],
-  [0x00ad, 0x00ad],
-  [0x061c, 0x061c],
-  [0x180e, 0x180e],
-  [0x200b, 0x200f],
-  [0x202a, 0x202e],
-  [0x2060, 0x206f],
-  [0xd800, 0xdfff],
-  [0xfeff, 0xfeff],
-]
+const DROPPED = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu
+
+/**
+ * A lone surrogate (Cs), which a cut can leave. Tested on one code point at a time, never with `\p{Cs}` in the pattern
+ * above: where a `u` pattern is compiled down (Babel), a surrogate range matches each half of every emoji.
+ */
+const LONE_SURROGATE = /^[\uD800-\uDFFF]$/
 
 /** White space that becomes one space (tab, the line breaks and U+2028/U+2029 are in it, and are never kept). */
 const SPACE = /\s+/gu
-
-const dropped = (ch: string) => {
-  const code = ch.codePointAt(0) as number
-  return DROPPED.some(([from, to]) => code >= from && code <= to)
-}
 
 /**
  * One claim string as Keyring draws it: cleaned, then cut to `max` characters with "…" as the last. `undefined` when it
@@ -64,8 +55,8 @@ export function cleanClaimText(raw: unknown, max: number): string | undefined {
     .slice(0, READ_LIMIT)
     .replace(/\uFEFF/g, '')
     .replace(SPACE, ' ')
-  const kept = [...spaced]
-    .filter((ch) => !dropped(ch))
+  const kept = [...spaced.replace(DROPPED, '')]
+    .filter((ch) => !LONE_SURROGATE.test(ch))
     .join('')
     .replace(/ {2,}/g, ' ')
     .trim()
