@@ -21,6 +21,7 @@ pass.
 | --- | --- |
 | `link-student` | The student phone is linked to the student runner. It is linked only when it isn't already: see "Why the student phone keeps its link". |
 | `link-teacher` | The teacher phone is linked fresh every run, as in the other legs. |
+| `build-version` | Each phone's version line on Settings ("Version … Build (n) · Update r", testID `Version`) is recorded (`BUILD_VERSION` lines). It fails only where the build is older than the guide's update 283.64: an update is compared with it; with no update, a build below 283 is older and build 283 itself is not judged (a Test build's bundle is its source at build time). |
 | `join-student`, `join-teacher` | Each phone asks to join C, and C's admin approves. |
 
 ### MC The Management Client card (`CLASSROOM_MC_CARD=1`)
@@ -49,6 +50,8 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | Row | What it proves |
 | --- | --- |
 | `tutor-pair` | The real `vta-agent-memory pair` (run-agent-connect-pair.mjs) works: the link is pasted, and Approve is confirmed with the fingerprint. The number is asked only on the D63 pairing (a Developer switch, off by default); whether it was asked is recorded. |
+| `pair-plain-refused` | The guide's step p1, only with `CLASSROOM_PAIR_FORCE=1` (else SKIP: it writes to the student lab runner). A plain `vta-agent-memory pair` into the same Tutor home stops before any link, with the plugin's "already has a finished pairing" and a non-zero exit. |
+| `pair-force-ok` | With `CLASSROOM_PAIR_FORCE=1`: as after the guide's reset, Tutor is revoked on the phone, then `pair --force` (run-agent-connect-pair.mjs with `PAIR_FORCE=1`) pairs into the same home, approved with the fingerprint, with a new agent key. The later chapters use the new Tutor. |
 | `tutor-connected` | AI agents shows Tutor as Connected. |
 
 ### CH2 Tell it about you
@@ -61,7 +64,13 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | `ux-suggestion-after-reply` | #1758: the suggestion card is drawn below Tutor's reply it came with. The row compares where each is on screen (the page source's bounds), since GiftedChat's list is inverted. |
 | `chat-note-added` | Add saves the note. |
 | `profile-note-listed` | Your profile lists the note. |
-| `profile-note-direct` | A note added in the app (name, courses, awards) is listed. |
+| `chat-reply-name`, `chat-suggestion-name`, `chat-note-added-name` | The guide's second message in step c2, "My name is Sam Rivera. I take Algebra II (A) and Biology (B+), and I won first place at the regional science fair.": Tutor answers, its card shows the second note, and Add saves it (the Add on that card, found by its words). |
+| `profile-note-direct` | A fallback, run only for a note whose suggestion never arrived (the guide adds profile data only through Tutor): the same words added by hand on Your profile, so the forms still have them. SKIP when both suggestions came. |
+| `profile-notes-once` | The guide's check: Your profile lists each note Tutor suggested exactly once, and no other note. Needs both Adds. |
+| `chat-channel-reply` | The channel path, the guide's Claude Code session: `serve` with its channel, driven by channelClient.mjs's stand-in host (`startChannelSession`, `tutorTurn`). The first message again; the channel turn answers, and a new reply shows on the phone. The daemon rows above stay as the contrast. |
+| `chat-channel-suggestion` | On the channel path, a new card with the first note. It is not added ("Don't add"), so the profile keeps each note once. |
+
+Tutor's notes are first person, as the person or the real Tutor writes them (fake-claude.mjs `SUGGESTIONS`): "I'm in 10th grade and I play violin in the school orchestra." and "My name is Sam Rivera. I take Algebra II (A) and Biology (B+). I won first place at the regional science fair." The school site's rules fill every field from them (name "Sam Rivera", grade "10", courses, activities, awards).
 
 ### CH3 and CH4: Lincoln (`:8788`) and Riverside (`:8789`)
 
@@ -75,8 +84,8 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | `<school>-approve` | Approve is confirmed with the fingerprint, and the phone shows Connected. |
 | `span-approve-<school>` | Time from the Approve tap to the site's approved state. |
 | `<school>-read` | The site read every question with no error. |
-| `<school>-form-filled` | The school's form (`/state.json` `fields`) has every field it asks for filled, each value taken from the note it names. Lincoln asks for name, grade and courses; Riverside for name, grade, activities and awards. |
-| `<school>-form-sources` | Every field shows its source, and each source is one of the two notes this run added (the chat's suggestion and the note added in the app). |
+| `<school>-form-filled` | The school's form (`/state.json` `fields`), read once it is settled (`!filling`: a site with a model shows the rules' form first), has every field it asks for filled. A field the rules filled (`by: "rules"`) holds a value taken from the note it names; one the model filled (`by: "model"`) may reword it, so only its source is checked. Lincoln asks for name, grade and courses; Riverside for name, grade, activities and awards. It SKIPs when a note is on the profile neither from Tutor's card nor from the fallback. |
+| `<school>-form-sources` | Every field shows its source, and each source is one of Tutor's two notes, word for word. |
 | `<school>-form-submit` | Submit (`POST /submit` with the filled values, as the person presses it) is accepted by the site. |
 | `<school>-what-it-saw` | Keyring's "What it saw" lists the read. |
 | `ux-scanner-routes-ask` | #1760: Riverside's code is pasted in AI agents' own scanner ("Connect an agent"), and it opens "Let “<school>” send you a request?", not "This isn't a code for connecting an agent". Lincoln's code is pasted in the home scanner, the control. When the ask doesn't open, the row records what showed, and the visit goes on from the home scanner. |
@@ -87,8 +96,8 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | Row | What it proves |
 | --- | --- |
 | `ux-no-name-step` | #1760: after Yes, in each visit, the number comes next. Neither "Connect “<school>”" (`HcpConnectLabel`) nor "Name this site" (`HcpConnectName`) shows. On an older build the visit still answers that step, and the row fails. |
-| `ux-approve-claim-line` | #1760: each school's Approve screen, titled with its name, shows "Its name isn't checked. Anyone can type any name." (`HcpConnectNameUnverified`), read from the same page source as the Approve screen. |
-| `ux-requests-rows` | #1759: Requests (My VTA → its Requests row) lists each approved school's request under the name the phone kept for it, and none of those rows says "Declined" or "Denied". The detail records every row's words; the Requests page's source and a screenshot are kept while it is on screen (`classroom-requests.xml` and `classroom-requests-*.png`, and `classroom-requests-scrolled` after the scrolls). |
+| `ux-approve-claim-line` | #1760: each school's Approve screen, titled with its name, shows "Its name isn't checked. Anyone can type any name." (`HcpConnectNameUnverified`), read from the same page source as the Approve screen. The Done screen after it (`ConnectConnected`) is read from one source before the visit leaves it, and must show the same line. |
+| `ux-requests-rows` | #1759: Requests (My VTA → its Requests row) lists each approved school's request under the name the phone kept for it, under "Earlier" (inside `RequestsEarlier`, its heading drawn) and marked "Approved", and none of those rows says "Declined" or "Denied". The detail records every row's words; the Requests page's source and a screenshot are kept while it is on screen (`classroom-requests.xml` and `classroom-requests-*.png`, and `classroom-requests-scrolled` after the scrolls). |
 | `what-it-read-rows` | Each school's "What it saw" (after its site read) has every read row opened in turn, not only the first, each to at least one note's text. A `WHAT_IT_READ` line per read row records its title and every note text it opened to. |
 
 ### CH5 The class room
@@ -103,7 +112,9 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 | `tutor-added` | The student adds Tutor from the composer's "+" with the fingerprint, and gets "What it remembers". |
 | `tutor-listed` | Room info lists Tutor under "Agents in this room". |
 | `serve-up` | `vta-agent-memory serve` runs alone, with no room-session terminal. |
+| `room-session-up` | Only with `CLASSROOM_ROOM_SESSION=1` (off by default until a live run proves it; else SKIP): `vta-agent-memory room-session`, the guide's terminal B, with `bin-room-session/` first on PATH (its `claude` runs roomSessionClient.mjs for the session). `serve` stays up beside it (it holds the VTA connection and reads the rooms, and starts no headless turn while a room session runs); the room replies are then the room session's, and the reply rows read its log (`classroom-room-session.log`). |
 | `teacher-post` | The homework the teacher posts shows on both phones. |
+| `teacher-post-is-hers` | The guide's step 5.2: on the teacher's own phone her post shows as hers: no author label on it (OWN_POST_IDS says what the two DIDs were). |
 | `mention-picked` | Typing `@` offers Tutor's row, and picking it puts `@<handle>` in the field. |
 | `tutor-reply-student`, `tutor-reply-teacher` | Tutor's reply shows on each phone within 120 s. The stand-in's reply is a neutral "Stand-in Tutor: I see your mention.": it claims no knowledge of the room, as the room session has none (see "What the stand-in can't show"). |
 | `room-reply-knows-homework` | After `tutor-reply-student`, and needing it: the reply on the student's phone holds "Homework:". A SKIP for now, "expected to fail until the plugin lets the room session read its own room's recent posts (open question to Brendan; D56)". Setting `plan.mjs` `ROOM_REPLY_READS_ROOM` to `true` turns the check on. |
@@ -112,10 +123,12 @@ CH3's `hcp-management-client` row says in its detail whether the MC chapter set 
 
 | Row | What it proves |
 | --- | --- |
-| `tutor-name-teacher` | #118: the teacher's phone names Tutor on its reply. |
+| `tutor-name-teacher` | #118: the teacher's phone names Tutor on its reply. A SKIP for now, "expected until the upstream room-profile fix is released (VTA after 0.99.0)", with the author the teacher's phone showed; `plan.mjs` `ROOM_NAMES_RELEASED` set to `true` turns the check on. |
 | `span-reply-student`, `span-reply-teacher` | #127/#128: time from the mention to the reply on each phone, against a 90 s budget, with `serve` alone. |
 | `two-mentions-once` | #129/#130: two mentions sent back to back get exactly two replies, and no duplicate within 30 s more. |
-| `recall-room-private` | #116: in the private chat, "What homework did my teacher post?" is answered from the offered room. The stand-in's `memory_recall` output (or a room item it opened with `memory_get`) must hold the teacher's homework. The detail says when recall returned 0 items, and which tools the stand-in used ("stand-in: memory_recall → memory_get (a real model may choose differently)"). |
+| `recall-room-private` | #116: in the private chat, the guide's "Look in my class room: what homework did my teacher post?" is answered from the offered room. The stand-in's `memory_recall` output (or a room item it opened with `memory_get`) must hold the teacher's homework. The detail says when recall returned 0 items, and which tools the stand-in used ("stand-in: memory_recall → memory_get (a real model may choose differently)"). |
+| `recall-room-private-channel` | The same question on the channel path (`serve` and its channel); the channel turn recalls the room and replies. |
+| `ux-requests-own-agent` | #1763, on the channel path (where `serve` holds the plugin's HCP side): "Ask my profile for my grades" makes the stand-in call `context_query`. Its first call asks the person, so Requests must list the waiting request as "Tutor (your AI agent) asks to read your profile", and no waiting row may say "Agent …", "Unnamed reader" or "Someone asks to read your profile". The request is then declined (its card, the number context_query gave, Decline: never Approve). When context_query put no request at the VTA (not offered, or it answered unavailable), the row SKIPs with its answer. |
 
 ### CH7 Switch to Codex
 
@@ -187,7 +200,10 @@ The plugin runs `claude` from PATH in two places. `bin/claude` is put first on P
 - **A private chat turn of `daemon --provider claude`** (src/daemon.rs and src/provider.rs). Its argv is `-p --output-format text --strict-mcp-config --allowedTools=mcp__vta-memory --mcp-config <daemon-turn/mcp.json>`, and the event comes as a prompt on stdin. Its stdout is the reply. The stand-in:
   - for a message about the homework, calls `memory_recall { query, sources: ["rooms"] }`, then `memory_get { key, room }` for each room item recall listed without its text;
   - for a message naming the Medical memory (a memory Tutor was never granted), calls `memory_get { key: "user/notes", memory: "Medical" }` and answers with the refusal;
-  - for anything else, calls `suggest_note { text }`.
+  - for a message asking to read the profile ("Ask my profile for my grades"), calls `context_query { question }` and answers with its status (and the number, when it asks for approval);
+  - for anything else, calls `suggest_note { text }`, the first-person note for that message (`SUGGESTIONS`: the second for "My name is …", else the first), each with its own answer.
+
+On the channel path (CH2's and beyond's channel rows), the host is channelClient.mjs's `startChannelSession` over `serve`, each chat event answered by its `tutorTurn`, and a profile request by fake-claude.mjs `channelProfileTurn` (the same `context_query`, then `reply`). Its log is `$HOME/classroom-channel-claude.log`.
 
 What it did is appended to `$HOME/classroom-fake-claude.log`, which is the Tutor's plugin home, including a `tools used: …` line per chat turn and recall's item count. The driver reads it.
 
@@ -208,6 +224,8 @@ Its answers start "Stand-in Tutor (codex):". What it did is appended to `$HOME/c
 The stand-ins answer fixed texts through fixed tool calls. Two things a real model does differently are therefore not proven by the leg:
 
 - **The in-room mention.** The plugin's room session is given the mention's text alone, with no room history and no memory tools (by design: plan decisions D55 and D56). A real model answering "@Tutor what is the homework?" in the room cannot know what the teacher posted. The stand-in's room reply is a neutral acknowledgement so it does not hide that, and `room-reply-knows-homework` is a SKIP until the plugin lets the room session read its own room's recent posts.
+- **The profile request in a daemon turn.** A daemon turn's memory server has no HCP side (fork.14 `turn_memory.rs` serves `MemoryMcp::new` without `with_hcp`): `context_query` answers "This agent has no HCP Context Client." there, so no request reaches the phone. That is why `ux-requests-own-agent` runs on the channel path, where `serve` connects the HCP side. Whether `serve`'s first `context_query` reaches the VTA on the lab runner (its HCP identity connecting) is not yet proven by a run; where it cannot, the row SKIPs with what context_query answered.
+- **The second chat message on the channel path.** channelClient.mjs's `tutorTurn` suggests the first note for any message about the person, so the channel rows send only the first message.
 - **Which tool the private recall uses.** The stand-in always calls `memory_recall`, then `memory_get` for the room items. A real model may choose `context_query` (a read of the HCP profile) instead and miss the room's homework. `recall-room-private` passing says the room path works when it is chosen, not that a model chooses it. The stand-in logs the tools it used (`tools used: …`), and the row's detail repeats them.
 
 ## Environment
@@ -235,6 +253,8 @@ The two schools are started as in the demo video (its `schools-start.sh`), with 
 
 The two notes the run adds hold every field either form asks for. Their data is made up.
 | `REVOKE_LIMIT_S`, `STRICT_TIMING`, `CLASSROOM_BUDGET_*_S`, `CLASSROOM_SAMPLE_MS` | see Metrics |
+| `CLASSROOM_PAIR_FORCE` | `1` runs `pair-plain-refused` and `pair-force-ok` (a second pairing into the same home with `--force`: it writes to the student lab runner). Off by default |
+| `CLASSROOM_ROOM_SESSION` | `1` starts `room-session` beside `serve` for CH5's mentions (`room-session-up`). Off by default until a live run proves it |
 | `CLASSROOM_MC_CARD` | `1` runs the MC chapter (the build must have PR #1749, and the student's runner must be VTA 0.97 or later with no `[hcp] management_client` line); anything else SKIPs its rows. Off by default |
 
 Ports:
