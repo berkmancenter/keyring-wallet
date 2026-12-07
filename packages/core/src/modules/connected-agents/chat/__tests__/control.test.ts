@@ -1356,9 +1356,7 @@ describe('the heartbeat and liveness (20 minutes)', () => {
     it('stores the claim cleaned, never raw: invisible characters go and the length is capped', async () => {
       const t = setup()
       await connectedWithGrant(t)
-      await t.control.receive(
-        await beat(t, { host: { product: ' Claude\u200B Code\n', model: 'm'.repeat(5000) } })
-      )
+      await t.control.receive(await beat(t, { host: { product: ' Claude\u200B Code\n', model: 'm'.repeat(5000) } }))
       const claim = await claimOf(t)
       expect(claim?.product).toBe('Claude Code')
       expect(claim?.model?.length).toBeLessThanOrEqual(60)
