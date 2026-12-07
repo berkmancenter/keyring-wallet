@@ -367,6 +367,12 @@ describe('ConnectedAgents words', () => {
       'modules/trust-tasks/screens/memoryAccessRequest.ts -> hcp/approvals',
       'modules/trust-tasks/screens/memoryAccessRequest.ts -> hcp/connectLink',
       'modules/trust-tasks/screens/memoryAccessRequest.ts -> hcp/types',
+      // A memory-access request from the person's own agent is named as that agent: its verified HCP binding on the
+      // agent's record names the requester's key, by the rule the AI agents list joins a reader by (`boundRecordOf`).
+      // The records listed through the services, read only, nothing written. No words.
+      'modules/trust-tasks/screens/ownAgentReaders.ts -> ConnectedAgentsProvider',
+      'modules/trust-tasks/screens/ownAgentReaders.ts -> linked/rows',
+      'modules/trust-tasks/screens/ownAgentReaders.ts -> types',
       // A memory-access request in Requests is titled by the name this phone kept for the requester's key at an
       // earlier, number-checked connect, and marked by that connection's `kind`: the HCP store listed, read only, nothing
       // written. No words.
@@ -504,6 +510,8 @@ describe('ConnectedAgents words', () => {
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/screens/useHcpCopy',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/status',
       'screens/agents/HcpAgentDetailsScreen.tsx -> hcp/useHcpTaskServed',
+      // Opened from Requests, the person's own agent's name is read from its records (`ownAgentReaders.ts`), read only.
+      'screens/agents/HcpConnectScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/HcpConnectScreen.tsx -> agentCodeHooks',
       // The approve's warning folds when this flow's own request is the one a scan holds: found as the flow finds it.
       'screens/agents/HcpConnectScreen.tsx -> hcp/approvals',
