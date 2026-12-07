@@ -11,12 +11,13 @@
  * - **The mention reports** (backlog 3 B2 = (a), Part T5): each is Keyring's own line, centred among the messages by its
  *   time, drawn as the contact chat draws a system line (`ChatMessage`, `kind: 'system'`), in Keyring's words
  *   (`mentionReportLines`). Never a bubble, never on either side, with no sender.
- * - **The suggested notes** (plugin #110, `chat/suggestNote.ts`): each is a card among the messages by its time, with
- *   the agent's words, who will be able to read them, and "Add" / "Don't add", in the bridge's words
- *   (`AddToProfileSheet`). Tapping the words opens that sheet to change them first. Nothing is written before "Add",
- *   which is the container's `onAddSuggestion` ("Add a note"'s own save); its answer is said on the card. Where the
- *   VTA does not serve the profile, the card says so and offers no "Add"; while that is not known yet, it offers
- *   neither. One added says so in place of its buttons; one the person chose not to add is not drawn.
+ * - **The suggested notes** (plugin #110, `chat/suggestNote.ts`): each is a card among the messages, right after the
+ *   agent's reply it came with, or by its time when no reply came soon after it ({@link chatItems}), with the agent's
+ *   words, who will be able to read them, and "Add" / "Don't add", in the bridge's words (`AddToProfileSheet`).
+ *   Tapping the words opens that sheet to change them first. Nothing is written before "Add", which is the
+ *   container's `onAddSuggestion` ("Add a note"'s own save); its answer is said on the card. Where the VTA does not
+ *   serve the profile, the card says so and offers no "Add"; while that is not known yet, it offers neither. One
+ *   added says so in place of its buttons; one the person chose not to add is not drawn.
  * - **What a sent message shows** (the accepted-wording brief of 2026-12-01, part 2): one line under the newest message
  *   the person sent, and under that one only, drawn from that send's delivery state ({@link DELIVERY_KEY}):
  *   "Sending…", "Sent", "Waiting to send", or "Not sent". "Sent" is the carrier's `sent` and nothing else. "Try again"
@@ -106,7 +107,8 @@ export interface AgentChatViewSuggestion {
  */
 export type AgentChatViewProfile = 'offered' | 'notServed' | 'checking'
 
-type ChatItem =
+/** One row of the chat: a message, a mention report or a suggested note. */
+export type ChatItem =
   | { kind: 'message'; message: AgentChatViewMessage }
   | { kind: 'report'; report: AgentChatViewReport }
   | { kind: 'suggestion'; suggestion: AgentChatViewSuggestion }
@@ -116,30 +118,55 @@ type KeyringItem = Exclude<ChatItem, { kind: 'message' }>
 const itemAt = (item: KeyringItem) => Date.parse(item.kind === 'report' ? item.report.at : item.suggestion.at)
 
 /**
- * The messages, the reports and the suggestions as one list, by time. Each list is oldest first; at the same instant
- * a message comes before Keyring's own items, so none sits above what it arrived after, and a report before a
- * suggestion. A suggestion the person chose not to add is left out.
+ * How long after a suggestion the agent's next message still counts as the reply it came with. The agent's plugin
+ * sends the suggestion during its turn, before its words, so by time alone the card sits above that reply.
  */
-function chatItems(
+export const SUGGESTION_REPLY_WINDOW_MS = 60_000
+
+/**
+ * The messages, the reports and the suggestions as one list. Each list is oldest first.
+ *
+ * - A suggestion goes right after the agent's next message when that message came within
+ *   {@link SUGGESTION_REPLY_WINDOW_MS} of it (the reply of the same turn); several of one turn follow that reply in
+ *   their own order. Otherwise, as with no reply at all, it goes by its time.
+ * - Everything else by time: at the same instant a message comes before Keyring's own items, so none sits above what
+ *   it arrived after, and a report before a suggestion.
+ *
+ * A suggestion the person chose not to add is left out. Pure: the same lists give the same order.
+ */
+export function chatItems(
   messages: readonly AgentChatViewMessage[],
   reports: readonly AgentChatViewReport[],
   suggestions: readonly AgentChatViewSuggestion[] = []
 ): ChatItem[] {
-  const own: KeyringItem[] = [
-    ...reports.map((report) => ({ kind: 'report' as const, report })),
-    ...suggestions
-      .filter((s) => s.settled !== 'dismissed')
-      .map((suggestion) => ({ kind: 'suggestion' as const, suggestion })),
-  ]
-  // Stable: at the same instant the reports, listed first, stay first.
+  const messageAt = messages.map((message) => Date.parse(message.at))
+  // The suggestions placed after a reply, by that reply's index; the others go by time with the reports.
+  const afterReply = new Map<number, KeyringItem[]>()
+  const own: KeyringItem[] = reports.map((report) => ({ kind: 'report' as const, report }))
+  for (const suggestion of suggestions) {
+    if (suggestion.settled === 'dismissed') continue
+    const item = { kind: 'suggestion' as const, suggestion }
+    const at = Date.parse(suggestion.at)
+    const reply = messages.findIndex((message, i) => !message.mine && messageAt[i] >= at)
+    if (reply >= 0 && messageAt[reply] - at <= SUGGESTION_REPLY_WINDOW_MS) {
+      afterReply.set(reply, [...(afterReply.get(reply) ?? []), item])
+    } else own.push(item)
+  }
+  // Stable: at the same instant the reports, listed first, stay first; so do suggestions after one reply.
   own.sort((a, b) => itemAt(a) - itemAt(b))
+  for (const placed of afterReply.values()) placed.sort((a, b) => itemAt(a) - itemAt(b))
   const items: ChatItem[] = []
   let r = 0
-  for (const message of messages) {
-    const at = Date.parse(message.at)
+  messages.forEach((message, i) => {
+    const at = messageAt[i]
     while (r < own.length && itemAt(own[r]) < at) items.push(own[r++])
     items.push({ kind: 'message', message })
-  }
+    const placed = afterReply.get(i)
+    if (!placed) return
+    // A report of the reply's own instant still comes before the suggestions.
+    while (r < own.length && itemAt(own[r]) <= at) items.push(own[r++])
+    items.push(...placed)
+  })
   while (r < own.length) items.push(own[r++])
   return items
 }
