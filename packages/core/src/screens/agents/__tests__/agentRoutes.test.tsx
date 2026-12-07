@@ -2189,58 +2189,65 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
     })
 
-    // After a site's "which VTA?" code (VtaAsk): the name that code gave is offered, never the plugin's default
-    // "AI agent", and the step says it is not checked. `site` (the code said `_c=site`) starts the flow as a website.
+    // After a site's "which VTA?" code (VtaAsk): the name that code gave is the name, never the plugin's default
+    // "AI agent", with no step of its own (the lead, 12-06): the flow starts at once, so the number step comes next.
+    // Where the name is shown, a line says it is not checked. `site` (the code said `_c=site`) starts it as a website.
     describe('the name a "which VTA?" code gave', () => {
       const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
-      const open = (params: Record<string, unknown>) => {
-        const flow = hcpFlow()
+      const open = (params: Record<string, unknown>, state?: Record<string, unknown>) => {
+        const flow = hcpFlow(state)
         mockHooks.useHcpApproveFlow = jest.fn(() => flow)
         const view = show(<HcpConnectScreen {...screenProps(navigation(), params)} />)
         return { view, flow }
       }
       const field = (view: ReturnType<typeof show>) => view.getByTestId(id('HcpConnectNameField')).props.value
-      const go = (view: ReturnType<typeof show>) => fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
 
-      const goLabel = (view: ReturnType<typeof show>) =>
-        fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
-
-      it('with a name: nothing to type, "Connect “…”", the unchecked line, and Continue starts with that name', () => {
+      it('with a name: no name step, and the flow starts at once with that name', () => {
         const { view, flow } = open({ link: HCP_LINK, site: true, label: 'Notes site' })
+        expect(view.queryByTestId(id('HcpConnectName'))).toBeNull()
         expect(view.queryByTestId(id('HcpConnectNameField'))).toBeNull()
-        expect(view.getByTestId(id('HcpConnectLabelTitle')).props.children).toBe('ConnectedAgents.HcpConnectLabelTitle')
-        expect(view.getByTestId(id('HcpConnectNameUnverified'))).toBeTruthy()
-        expect(view.getByText('VtaAsk.Unverified')).toBeTruthy()
-        // Never "agent" on this path.
+        expect(view.queryByText('VtaAsk.NameChecked')).toBeNull()
+        expect(flow.start).toHaveBeenCalledTimes(1)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS, site: true })
+        // The flow's own view from here on; never "agent" on this path.
+        expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
         expect(view.queryByText('ConnectedAgents.NameThisAgent')).toBeNull()
         expect(view.queryByText('ConnectedAgents.ConnectAnAgent')).toBeNull()
-        goLabel(view)
-        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS, site: true })
+      })
+
+      it('with a name: the number step comes next', () => {
+        const { view, flow } = open({ link: HCP_LINK, label: 'Notes site' }, { state: 'numberEntry' })
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS })
+        expect(view.getByTestId(id('ConnectNumber'))).toBeTruthy()
+      })
+
+      it.each([
+        ['Approve', { state: 'approve', view: HCP_VIEW }, 'HcpApprove'],
+        ['Done', { state: 'approved', view: HCP_VIEW }, 'ConnectConnected'],
+      ])('with a name: %s, the first screen to show it, says the name is not checked', (_what, state, screen) => {
+        const { view } = open({ link: HCP_LINK, label: 'Notes site' }, state)
+        expect(view.getByTestId(id(screen))).toBeTruthy()
+        const line = view.getByTestId(id('HcpConnectNameUnverified'))
+        expect(within(line).getByText('ConnectedAgents.ReaderNameUnchecked')).toBeTruthy()
+      })
+
+      it('control: a name the person typed is not said to be unchecked on Approve', () => {
+        const { view } = open({ link: HCP_LINK }, { state: 'approve', view: HCP_VIEW })
+        fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'Notes helper')
+        fireEvent.press(view.getByTestId(id('HcpConnectNameContinue')))
+        expect(view.getByTestId(id('HcpApprove'))).toBeTruthy()
+        expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+        expect(view.queryByText('ConnectedAgents.ReaderNameUnchecked')).toBeNull()
       })
 
       it('a site code scanned directly (its own _c=site and _label): the same name, and the flow starts as a website', () => {
-        const { view, flow } = open({ link: `${HCP_LINK}&_c=site&_label=Notes%20site` })
-        expect(view.getByTestId(id('HcpConnectLabelTitle'))).toBeTruthy()
-        goLabel(view)
+        const { flow } = open({ link: `${HCP_LINK}&_c=site&_label=Notes%20site` })
         expect(flow.start).toHaveBeenCalledWith({ name: 'Notes site', link: LINK_PARTS, site: true })
       })
 
       it("CONTROL: a code that does not say _c=site (an AI agent's) starts with no site, as before", () => {
-        const { view, flow } = open({ link: `${HCP_LINK}&_label=Notes%20helper` })
-        goLabel(view)
+        const { flow } = open({ link: `${HCP_LINK}&_label=Notes%20helper` })
         expect(flow.start).toHaveBeenCalledWith({ name: 'Notes helper', link: LINK_PARTS })
-      })
-
-      it('"Change name" opens the field with the name in it, editable, and says it is not checked', () => {
-        const { view, flow } = open({ link: HCP_LINK, label: 'Notes site' })
-        fireEvent.press(view.getByTestId(id('HcpConnectChangeName')))
-        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
-        expect(field(view)).toBe('Notes site')
-        expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
-        expect(view.getByTestId(id('HcpConnectNameUnverified'))).toBeTruthy()
-        fireEvent.changeText(view.getByTestId(id('HcpConnectNameField')), 'My own name')
-        go(view)
-        expect(flow.start).toHaveBeenCalledWith({ name: 'My own name', link: LINK_PARTS })
       })
 
       it.each([
@@ -2248,20 +2255,20 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         ['" ai AGENT "', ' ai AGENT '],
         ['"AI AGENT"', 'AI AGENT'],
       ])('the plugin\'s default name %s counts as no name: the empty field, "Name this site"', (_what, label) => {
-        const { view } = open({ link: HCP_LINK, label })
-        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
+        const { view, flow } = open({ link: HCP_LINK, label })
         expect(field(view)).toBe('')
         expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
         expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+        expect(flow.start).not.toHaveBeenCalled()
       })
 
       it('control: with no name given (the AI agents scanner), the field starts empty under "Name this site"', () => {
-        const { view } = open({ link: HCP_LINK })
-        expect(view.queryByTestId(id('HcpConnectLabel'))).toBeNull()
+        const { view, flow } = open({ link: HCP_LINK })
         expect(field(view)).toBe('')
         expect(view.getByText('ConnectedAgents.HcpNameThisSite')).toBeTruthy()
         expect(view.queryByText('ConnectedAgents.NameThisAgent')).toBeNull()
         expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+        expect(flow.start).not.toHaveBeenCalled()
       })
 
       it('hcpNamePrefill: sanitised, trimmed, and never the default', () => {
@@ -2274,6 +2281,83 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       })
     })
 
+    // Opened from Requests (the lead, 12-06): the person scanned nothing and may not know who asks, so no name is asked
+    // for. The name this phone keeps for that requester (an earlier connection made with the scan and its number, by its
+    // key), else the neutral "Unnamed reader": nothing was scanned, so not even "site".
+    describe('a request opened from Requests', () => {
+      const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
+      const KEPT = { ...HCP_CONNECTION, id: HCP_CLIENT, name: ' Riverside ' }
+      const open = async (
+        kept: () => Promise<unknown[]>,
+        params: Record<string, unknown> = {},
+        state?: Record<string, unknown>
+      ) => {
+        const flow = hcpFlow(state)
+        mockHooks.useHcpApproveFlow = jest.fn(() => flow)
+        const ports = { store: { list: jest.fn(kept) } }
+        mockHooks.useHcpPorts = jest.fn(() => ports)
+        const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, ...params })} />)
+        await act(async () => undefined)
+        return { view, flow }
+      }
+
+      it("the requester's kept name: no name step, and the flow starts with it", async () => {
+        const { view, flow } = await open(async () => [KEPT], { fromRequests: true })
+        expect(view.queryByTestId(id('HcpConnectName'))).toBeNull()
+        expect(flow.start).toHaveBeenCalledTimes(1)
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Riverside', link: LINK_PARTS })
+        expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
+      })
+
+      it('of several kept for that key, the newest one made with the scan', async () => {
+        const { flow } = await open(
+          async () => [
+            { ...KEPT, name: 'Older', approvedAt: '2099-01-01T07:00:00.000Z' },
+            { ...KEPT, name: 'Newer', approvedAt: '2099-01-01T09:00:00.000Z' },
+            { ...KEPT, name: 'Its own claim', approvedAt: '2099-01-01T10:00:00.000Z', unchecked: true },
+          ],
+          { fromRequests: true }
+        )
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Newer', link: LINK_PARTS })
+      })
+
+      it.each([
+        ['none kept for it', async () => [{ ...KEPT, id: 'did:key:someone-else', name: 'Other' }]],
+        ['the store cannot be read', async () => Promise.reject(new Error('locked'))],
+        // CONTROL: a connection approved from Requests (`unchecked`) or read from the VTA's grant list (`listed`) has
+        // the requester's own name, or an earlier "Unnamed reader": never taken as a kept name.
+        ['only an unchecked one for that key', async () => [{ ...KEPT, name: 'Its own claim', unchecked: true }]],
+        ['only a listed one for that key', async () => [{ ...KEPT, name: 'From the grant list', listed: true }]],
+        ['one with no name', async () => [{ ...KEPT, name: '  ' }]],
+      ])('%s: "Unnamed reader", with no name step', async (_what, kept) => {
+        const { view, flow } = await open(kept, { fromRequests: true })
+        expect(view.queryByTestId(id('HcpConnectName'))).toBeNull()
+        expect(flow.start).toHaveBeenCalledWith({ name: 'ConnectedAgents.UnnamedReader', link: LINK_PARTS })
+      })
+
+      it.each([
+        ['Approve', { state: 'approve', view: HCP_VIEW }, 'HcpApprove'],
+        ['Done', { state: 'approved', view: HCP_VIEW }, 'ConnectConnected'],
+      ])('a kept name is still a typed one: %s says it is not checked', async (_what, state, screen) => {
+        const { view } = await open(async () => [KEPT], { fromRequests: true }, state)
+        expect(view.getByTestId(id(screen))).toBeTruthy()
+        const line = view.getByTestId(id('HcpConnectNameUnverified'))
+        expect(within(line).getByText('ConnectedAgents.ReaderNameUnchecked')).toBeTruthy()
+      })
+
+      it('control: "Unnamed reader" is no name anybody typed, and Approve does not call it unchecked', async () => {
+        const { view } = await open(async () => [], { fromRequests: true }, { state: 'approve', view: HCP_VIEW })
+        expect(view.getByTestId(id('HcpApprove'))).toBeTruthy()
+        expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
+      })
+
+      it('control: the same link not from Requests still asks for the name', async () => {
+        const { view, flow } = await open(async () => [KEPT])
+        expect(view.getByTestId(id('HcpConnectName'))).toBeTruthy()
+        expect(flow.start).not.toHaveBeenCalled()
+      })
+    })
+
     // The one-scan hold (VtaAsk sets it): the request is off Requests while this screen answers it, and back in
     // Requests once the flow has ended, however, or the screen has closed.
     describe("the one-scan hold on this link's request", () => {
@@ -2281,12 +2365,11 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const REQUEST = hcpApproval()
       beforeEach(() => holdForScan(LINK_PARTS, Date.now() + 5 * 60 * 1000))
       afterEach(() => releaseScanHold())
+      // The code's name starts the flow at once (no name step), so the flow is in `state` from the first draw.
       const named = (state: Record<string, unknown>) => {
         mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow(state))
-        const view = show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />)
         expect(isHeldForScan(REQUEST)).toBe(true)
-        fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
-        return view
+        return show(<HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />)
       }
 
       it.each([
@@ -2344,11 +2427,11 @@ describe('the HCP routes (backlog 4 part 5)', () => {
         const state = withApprovals([pendingRequest])
         try {
           mockHooks.useHcpApproveFlow = jest.fn(() => hcpFlow({ state: 'approve', view: HCP_VIEW }))
+          // Released before the screen opens: the code's name starts the flow at once, so Approve is the first draw.
+          releaseScanHold()
           const view = show(
             <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />
           )
-          releaseScanHold()
-          fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
           expect(view.getByTestId(id('ConnectNotice'))).toBeTruthy()
           view.unmount()
           // Nor when another scan's request is the one held.
@@ -2360,7 +2443,6 @@ describe('the HCP routes (backlog 4 part 5)', () => {
           const other = show(
             <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Notes site' })} />
           )
-          fireEvent.press(other.getByTestId(id('HcpConnectLabelContinue')))
           expect(isHeldForScan(pendingRequest)).toBe(false)
           expect(other.getByTestId(id('ConnectNotice'))).toBeTruthy()
           other.unmount()
@@ -2465,7 +2547,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(within(view.getByTestId(id('HcpApproveDetails'))).queryByTestId(id('ConnectNotice'))).toBeNull()
     })
 
-    // "It calls itself" names the code's own name (the label the name step offers) when the code gave one.
+    // "It calls itself" names the code's own name (the name the flow starts with) when the code gave one.
     const READABLE_VIEW = {
       ...HCP_VIEW,
       readable: {
@@ -2478,7 +2560,6 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const view = show(
         <HcpConnectScreen {...screenProps(navigation(), { link: HCP_LINK, label: 'Riverside School' })} />
       )
-      fireEvent.press(view.getByTestId(id('HcpConnectLabelContinue')))
       fireEvent.press(view.getByTestId(id('HcpApproveDetailsToggle')))
       const details = within(view.getByTestId(id('HcpApproveDetails')))
       expect(details.getByText(/^It calls itself "Riverside School" \(did:key:/)).toBeTruthy()

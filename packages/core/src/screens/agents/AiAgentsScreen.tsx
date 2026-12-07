@@ -43,12 +43,13 @@ import { usePairCommand } from '../../modules/connected-agents/pairCommand'
 import { settleGone, onRemovalEnded, startRemoval, useRemovals } from '../../modules/connected-agents/removals'
 import { MyAgentStackParams, Screens } from '../../types/navigators'
 import { ThemedText } from '../../components/texts/ThemedText'
+import { useAppAgent } from '../../utils/agent'
 import { testIdWithKey } from '../../utils/testable'
 
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, removeAsking } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
-import { openConnectFor } from './connectRoute'
+import { openConnectFor, openWaitingVtaAsk } from './connectRoute'
 import { type AgentCodeRefusal, useAgentCodeArrival } from './useAgentCodeArrival'
 
 /**
@@ -381,10 +382,15 @@ const LaneChecking: React.FC = () => {
 
 /**
  * On a VTA serving HCP: the agents the person paired, as elsewhere. "Connect an agent" opens one scanner, and the code
- * decides the path (`openConnectFor`): a memory-access code goes to HcpConnect, whose reader is then on Your profile.
+ * decides the path (`openConnectFor`): a memory-access code goes to HcpConnect, whose reader is then on Your profile,
+ * and a site's "which VTA?" code to the screen the main scanner opens for it.
  */
 const HcpLaneList: React.FC<AiAgentsScreenProps> = (props) => {
   const { navigation } = props
+  // For a site's "which VTA?" code, which goes through the main scanner's entry (`openConnectFor`); one read before
+  // the agent was ready waits for it, and opens once it is.
+  const { agent } = useAppAgent()
+  useEffect(() => openWaitingVtaAsk(agent), [agent])
   const pairCommand = usePairCommand()
   const [scanning, setScanning] = useState(false)
   useHoldsAgentCode(scanning)
@@ -394,17 +400,17 @@ const HcpLaneList: React.FC<AiAgentsScreenProps> = (props) => {
   const onLink = useCallback(
     (link: string) => {
       setScanning(false)
-      openConnectFor(navigation, link)
+      openConnectFor(navigation, link, { agent })
     },
-    [navigation]
+    [navigation, agent]
   )
   // The camera's scan on this phone: the person's own scan, the one way in whose approve folds that warning.
   const onScan = useCallback(
     (link: string) => {
       setScanning(false)
-      openConnectFor(navigation, link, true)
+      openConnectFor(navigation, link, { fromOwnScan: true, agent })
     },
-    [navigation]
+    [navigation, agent]
   )
   return (
     <View style={{ flex: 1 }}>
