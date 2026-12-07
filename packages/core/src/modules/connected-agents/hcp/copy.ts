@@ -90,10 +90,10 @@ export type HcpCopyKey =
   | 'ApproveForHours'
   | 'ApproveForMinute'
   | 'ApproveForMinutes'
-  | 'ConnectedForHour'
-  | 'ConnectedForHours'
-  | 'ConnectedForMinute'
-  | 'ConnectedForMinutes'
+  | 'ReadsForHour'
+  | 'ReadsForHours'
+  | 'ReadsForMinute'
+  | 'ReadsForMinutes'
   | 'ApproveWithFaceId'
   | 'ApproveWithTouchId'
   | 'ApproveWithOpticId'
@@ -627,30 +627,30 @@ export const HCP_COPY: Record<HcpCopyKey, { en: string; fr: string; ptBr: string
     ptBr: 'Por: {{n}} minutos',
     source: 'PROPOSED',
   },
-  // Done's line while the grant's own end is not known yet: how long, as the "For" line above says it. Once the end is
-  // known, Done says "Connected until <time>." instead.
-  ConnectedForHour: {
-    en: 'Connected for 1 hour',
-    fr: 'Connecté pendant 1 heure',
-    ptBr: 'Conectado por 1 hora',
+  // Done's line while the grant's own end is not known yet: who can read, and for how long, as the "For" line above says
+  // it. Once the end is known, Done says "Connected until <time>." instead. Named, so fr and pt-br need no "they".
+  ReadsForHour: {
+    en: '{{name}} can read your profile for 1 hour',
+    fr: '{{name}} peut lire votre profil pendant 1 heure',
+    ptBr: '{{name}} pode ler o seu perfil por 1 hora',
     source: 'PROPOSED',
   },
-  ConnectedForHours: {
-    en: 'Connected for {{n}} hours',
-    fr: 'Connecté pendant {{n}} heures',
-    ptBr: 'Conectado por {{n}} horas',
+  ReadsForHours: {
+    en: '{{name}} can read your profile for {{n}} hours',
+    fr: '{{name}} peut lire votre profil pendant {{n}} heures',
+    ptBr: '{{name}} pode ler o seu perfil por {{n}} horas',
     source: 'PROPOSED',
   },
-  ConnectedForMinute: {
-    en: 'Connected for 1 minute',
-    fr: 'Connecté pendant 1 minute',
-    ptBr: 'Conectado por 1 minuto',
+  ReadsForMinute: {
+    en: '{{name}} can read your profile for 1 minute',
+    fr: '{{name}} peut lire votre profil pendant 1 minute',
+    ptBr: '{{name}} pode ler o seu perfil por 1 minuto',
     source: 'PROPOSED',
   },
-  ConnectedForMinutes: {
-    en: 'Connected for {{n}} minutes',
-    fr: 'Connecté pendant {{n}} minutes',
-    ptBr: 'Conectado por {{n}} minutos',
+  ReadsForMinutes: {
+    en: '{{name}} can read your profile for {{n}} minutes',
+    fr: '{{name}} peut lire votre profil pendant {{n}} minutes',
+    ptBr: '{{name}} pode ler o seu perfil por {{n}} minutos',
     source: 'PROPOSED',
   },
   // Approve names the phone's own lock (`ownerLockKind`, as the confirm sheets do); a lock it cannot name is "Approve".

@@ -483,7 +483,17 @@ const VtaRequests: React.FC = () => {
                   now={now}
                   names={readerNames}
                   ownAgent={ownAgentOf(approval)}
-                  onOpen={() => navigation.navigate(Screens.HcpConnect, { link, fromRequests: true })}
+                  // `fromRequests` always (so no name is asked for); `site` only when the name kept for this key comes
+                  // from an earlier scanned connection that was a site (the same lookup the card's mark uses); a
+                  // request never says what asks.
+                  onOpen={() =>
+                    navigation.navigate(
+                      Screens.HcpConnect,
+                      readerNames[approval.requester]?.kind === 'site'
+                        ? { link, fromRequests: true, site: true }
+                        : { link, fromRequests: true }
+                    )
+                  }
                 />
               ) : (
                 <View key={approval.id} style={styles.card}>

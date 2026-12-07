@@ -2698,17 +2698,17 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       expect(until).not.toBe(formatAgentTime(ends))
     })
 
-    it('with no grant end known yet, Done says how long, "Connected for 2 hours", never a time', () => {
+    it('with no grant end known yet, Done says how long, "<name> can read your profile for 2 hours", never a time', () => {
       // The stored connection read, its grant not learnt yet.
       const read = doneWith({ ...HCP_CONNECTION, id: HCP_CLIENT })
       expect(read.view.UNSAFE_getByType(ConnectedView).props.until).toBeUndefined()
       expect(read.view.queryByText(untilLine)).toBeNull()
-      expect(read.view.getByText('Connected for 2 hours')).toBeTruthy()
+      expect(read.view.getByText('Notes helper can read your profile for 2 hours')).toBeTruthy()
       read.view.unmount()
       // Nothing read yet: the same.
       const none = doneWith()
       expect(none.view.queryByText(untilLine)).toBeNull()
-      expect(none.view.getByText('Connected for 2 hours')).toBeTruthy()
+      expect(none.view.getByText('Notes helper can read your profile for 2 hours')).toBeTruthy()
     })
 
     // control: once the grant's end is known, "Connected until <time>", and no length.
@@ -2716,7 +2716,7 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       const grantEnd = new Date(inTwoHours() - 5 * 60 * 1000).toISOString()
       const { view } = doneWith({ ...HCP_CONNECTION, id: HCP_CLIENT, grantExpiresAt: grantEnd })
       expect(view.getByText(untilLine)).toBeTruthy()
-      expect(view.queryByText(/^Connected for /)).toBeNull()
+      expect(view.queryByText(/can read your profile for /)).toBeNull()
     })
 
     it("Done is the base Connected view; See details lands on Your profile, with the new reader's details over it", () => {

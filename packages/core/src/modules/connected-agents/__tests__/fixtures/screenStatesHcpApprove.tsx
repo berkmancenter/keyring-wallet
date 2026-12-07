@@ -89,7 +89,7 @@ export const HCP_APPROVAL_VIEW_NO_PURPOSE_WORDED: HcpApprovalView = {
 /** Four hours before the views' end (2026-11-27T14:30:00Z): the "For" line reads "4 hours". */
 const NOW = () => Date.parse('2026-11-27T10:30:00Z')
 
-// `until` null: Done before the grant's own end is known, which says how long ("Connected for 4 hours").
+// `until` null: Done before the grant's own end is known, which says how long ("Notes helper can read your profile for 4 hours").
 const flow = (state: HcpApproveState, fromOwnScan = false, until: string | null = '14:30') => (
   <HcpConnectFlowView
     state={state}
