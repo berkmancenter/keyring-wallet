@@ -454,7 +454,7 @@ const VtaRequests: React.FC = () => {
                   approval={approval}
                   now={now}
                   names={readerNames}
-                  onOpen={() => navigation.navigate(Screens.HcpConnect, { link })}
+                  onOpen={() => navigation.navigate(Screens.HcpConnect, { link, site: true })}
                 />
               ) : (
                 <View key={approval.id} style={styles.card}>

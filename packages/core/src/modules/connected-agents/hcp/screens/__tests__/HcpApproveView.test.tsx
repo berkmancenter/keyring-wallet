@@ -734,10 +734,10 @@ describe('HcpConnectFlowView', () => {
   // approve screen's "For" length and rounding.
   describe('Done says until when, or how long', () => {
     const END = '2026-11-27T14:30:00Z'
-    const done = (until: string | undefined, ahead: number) =>
+    const done = (until: string | undefined, ahead: number, kind?: 'site') =>
       show(
         <HcpConnectFlowView
-          state={{ state: 'approved', view: { ...HCP_APPROVAL_VIEW, expiresAt: END } }}
+          state={{ state: 'approved', view: { ...HCP_APPROVAL_VIEW, expiresAt: END, ...(kind ? { kind } : {}) } }}
           name="Notes helper"
           {...(until ? { until } : {})}
           now={() => Date.parse(END) - ahead}
@@ -750,17 +750,19 @@ describe('HcpConnectFlowView', () => {
         />
       )
 
-    it('no grant end means "Connected for 2 hours"', () => {
+    it('no grant end means "<name> can read your profile for 2 hours"', () => {
       const tree = done(undefined, 2 * 60 * 60_000)
-      expect(tree.getByText('Connected for 2 hours')).toBeTruthy()
-      expect(en('ConnectedForHours', { n: '2' })).toBe('Connected for 2 hours')
+      expect(tree.getByText('Notes helper can read your profile for 2 hours')).toBeTruthy()
+      expect(en('ReadsForHours', { name: 'Notes helper', n: '2' })).toBe(
+        'Notes helper can read your profile for 2 hours'
+      )
       expect(tree.queryByText('ConnectedAgents.ConnectedUntilSentence')).toBeNull()
     })
 
     it.each([
-      [60 * 60_000, en('ConnectedForHour')],
-      [45 * 60_000, en('ConnectedForMinutes', { n: '45' })],
-      [60_000, en('ConnectedForMinute')],
+      [60 * 60_000, en('ReadsForHour', { name: 'Notes helper' })],
+      [45 * 60_000, en('ReadsForMinutes', { name: 'Notes helper', n: '45' })],
+      [60_000, en('ReadsForMinute', { name: 'Notes helper' })],
     ])('no grant end, %i ms left, says "%s"', (ahead, words) => {
       expect(done(undefined, ahead).getByText(words)).toBeTruthy()
     })
@@ -770,7 +772,12 @@ describe('HcpConnectFlowView', () => {
       const tree = done('11:55 am', 2 * 60 * 60_000)
       expect(tree.UNSAFE_getByType(ConnectedView).props.until).toBe('11:55 am')
       expect(tree.getByText('ConnectedAgents.ConnectedUntilSentence')).toBeTruthy()
-      expect(tree.queryByText(/^Connected for /)).toBeNull()
+      expect(tree.queryByText(/can read your profile for /)).toBeNull()
+    })
+
+    it('a site (view.kind site) gets the site icon on Done; any other memory reader keeps the robot', () => {
+      expect(done(undefined, 60 * 60_000, 'site').UNSAFE_getByType(ConnectedView).props.kind).toBe('site')
+      expect(done(undefined, 60 * 60_000).UNSAFE_getByType(ConnectedView).props.kind).toBe('agent')
     })
 
     // control: the base agent's Done is unchanged: its "Connected until" from `until`, and no length line of its own.
@@ -778,7 +785,7 @@ describe('HcpConnectFlowView', () => {
       const base = show(<ConnectedView name="Notes helper" until="14:30" onSeeDetails={() => undefined} />)
       expect(base.getByText('ConnectedAgents.ConnectedUntilSentence')).toBeTruthy()
       expect(base.UNSAFE_getByType(ConnectedView).props.untilLine).toBeUndefined()
-      expect(base.queryByText(/^Connected for /)).toBeNull()
+      expect(base.queryByText(/can read your profile for /)).toBeNull()
       expect(base.getByTestId(id('AgentTag'))).toBeTruthy()
     })
   })
