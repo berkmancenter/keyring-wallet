@@ -3,8 +3,8 @@
 // select-tests.mjs — which jest suites a pull request's Testing job runs.
 //
 // The whole suite of every package, with coverage, takes 20 to 30 minutes. A PR
-// runs only what its change can reach. The whole suite runs on every push to main,
-// nightly, and on dispatch (.github/workflows/framework-full.yml).
+// runs only what its change can reach. The whole suite runs on every push to main
+// and on dispatch (.github/workflows/framework-full.yml).
 //
 // The framework's packages are packages/* of this repository, workspaces of the one
 // install at its root beside the app (docs/plans/single-codebase-plan.md, Phase 2):
