@@ -4227,7 +4227,7 @@
     "NameThisAgent": "Name this agent",
     "HcpConnectHeader": "Connect",
     "HcpNameThisSite": "Name this site",
-    "UnnamedSite": "Unnamed site",
+    "UnnamedReader": "Unnamed reader",
     "MemoryItCanUse": "Memory it can use",
     "AgentOwnMemory": "{{name}}'s memory",
     "ConnectOwnMemory": "{{name}} gets its own memory. You can let it use others later.",

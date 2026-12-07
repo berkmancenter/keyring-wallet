@@ -165,7 +165,8 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   HcpConnectHeader: 'one scan (12-05): the HCP connect screen\'s header, neutral where "Connect an agent" was',
   HcpNameThisSite: 'one scan (12-05): the HCP name step with no name from the code, where "Name this agent" was',
   // 12-06 (the lead): a request opened from Requests is not named by the person; the requester's kept name, else this.
-  UnnamedSite: '12-06 (the lead): the name of a site opened from Requests when this phone keeps none for it',
+  UnnamedReader:
+    '12-06 (the lead): the name of a reader opened from Requests when this phone keeps none for it; neutral, never "site"',
   // Agent's own profile access, 12-05 (approved as written, kept here until §6 quotes them): the agent's details while
   // the HCP connection its binding joins to it is live (`linked/rows.ts`, `profileAccessOf`).
   ProfileAccessUntil: "agent's own profile access, 12-05: the details line while its grant is live, with its end",

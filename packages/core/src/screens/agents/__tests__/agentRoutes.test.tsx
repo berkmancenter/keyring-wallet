@@ -2282,11 +2282,17 @@ describe('the HCP routes (backlog 4 part 5)', () => {
     })
 
     // Opened from Requests (the lead, 12-06): the person scanned nothing and may not know who asks, so no name is asked
-    // for. The name this phone keeps for that requester (an earlier connection's, by its key), else "Unnamed site".
+    // for. The name this phone keeps for that requester (an earlier connection made with the scan and its number, by its
+    // key), else the neutral "Unnamed reader": nothing was scanned, so not even "site".
     describe('a request opened from Requests', () => {
       const LINK_PARTS = { clientVid: HCP_CLIENT, uuid: HCP_UUID, threadId: `urn:uuid:${HCP_UUID}` }
-      const open = async (kept: () => Promise<unknown[]>, params: Record<string, unknown> = {}) => {
-        const flow = hcpFlow()
+      const KEPT = { ...HCP_CONNECTION, id: HCP_CLIENT, name: ' Riverside ' }
+      const open = async (
+        kept: () => Promise<unknown[]>,
+        params: Record<string, unknown> = {},
+        state?: Record<string, unknown>
+      ) => {
+        const flow = hcpFlow(state)
         mockHooks.useHcpApproveFlow = jest.fn(() => flow)
         const ports = { store: { list: jest.fn(kept) } }
         mockHooks.useHcpPorts = jest.fn(() => ports)
@@ -2296,26 +2302,57 @@ describe('the HCP routes (backlog 4 part 5)', () => {
       }
 
       it("the requester's kept name: no name step, and the flow starts with it", async () => {
-        const { view, flow } = await open(async () => [{ ...HCP_CONNECTION, id: HCP_CLIENT, name: ' Riverside ' }], {
-          fromRequests: true,
-        })
+        const { view, flow } = await open(async () => [KEPT], { fromRequests: true })
         expect(view.queryByTestId(id('HcpConnectName'))).toBeNull()
         expect(flow.start).toHaveBeenCalledTimes(1)
         expect(flow.start).toHaveBeenCalledWith({ name: 'Riverside', link: LINK_PARTS })
         expect(view.getByTestId(id('HcpConnectWaiting'))).toBeTruthy()
       })
 
+      it('of several kept for that key, the newest one made with the scan', async () => {
+        const { flow } = await open(
+          async () => [
+            { ...KEPT, name: 'Older', approvedAt: '2099-01-01T07:00:00.000Z' },
+            { ...KEPT, name: 'Newer', approvedAt: '2099-01-01T09:00:00.000Z' },
+            { ...KEPT, name: 'Its own claim', approvedAt: '2099-01-01T10:00:00.000Z', unchecked: true },
+          ],
+          { fromRequests: true }
+        )
+        expect(flow.start).toHaveBeenCalledWith({ name: 'Newer', link: LINK_PARTS })
+      })
+
       it.each([
-        ['none kept for it', async () => [{ ...HCP_CONNECTION, id: 'did:key:someone-else', name: 'Other' }]],
+        ['none kept for it', async () => [{ ...KEPT, id: 'did:key:someone-else', name: 'Other' }]],
         ['the store cannot be read', async () => Promise.reject(new Error('locked'))],
-      ])('%s: "Unnamed site", with no name step', async (_what, kept) => {
+        // CONTROL: a connection approved from Requests (`unchecked`) or read from the VTA's grant list (`listed`) has
+        // the requester's own name, or an earlier "Unnamed reader": never taken as a kept name.
+        ['only an unchecked one for that key', async () => [{ ...KEPT, name: 'Its own claim', unchecked: true }]],
+        ['only a listed one for that key', async () => [{ ...KEPT, name: 'From the grant list', listed: true }]],
+        ['one with no name', async () => [{ ...KEPT, name: '  ' }]],
+      ])('%s: "Unnamed reader", with no name step', async (_what, kept) => {
         const { view, flow } = await open(kept, { fromRequests: true })
         expect(view.queryByTestId(id('HcpConnectName'))).toBeNull()
-        expect(flow.start).toHaveBeenCalledWith({ name: 'ConnectedAgents.UnnamedSite', link: LINK_PARTS })
+        expect(flow.start).toHaveBeenCalledWith({ name: 'ConnectedAgents.UnnamedReader', link: LINK_PARTS })
+      })
+
+      it.each([
+        ['Approve', { state: 'approve', view: HCP_VIEW }, 'HcpApprove'],
+        ['Done', { state: 'approved', view: HCP_VIEW }, 'ConnectConnected'],
+      ])('a kept name is still a typed one: %s says it is not checked', async (_what, state, screen) => {
+        const { view } = await open(async () => [KEPT], { fromRequests: true }, state)
+        expect(view.getByTestId(id(screen))).toBeTruthy()
+        const line = view.getByTestId(id('HcpConnectNameUnverified'))
+        expect(within(line).getByText('ConnectedAgents.ReaderNameUnchecked')).toBeTruthy()
+      })
+
+      it('control: "Unnamed reader" is no name anybody typed, and Approve does not call it unchecked', async () => {
+        const { view } = await open(async () => [], { fromRequests: true }, { state: 'approve', view: HCP_VIEW })
+        expect(view.getByTestId(id('HcpApprove'))).toBeTruthy()
+        expect(view.queryByTestId(id('HcpConnectNameUnverified'))).toBeNull()
       })
 
       it('control: the same link not from Requests still asks for the name', async () => {
-        const { view, flow } = await open(async () => [{ ...HCP_CONNECTION, id: HCP_CLIENT, name: 'Riverside' }])
+        const { view, flow } = await open(async () => [KEPT])
         expect(view.getByTestId(id('HcpConnectName'))).toBeTruthy()
         expect(flow.start).not.toHaveBeenCalled()
       })

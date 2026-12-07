@@ -49,7 +49,7 @@ import { testIdWithKey } from '../../utils/testable'
 import { AgentExtendSheet, AgentRevokeSheet, agentRow, removeAsking } from './AgentDetailsScreen'
 import { AgentScanCamera } from './ConnectAgentScreen'
 import { useOpenJoinCommunity, useOpenMyVta } from './AgentNoVta'
-import { openConnectFor } from './connectRoute'
+import { openConnectFor, openWaitingVtaAsk } from './connectRoute'
 import { type AgentCodeRefusal, useAgentCodeArrival } from './useAgentCodeArrival'
 
 /**
@@ -387,8 +387,10 @@ const LaneChecking: React.FC = () => {
  */
 const HcpLaneList: React.FC<AiAgentsScreenProps> = (props) => {
   const { navigation } = props
-  // For a site's "which VTA?" code, which goes through the main scanner's entry (`openConnectFor`).
+  // For a site's "which VTA?" code, which goes through the main scanner's entry (`openConnectFor`); one read before
+  // the agent was ready waits for it, and opens once it is.
   const { agent } = useAppAgent()
+  useEffect(() => openWaitingVtaAsk(agent), [agent])
   const pairCommand = usePairCommand()
   const [scanning, setScanning] = useState(false)
   useHoldsAgentCode(scanning)
