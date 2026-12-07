@@ -185,6 +185,14 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   DeleteItemBodyAgents:
     "step 7.31 part 3 (12-05): the item delete's body, after D68; §6's earlier body named sites and tools, which read no memory",
   MemoryItemDeleteFailed: 'step 7.31 part 3 (12-05): an item delete that did not go through; the item stays listed',
+  OwnReadRequestTitle_one:
+    "own agent's read request in its chat (12-06): who asks, what and how long; a card like the suggested note's, off by default",
+  OwnReadRequestTitle_other: 'own agent read request (12-06): as above',
+  OwnReadRequestCheck: 'own agent read request (12-06): the phone checks it is you before it can read',
+  OwnReadRequestDecline: "own agent read request (12-06): the card's Decline",
+  OwnReadRequestApproved: 'own agent read request (12-06): the card once approved',
+  OwnReadRequestDeclined: 'own agent read request (12-06): the card once declined',
+  OwnReadRequestNotApproved: 'own agent read request (12-06): an Approve that did not go through; the buttons stay',
 }
 
 /**
