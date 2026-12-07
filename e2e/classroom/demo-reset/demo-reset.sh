@@ -12,27 +12,36 @@
 #                                    unless --force, which moves the live folder aside first, never deletes)
 #
 # Safety: never deletes (moves to dated backups); never touches ~/Downloads; never prints the plugin state's file
-# contents, keys or tokens; contacts nothing but http://127.0.0.1:8788 and :8789; never writes to a VTA or Farm agent;
-# never stops Claude Code or the plugin's `serve`.
+# contents, keys or tokens; contacts nothing but the two sites on 127.0.0.1 (:8788 and :8789 unless set below);
+# never writes to a VTA or Farm agent; never stops Claude Code or the plugin's `serve`.
+#
+# Each of these may be set in the environment; unset, it is as shown (the folders under $HOME):
+#   DEMO_PLUGIN          the plugin binary                 ~/.cargo/bin/vta-agent-memory
+#   DEMO_SITE_DIR        the school site code              ~/Documents/keyring-video-assets/school-site-form-1206/hcp-site
+#   DEMO_RUNS            run folders and LAST-RESET        ~/Documents/keyring-video-assets/demo-reset/runs
+#   DEMO_STATE_A, DEMO_STATE_B   the plugin state folders  ~/Library/Application Support/vta-agent-memory, ~/.config/...
+#   DEMO_LINCOLN_PORT, DEMO_RIVERSIDE_PORT                 8788, 8789
+#   DEMO_SWAP_WARN_MB, DEMO_DISK_WARN_GB, DEMO_DISK_FAIL_GB   8192, 20, 5
+#   DEMO_MATCH_BIN_PATH=1   count only processes run as DEMO_PLUGIN's own path as Tutor (default: any vta-agent-memory)
 
 set -u
 umask 077   # visit folders hold each site visit's own HCP identity (VTI_SECURE_STORE=file): owner-only
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-RUNS="$HERE/runs"
+# The run folders hold each visit's own keys: by default they stay where they always were, outside any repository.
+RUNS="${DEMO_RUNS:-$HOME/Documents/keyring-video-assets/demo-reset/runs}"
 BIN="${DEMO_PLUGIN:-$HOME/.cargo/bin/vta-agent-memory}"
 SITE_DIR="${DEMO_SITE_DIR:-$HOME/Documents/keyring-video-assets/school-site-form-1206/hcp-site}"
 # The mediator the sites' one-scan code uses (from school-site-form-1206/schools-start.sh).
 MEDIATOR_DID='did:webvh:QmVeszezSFYBaALnaTpwAasz7C29Hgah7U6EeQWyazBUq5:dids.ic3.dev:ic3-mediator'
-STATE_A="$HOME/Library/Application Support/vta-agent-memory"
-STATE_B="$HOME/.config/vta-agent-memory"
-LINCOLN_PORT=8788
-RIVERSIDE_PORT=8789
+STATE_A="${DEMO_STATE_A:-$HOME/Library/Application Support/vta-agent-memory}"
+STATE_B="${DEMO_STATE_B:-$HOME/.config/vta-agent-memory}"
+LINCOLN_PORT="${DEMO_LINCOLN_PORT:-8788}"
+RIVERSIDE_PORT="${DEMO_RIVERSIDE_PORT:-8789}"
 LINCOLN_TITLE="Lincoln High School · Enroll"
 RIVERSIDE_TITLE="Riverside STEM Academy · Enroll"
 SWAP_WARN_MB="${DEMO_SWAP_WARN_MB:-8192}"
-DISK_WARN_GB=20
-DISK_FAIL_GB=5
+DISK_WARN_GB="${DEMO_DISK_WARN_GB:-20}"
+DISK_FAIL_GB="${DEMO_DISK_FAIL_GB:-5}"
 
 MODE=reset; YES=0; FORCE=0; RSTAMP=""
 while [ $# -gt 0 ]; do
@@ -43,7 +52,7 @@ while [ $# -gt 0 ]; do
     --restore) MODE=restore; shift; RSTAMP="${1:-}"
       [ -n "$RSTAMP" ] || { echo "--restore needs a stamp (see: ls runs/ or the backup folder names)"; exit 2; } ;;
     --force) FORCE=1 ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1 (try --help)"; exit 2 ;;
   esac
   shift
@@ -73,7 +82,8 @@ pid_start() {
 pid_cmd() { ps -o command= -p "$1" 2>/dev/null | cut -c1-110; }
 # Tutor-side plugin processes: anything run as vta-agent-memory except a school visit's `hcp` CLI. "pid command".
 tutor_procs() {
-  ps -axo pid=,command= | awk '{ n=$2; sub(".*/", "", n); if (n == "vta-agent-memory" && $3 != "hcp") print }'
+  ps -axo pid=,command= | awk -v only="${DEMO_MATCH_BIN_PATH:-0}" -v bin="$BIN" \
+    '{ n=$2; sub(".*/", "", n); if (n == "vta-agent-memory" && $3 != "hcp" && (only != "1" || $2 == bin)) print }'
 }
 listener_pid() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -1; }
 site_title() {
@@ -298,10 +308,11 @@ vta_report() {
   head1 "VTA cleanup report (between rehearsals, not every take). Prints only: contacts nothing, changes nothing."
   echo
   echo "Tutor state folders on this Mac: the live one, and a backup for each earlier pairing:"
-  local parent d h c live found=0
-  for parent in "$(dirname "$STATE_A")" "$(dirname "$STATE_B")"; do
+  local parent base d h c live found=0 pair
+  for pair in "$STATE_A" "$STATE_B"; do
+    parent="$(dirname "$pair")"; base="$(basename "$pair")"
     [ -d "$parent" ] || continue
-    for d in "$parent"/vta-agent-memory*; do
+    for d in "$parent/$base"*; do
       [ -d "$d" ] || continue
       found=1
       h=""; c=""
