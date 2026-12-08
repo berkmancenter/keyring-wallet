@@ -32,7 +32,7 @@ export const PLUGIN_REPO = 'albertoleon7794/vta-agent-memory'
  * never names, so an install that does not name the tag gets upstream's plugin or none. Bump it with each plugin release
  * this build is tested with (the demo baseline's tag names it).
  */
-export const PLUGIN_TAG = 'v0.8.4-fork.16'
+export const PLUGIN_TAG = 'v0.8.4-fork.17'
 
 /**
  * Where `install.sh` puts the plugin: `~/.cargo/bin`. A computer without Rust has no such folder on its PATH, so a bare

@@ -38,9 +38,9 @@ const VTA = 'did:webvh:QmAbc123:vta.example.com:mine'
 const PHONE = 'did:peer:2.Vz6MkThisPhone00000001'
 const COMMAND = `~/.cargo/bin/vta-agent-memory pair --vta-did ${VTA} --granter-did ${PHONE}`
 const INSTALL =
-  'curl -fsSL https://raw.githubusercontent.com/albertoleon7794/vta-agent-memory/v0.8.4-fork.16/scripts/install.sh | VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory bash -s -- --version v0.8.4-fork.16'
+  'curl -fsSL https://raw.githubusercontent.com/albertoleon7794/vta-agent-memory/v0.8.4-fork.17/scripts/install.sh | VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory bash -s -- --version v0.8.4-fork.17'
 const MARKETPLACE =
-  "claude plugin marketplace add 'https://github.com/albertoleon7794/vta-agent-memory.git#v0.8.4-fork.16'"
+  "claude plugin marketplace add 'https://github.com/albertoleon7794/vta-agent-memory.git#v0.8.4-fork.17'"
 const PLUGIN = 'claude plugin install vta-agent-memory@vta-agent-memory --scope project'
 const REMOVE = 'claude plugin marketplace remove vta-agent-memory'
 /** What Share sends under the test i18n, which returns the key. */
