@@ -29,7 +29,15 @@ import type { AgentConnection } from '../../connected-agents/types'
 import { Screens } from '../../../types/navigators'
 import { testIdWithKey } from '../../../utils/testable'
 import { vtaAgent, type VtiApproval } from '../module/vtaAgent'
-import { bindingsHeld, ownAgentLogLine, ownAgentNameOf, REQUESTS_LOG_PREFIX } from '../screens/ownAgentReaders'
+import {
+  awaitsOwnAgentBinding,
+  bindingsHeld,
+  OWN_AGENT_REREAD_FOR_MS,
+  OWN_AGENT_REREAD_MS,
+  ownAgentLogLine,
+  ownAgentNameOf,
+  REQUESTS_LOG_PREFIX,
+} from '../screens/ownAgentReaders'
 import VtaRequests from '../screens/VtaRequests'
 
 jest.mock('@bifold/credo-tsp-adapter', () => ({}))
@@ -118,6 +126,26 @@ describe('ownAgentNameOf: the own agent a request is from, by its verified bindi
       `${REQUESTS_LOG_PREFIX} a memory-access request matches no agent's binding (0 held)`,
     ])
     for (const line of lines) expect(line).not.toMatch(/did:|z6Mk|Tutor/)
+  })
+})
+
+describe('awaitsOwnAgentBinding: read the records again while a new request may still get its binding', () => {
+  const fresh = { requester: CLIENT_VID, firstSeen: NOW - 1000 }
+
+  it('a request drawn a second ago that matches no binding yet', () => {
+    expect(awaitsOwnAgentBinding([fresh], [tutor({ hcpBinding: undefined })], VTA, NOW)).toBe(true)
+    expect(awaitsOwnAgentBinding([fresh], [], VTA, NOW)).toBe(true)
+  })
+
+  it.each([
+    ['the request already matches', [fresh], [tutor()], VTA],
+    ['the records are not read yet', [fresh], undefined, VTA],
+    ['no VTA is known', [fresh], [], undefined],
+    ['no waiting request', [], [], VTA],
+    // A site's request never matches: after the window it is no reason to keep reading.
+    ['the request was drawn a minute ago', [{ ...fresh, firstSeen: NOW - OWN_AGENT_REREAD_FOR_MS }], [], VTA],
+  ])('CONTROL: %s: no', (_what, waiting, records, vta) => {
+    expect(awaitsOwnAgentBinding(waiting, records as AgentConnection[] | undefined, vta, NOW)).toBe(false)
   })
 })
 
@@ -230,6 +258,54 @@ describe("Requests: a memory-access request from the person's own agent", () => 
     expect(c.getByTestId(id('RequestAsks'))).toHaveTextContent('Requests.SomeoneAsksToReadProfile')
     expect(spoken(c)).not.toMatch(/OwnAgent|Tutor|AgentBadge/)
     expect(marks(c)).toEqual(['account-eye'])
+  })
+
+  // The row drawn first, the binding stored moments later: the row kept "Someone asks"
+  // because the records were read only when Requests opened.
+  const later = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+  }
+
+  it('a binding stored just after the request is drawn: the row names the agent within seconds', async () => {
+    const tree = await show([claiming('Agent …GJAZ8PEB')], [tutor({ hcpBinding: undefined })])
+    expect(card(tree).getByTestId(id('RequestAsks'))).toHaveTextContent('Requests.SomeoneAsksToReadProfile')
+    // The agent's chat stores the verified binding now.
+    const reads = jest.fn(async () => [tutor()])
+    mockServices!.listConnections = reads
+    await later(OWN_AGENT_REREAD_MS)
+    expect(reads).toHaveBeenCalled()
+    const c = card(tree)
+    expect(c.getByTestId(id('RequestAsks'))).toHaveTextContent('Requests.OwnAgentAsksToReadProfile|Tutor')
+    expect(marks(c)).toEqual([AGENT_ICON])
+    // The log says both: no match when drawn, the match once the binding is read.
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('matches no agent'))
+    expect(info).toHaveBeenCalledWith(
+      `${REQUESTS_LOG_PREFIX} a memory-access request is from your own agent, by its binding (1 held)`
+    )
+  })
+
+  it("CONTROL: a request that never matches (a site's) stops the reads a minute after it was drawn", async () => {
+    await show([claiming('Agent …GJAZ8PEB')], [])
+    const reads = jest.fn(async () => [] as AgentConnection[])
+    mockServices!.listConnections = reads
+    await later(OWN_AGENT_REREAD_FOR_MS + OWN_AGENT_REREAD_MS)
+    const during = reads.mock.calls.length
+    expect(during).toBeGreaterThan(0)
+    await later(10 * OWN_AGENT_REREAD_MS)
+    expect(reads.mock.calls).toHaveLength(during)
+  })
+
+  it('CONTROL: a request already named by its binding is not read again', async () => {
+    await show([claiming('Agent …GJAZ8PEB')], [tutor()])
+    const reads = jest.fn(async () => [tutor()])
+    mockServices!.listConnections = reads
+    await later(5 * OWN_AGENT_REREAD_MS)
+    expect(reads).not.toHaveBeenCalled()
   })
 
   it('CONTROL: a name kept as "Tutor" for its key (only typed), with no binding, stays a typed name: never "your AI agent"', async () => {
