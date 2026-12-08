@@ -4276,6 +4276,8 @@
     "VtaKeepsItToThese": "Votre VTA le limite à ces mémoires.",
     "ChangeMemories": "Modifier les mémoires",
     "ChangeMemoriesHelper": "Choisissez les mémoires qu'il peut utiliser.",
+    "ChangeMemoriesOwn": "{{name}} garde toujours sa propre mémoire. Vous pouvez aussi lui laisser utiliser les vôtres ci-dessous.",
+    "ChangeMemoriesNoneYet": "Vous n'avez pas encore d'autre mémoire. Touchez Nouvelle mémoire pour en créer une.",
     "MemoryCount_one": "{{count}} élément, modifié le {{date}}",
     "MemoryCount_zero": "Vide, modifiée le {{date}}",
     "MemoryCount_other": "{{count}} éléments, modifiés le {{date}}",

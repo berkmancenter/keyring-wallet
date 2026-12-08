@@ -59,6 +59,7 @@ const styles = StyleSheet.create({
   },
   title: { fontFamily: 'SourceSans3-Bold', fontSize: 21, lineHeight: 27, color: AGENT_COLORS.text },
   line: { fontFamily: 'SourceSans3-Regular', fontSize: 17, lineHeight: 23, color: AGENT_COLORS.text },
+  helper: { fontFamily: 'SourceSans3-Regular', fontSize: 16, lineHeight: 22, color: AGENT_COLORS.text },
 })
 
 /**
@@ -175,10 +176,16 @@ const ChangeMemoriesView: React.FC<ChangeMemoriesViewProps> = ({
 
   const name = agentName
   const memory = ask?.memory.name ?? ''
+  // The agent's own memory is never in the picker (`pickerMemories` leaves agents' own contexts out): it is always the
+  // agent's, so nothing here can take it away. The line says so, and when the owner has no other memory, a second line
+  // says that too, so the picker's lone "New memory" does not read as an empty or broken list.
+  const noOthers = !loading && !failed && known().length === 0
   return (
     <View style={styles.screen} testID={testIdWithKey('ChangeMemories')}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <ThemedText style={styles.section}>{t('ConnectedAgents.MemoryItCanUse')}</ThemedText>
+        <ThemedText style={styles.helper}>{t('ConnectedAgents.ChangeMemoriesOwn', { name, ...RAW })}</ThemedText>
+        {noOthers ? <ThemedText style={styles.helper}>{t('ConnectedAgents.ChangeMemoriesNoneYet')}</ThemedText> : null}
         <MemoryPicker
           memories={known()}
           loading={loading}

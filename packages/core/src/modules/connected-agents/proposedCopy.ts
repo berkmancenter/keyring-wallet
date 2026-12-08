@@ -12,6 +12,11 @@
  * @module connected-agents/proposedCopy
  */
 export const PROPOSED_COPY: Readonly<Record<string, string>> = {
+  // Alberto (12-08), after the demo build's "Change memories" showed only "New memory": the agent's own memory is
+  // never in the picker, so an owner with no other memory saw an empty list with no word why.
+  ChangeMemoriesOwn:
+    'Alberto (12-08): under "Memory it can use", the agent\'s own memory is always its own and is not in the list',
+  ChangeMemoriesNoneYet: 'Alberto (12-08): the owner has no other memory, so the list shows only "New memory"',
   // eb (12-02): setup before the scanner, and the community check before it (coordinator picked A).
   WhatIsAnAgent: "283.x (eb, 12-02): the first-time AI agents tab's body, what an agent is, before the setup steps",
   SetupStepCommand:
