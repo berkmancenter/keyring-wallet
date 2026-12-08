@@ -4316,6 +4316,8 @@
     "VtaKeepsItToThese": "Your VTA keeps it to these memories.",
     "ChangeMemories": "Change memories",
     "ChangeMemoriesHelper": "Choose which of your memories it can use.",
+    "ChangeMemoriesOwn": "{{name}} always keeps its own memory. You can also let it use any of yours below.",
+    "ChangeMemoriesNoneYet": "You have no other memories yet. Tap New memory to make one.",
     "MemoryCount_one": "{{count}} item, changed {{date}}",
     "MemoryCount_zero": "Empty, changed {{date}}",
     "MemoryCount_other": "{{count}} items, changed {{date}}",
