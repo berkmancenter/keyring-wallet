@@ -42,6 +42,12 @@ export type RoomListPorts = {
   access: Pick<AgentAccessPort, 'findAgentEntries' | 'narrowOrWidenCapabilities'>
   /** The VTA `access` asks. A record made through another VTA is not written here. */
   vtaDid?: string
+  /**
+   * Keeps what the entry was found to hold (room reads R5's labels, `AgentConnection.roomList`): whether the list is
+   * held, and the leaf-lifetime cap the entry read back with. Called after every outcome but `unreachable`, which
+   * leaves what was kept before.
+   */
+  remember?(recordId: string, state: { held: boolean; lifetimeCapSecs?: number }): Promise<unknown>
 }
 
 /**
@@ -117,6 +123,25 @@ export async function syncRoomList(
   record: AgentConnection,
   wanted: readonly string[]
 ): Promise<RoomListOutcome> {
+  let cap: number | undefined
+  const outcome = await syncRoomListOnce(ports, record, wanted, (c) => {
+    cap = c
+  })
+  if (outcome !== 'unreachable' && ports.remember) {
+    const held = roomListHeld(outcome)
+    await ports
+      .remember(record.id, { held, ...(held && cap !== undefined ? { lifetimeCapSecs: cap } : {}) })
+      .catch(() => undefined)
+  }
+  return outcome
+}
+
+async function syncRoomListOnce(
+  ports: RoomListPorts,
+  record: AgentConnection,
+  wanted: readonly string[],
+  sawCap: (secs: number | undefined) => void
+): Promise<RoomListOutcome> {
   let entry: AccessEntry | 'notListed'
   try {
     entry = await liveEntry(ports, record)
@@ -126,6 +151,7 @@ export async function syncRoomList(
   if (entry === 'notListed') return 'notListed'
   if (entry.rooms === 'unreadable') return 'unreadable'
   const next = roomListToWrite(entry.rooms, wanted)
+  sawCap(entry.presentationLifetimeSecs)
   if (sameRoomList(entry.rooms, next)) return 'unchanged'
   try {
     await ports.access.narrowOrWidenCapabilities({ subject: entry.subject, rooms: next })
@@ -139,6 +165,7 @@ export async function syncRoomList(
     return 'unreachable'
   }
   if (after === 'notListed' || after.rooms === 'unreadable') return 'notApplied'
+  sawCap(after.presentationLifetimeSecs)
   return sameRoomList(after.rooms, next) ? 'written' : 'notApplied'
 }
 

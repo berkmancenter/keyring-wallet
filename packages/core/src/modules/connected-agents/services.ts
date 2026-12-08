@@ -6,6 +6,7 @@
  * @module connected-agents/services
  */
 
+import { KeyedRoomReadLogStore } from './rooms/roomReadLog'
 import { taskDigestMultibase } from '@bifold/trust-tasks'
 import type { Agent } from '@credo-ts/core'
 import i18n from 'i18next'
@@ -78,13 +79,27 @@ import {
 import { deleteMemoryItem, listMemoryItems, type MemoryWritePort, newNoteKey, saveMemoryItem } from './memoryItems'
 import { reconcileAgents, removeAgentEntries, type RevokeDeps, type RevokeVta } from './revoke'
 import { addAgentToRoom, type RoomAddPorts, type RoomAgentsPort, settleRoomAdds } from './rooms/addToRoom'
-import { syncRoomLists } from './rooms/roomList'
+import { type RoomListPorts, syncRoomLists } from './rooms/roomList'
+import {
+  endEndedRoomReads,
+  optOutState,
+  resendOffersForOptOut,
+  setOptOut,
+  writeDueOfferNotices,
+  writeOfferNotice,
+  type RoomReadPorts,
+  turnOffRoomReads,
+  turnOnRoomReads,
+  uuidV4,
+} from './rooms/roomReadSwitch'
 import { roomRecordAgentsSetting } from './rooms/communitySetting'
+import { optedOutOf } from './rooms/roomOptOut'
+import { type RoomAgentReadsCeiling, roomAgentReadsCeilingMembers, type RoomRecordSettings } from './rooms/roomReads'
 import { DELEGATION_MEMBER, WEBVH_PREFIX } from './rooms/delegationRecord'
 import { KeyedRoomAddIntentStore } from './rooms/roomIntent'
 import { roomContextsOf } from './status'
 import { AgentConnectionStore, KeyedLockoutStore, KeyedSpentRequestStore } from './store'
-import type { AgentConnection } from './types'
+import type { AgentConnection, AgentRoom } from './types'
 import type { VdcSignPort } from './vdc'
 import { reissueDueGrants } from './vdcReissue'
 
@@ -102,7 +117,14 @@ export interface VtaSession {
 }
 
 /** The receipts of a document the agent sent and the control accepted. */
-const HEARD: ReadonlySet<string> = new Set(['heartbeat', 'accepted', 'chat', 'mentionReport', 'suggestNote'])
+const HEARD: ReadonlySet<string> = new Set([
+  'heartbeat',
+  'accepted',
+  'chat',
+  'mentionReport',
+  'suggestNote',
+  'roomReadReport',
+])
 
 /** What the services use of the chat's control (`ConnectedAgentsRoot` binds it once the chat is built). */
 export type BoundControl = Pick<
@@ -122,7 +144,10 @@ export type BoundControl = Pick<
  * registered then, or undefined (none registered).
  */
 export type RoomRecordSource = () =>
-  | Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf' | 'memberProfiles'>
+  | (Pick<RoomsService, 'recordFeaturesIn' | 'memberProfileOf' | 'memberProfiles'> &
+      // The room reads notice's write and read back, and the members' opt-outs (R6). Optional: without them no notice
+      // is written and no opt-out is read (checked at use).
+      Partial<Pick<RoomsService, 'sendRecord' | 'readNote' | 'agentContextOptOuts'>>)
   | undefined
 
 /**
@@ -344,7 +369,10 @@ export function connectedAgentsServices(
   clock: () => number = Date.now,
   hcp?: HcpPorts,
   roomRecords?: RoomRecordSource,
-  limits: ReconcileLimits = {}
+  limits: ReconcileLimits = {},
+  // R6: where the room record's ceiling is read and written. No caller passes one yet: this codebase has no room-record
+  // write path (see `rooms/roomReads.ts` RoomRecordSettings), so the ceiling setting is not drawn.
+  roomSettings?: () => RoomRecordSettings | undefined
 ): ConnectedAgentsServicesWithCredentials {
   const stepMs = limits.stepMs ?? RECONCILE_STEP_TIMEOUT_MS
   const runMs = limits.runMs ?? RECONCILE_RUN_TIMEOUT_MS
@@ -459,6 +487,9 @@ export function connectedAgentsServices(
     const features = await reader.recordFeaturesIn(roomId)
     return features.unresolved ? undefined : features.listed
   }
+  // R5's labels: what the agent's entry held at the last room list write or check, and its leaf-lifetime cap.
+  const rememberRoomList: RoomListPorts['remember'] = (id, state) =>
+    connections.update(id, (r) => ({ ...r, roomList: { ...state, checkedAt: new Date(clock()).toISOString() } }))
   const roomPorts = (bound: RoomAddPorts['control']): RoomAddPorts => ({
     clock,
     access,
@@ -471,10 +502,107 @@ export function connectedAgentsServices(
     personaContextOf,
     vtaDid,
     recordMembersOf,
-    // R5a: the agent entry's room list, written before each offer, only with the room reads switch on.
-    ...(isRoomReadsEnabled() ? { writeRoomList: true } : {}),
+    // R5a: the agent entry's room list, written before each offer, only with the room reads switch on; R5: the offer
+    // notice before the offer.
+    ...(isRoomReadsEnabled() ? { writeRoomList: true, remember: rememberRoomList } : {}),
+    ...(isRoomReadsEnabled()
+      ? {
+          offerNotice: async (record: AgentConnection, row: AgentRoom) => {
+            const ports = roomReadPorts()
+            return ports ? writeOfferNotice(ports, record, row) : undefined
+          },
+        }
+      : {}),
   })
+  // Room reads R5 (`rooms/roomReadSwitch.ts`): only with its switch on, a bound chat, and a rooms service that writes
+  // records. `words` and `owner` come from the screen (the owner's language); the end pass uses the words stored at on.
+  const roomReadPorts = (words?: RoomReadPorts['noticeText'], owner?: string): RoomReadPorts | undefined => {
+    const reader = isRoomReadsEnabled() ? roomRecords?.() : undefined
+    const bound = control
+    if (!bound || !reader?.recordFeaturesIn || !reader.sendRecord || !reader.readNote) return undefined
+    const { recordFeaturesIn, sendRecord, readNote } = reader
+    return {
+      clock,
+      connections,
+      control: bound,
+      features: (roomId) => recordFeaturesIn.call(reader, roomId),
+      writeNotice: (roomId, write) => sendRecord.call(reader, roomId, write),
+      readBack: async (roomId, key) => {
+        const note = await readNote.call(reader, roomId, key)
+        return { ...(note.createdAt ? { createdAt: note.createdAt } : {}), version: note.version }
+      },
+      newGrantId: () => uuidV4(randomBytes(16)),
+      noticeText: words ?? ((w) => (w.state === 'off' ? `${w.owner}'s agent no longer reads messages here.` : '')),
+      offerNoticeText: ({ owner: name, agent: agentName }) =>
+        i18n.t('ConnectedAgents.RoomReadOfferNotice', { owner: name, agent: agentName }),
+      ownerName: async (row) =>
+        owner ?? (await personas()).find((p) => p.did === row.personaDid)?.label ?? row.personaDid,
+      // R6: the members who opted out, by the reading rule, from the room's opt-out records.
+      ...(reader.agentContextOptOuts
+        ? {
+            optedOut: async (roomId: string) =>
+              optedOutOf((await reader.agentContextOptOuts?.call(reader, roomId)) ?? []),
+          }
+        : {}),
+    }
+  }
+  // The owner's under-18 answer per room, on this phone only (section 8.3: where the profile does not list
+  // `agentReadsAudience`). A "yes" keeps the room mentions only.
+  const ROOM_READS_RECORD = 'keyring/room-reads'
+  const CLASS_ROOM = 'class-room'
+  const reads: RoomAgentsPort['reads'] = () => {
+    if (!roomReadPorts()) return undefined
+    return {
+      turnOn: async ({ noticeText, owner, ...input }) => {
+        const ports = roomReadPorts(noticeText, owner)
+        return ports ? turnOnRoomReads(ports, input) : { ok: false, code: 'notOffered' }
+      },
+      turnOff: async ({ noticeText, owner, ...input }) => {
+        const ports = roomReadPorts(noticeText, owner)
+        return ports ? turnOffRoomReads(ports, input) : { ok: false, code: 'notOn' }
+      },
+      features: async (roomId) => roomReadPorts()?.features(roomId),
+      classRoom: async (roomId) =>
+        (await getKeyed<{ answer: 'minors' | 'notMinors' }>(agent, ROOM_READS_RECORD, CLASS_ROOM, roomId))?.answer,
+      setClassRoom: async (roomId, answer) => {
+        await putKeyed(agent, ROOM_READS_RECORD, CLASS_ROOM, roomId, { answer })
+      },
+      // R6: the room record's ceiling, only where a room-record source is given.
+      ...(roomSettings?.()
+        ? {
+            roomRecord: async (roomId: string) => roomSettings()?.read(roomId),
+            setCeiling: async (roomId: string, ceiling: RoomAgentReadsCeiling) => {
+              const settings = roomSettings()
+              if (!settings) throw new Error('no room-record source')
+              await settings.write(roomId, roomAgentReadsCeilingMembers(ceiling))
+            },
+          }
+        : {}),
+      // R6 "Posts it was shown here": what the agent reported it was shown, kept by the chat's control.
+      readLog: (agentId, roomId) => new KeyedRoomReadLogStore(agent).list(agentId, roomId),
+      // R6: the member's own opt-out toggle, then the room's offers sent again so this phone's agents see it at once.
+      optOut: async (roomId, memberDid) => {
+        const ports = roomReadPorts()
+        return ports ? optOutState(ports, roomId, memberDid) : { show: false }
+      },
+      setOptOut: async (input) => {
+        const ports = roomReadPorts()
+        const reader = roomRecords?.()
+        if (!ports || !reader?.sendRecord) return { ok: false, code: 'notListed' }
+        const sendRecord = reader.sendRecord
+        return setOptOut(
+          {
+            ...ports,
+            writeOptOut: (roomId, write) => sendRecord.call(reader, roomId, write),
+            resendOffers: (roomId) => resendOffersForOptOut(ports, roomId),
+          },
+          input
+        )
+      },
+    }
+  }
   const rooms: RoomAgentsPort = {
+    reads,
     add: (input) =>
       !isAgentRoomsEnabled()
         ? Promise.resolve({ ok: false, code: 'notOffered' })
@@ -686,7 +814,15 @@ export function connectedAgentsServices(
     // entry from the rooms already offered, the backfill for agents paired before it and the retry for a withdrawal's
     // list. Only with the room reads switch on (off in every build): with it off nothing is read or written.
     if (isRoomReadsEnabled())
-      await step(scope, 'roomLists', (g) => syncRoomLists(g({ clock, access, vtaDid, connections })))
+      await step(scope, 'roomLists', (g) =>
+        syncRoomLists(g({ clock, access, vtaDid, connections, remember: rememberRoomList }))
+      )
+    // Room reads R5: grants past their end time are turned off and `off` notices left due are written. Only with the
+    // room reads switch on and a rooms service that writes records.
+    const endPorts = roomReadPorts()
+    if (endPorts) await step(scope, 'roomReadEnds', () => endEndedRoomReads(endPorts))
+    // R5: the offer notice for each room offered before it, or whose notice was not written or read back at the add.
+    if (endPorts) await step(scope, 'offerNotices', () => writeDueOfferNotices(endPorts))
     // Each active agent's settings against what its intent carried (fb-P1e): a change lost before its intent. Before
     // the resend, so a locale change is one send, not the old locale's resend and then the new one.
     if (bound) await step(scope, 'settings', (g) => syncSettings(g(bound), g))

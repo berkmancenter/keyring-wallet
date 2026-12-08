@@ -10,6 +10,9 @@ import { AgentRoomsService, postKey, type RoomsBackend, type RoomsCommunity } fr
 import { RecordMembersNotPermitted, RecordSendingOff, type RecordWrite } from '../real/recordWrites'
 import { ROOMS_TASK } from '../real/wire'
 import { RECORDS_ON_KEPT_KEY, resetRecordsOnKept } from '../recordsWereOn'
+import { setAgentConnectEnabled } from '../../connected-agents/agentConnectFlag'
+import { setAgentRoomsEnabled } from '../../connected-agents/agentRoomsFlag'
+import { setRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
 import { NOTE_BODY_MAX, RoomsHostRefused, RoomsRefused, RoomsUnavailable } from '../types'
 
 const COMMUNITY: RoomsCommunity = { did: 'did:webvh:community:a', name: 'Garden club', personaDid: 'did:key:persona-a' }
@@ -53,6 +56,8 @@ interface Setup {
   records?: Record<string, Prior>
   head?: number
   recordSending?: boolean
+  /** Overrides the listing's answer. */
+  browse?: () => unknown
 }
 
 function setup(o: Setup = {}) {
@@ -62,6 +67,7 @@ function setup(o: Setup = {}) {
       case ROOMS_TASK.keysList02:
         return { rooms: [{ roomId: ROOM, epoch: state.epoch, earliestReadableEpoch: 0, member: ME }] }
       case ROOMS_TASK.keysBrowse:
+        if (o.browse) return o.browse()
         return { records: o.head ? [{ key: 'note/older', version: o.head }] : [] }
       case ROOMS_TASK.keysProfileRead:
         if (o.profile) return o.profile()
@@ -835,6 +841,181 @@ describe('a reaction in an open room', () => {
     const s = setup({ listed: ALL })
     await expect(sendOpen(s, like)).rejects.toBeInstanceOf(RecordMembersNotPermitted)
     expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+})
+
+describe('an agent notice in an open room (room reads R5)', () => {
+  const OPEN_SERVED = [...SERVED, ROOMS_TASK.keysAct11]
+  const notice: RecordWrite = {
+    type: 'agentNotice',
+    kind: 'agentRecentPosts',
+    body: "Ada's agent can now read the last 20 messages here.",
+    members: { agent: 'did:key:z6MkAgent', grantId: 'g', state: 'on' },
+  }
+  const sent = (s: ReturnType<typeof setup>) => {
+    const [[, , document]] = s.sendCompleted.mock.calls
+    return document as { type: string; payload: Record<string, unknown> }
+  }
+  const on = (enabled: boolean) => {
+    setAgentConnectEnabled(enabled)
+    setAgentRoomsEnabled(enabled)
+    setRoomReadsEnabled(enabled)
+  }
+  afterEach(() => on(false))
+
+  it('is refused with the room reads switch off, and nothing is sent', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: [...ALL, 'agentRecentPosts', 'agent', 'grantId', 'state'] })
+    await expect(s.service.sendRecord(OPEN_ROOM, notice)).rejects.toBeInstanceOf(RoomsRefused)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+
+  it('goes as put 0.5 with its kind, and each member only where the profile lists it', async () => {
+    on(true)
+    const s = setup({ served: OPEN_SERVED, listed: [...ALL, 'agentRecentPosts', 'agent', 'state'] })
+    await s.service.sendRecord(OPEN_ROOM, notice)
+    expect(sent(s).type).toBe(ROOMS_TASK.recordsPut05)
+    expect(sent(s).payload.cleartext).toEqual({
+      kind: 'agentRecentPosts',
+      writtenAt: NOW_ISO,
+      body: "Ada's agent can now read the last 20 messages here.",
+      agent: 'did:key:z6MkAgent',
+      state: 'on',
+    })
+  })
+
+  it('is refused where the profile does not list the kind', async () => {
+    on(true)
+    const s = setup({ served: OPEN_SERVED, listed: ALL })
+    await expect(s.service.sendRecord(OPEN_ROOM, notice)).rejects.toBeInstanceOf(RecordMembersNotPermitted)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+})
+
+describe("a member's opt-out in an open room (room reads R6)", () => {
+  const OPEN_SERVED = [...SERVED, ROOMS_TASK.keysAct11]
+  const OPT_LISTED = [...ALL, 'agentContextOptOut', 'agentContext']
+  const optOut: RecordWrite = {
+    type: 'agentContextOptOut',
+    exclude: true,
+    body: 'Ada asked agents to leave her messages out.',
+  }
+  const sent = (s: ReturnType<typeof setup>) => {
+    const [[, , document]] = s.sendCompleted.mock.calls
+    return document as { type: string; payload: Record<string, unknown> }
+  }
+  const on = (enabled: boolean) => {
+    setAgentConnectEnabled(enabled)
+    setAgentRoomsEnabled(enabled)
+    setRoomReadsEnabled(enabled)
+  }
+  afterEach(() => on(false))
+
+  it('is refused with the room reads switch off, and nothing is sent', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: OPT_LISTED })
+    await expect(s.service.sendRecord(OPEN_ROOM, optOut)).rejects.toBeInstanceOf(RoomsRefused)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+
+  it('goes as put 0.5: kind agentContextOptOut, agentContext exclude or include, writtenAt where listed', async () => {
+    on(true)
+    const s = setup({ served: OPEN_SERVED, listed: OPT_LISTED })
+    await s.service.sendRecord(OPEN_ROOM, optOut)
+    expect(sent(s).type).toBe(ROOMS_TASK.recordsPut05)
+    expect(sent(s).payload.cleartext).toEqual({
+      kind: 'agentContextOptOut',
+      agentContext: 'exclude',
+      writtenAt: NOW_ISO,
+      body: 'Ada asked agents to leave her messages out.',
+    })
+  })
+
+  it('is refused where the profile does not list agentContext, and nothing is sent', async () => {
+    on(true)
+    const s = setup({ served: OPEN_SERVED, listed: [...ALL, 'agentContextOptOut'] })
+    await expect(s.service.sendRecord(OPEN_ROOM, optOut)).rejects.toBeInstanceOf(RecordMembersNotPermitted)
+    expect(s.sendCompleted).not.toHaveBeenCalled()
+  })
+
+  it('is refused in an attributed room', async () => {
+    on(true)
+    const s = setup({ listed: OPT_LISTED })
+    await expect(send(s, optOut)).rejects.toMatchObject({ code: 'tierNotYet' })
+    expectNothingWritten(s)
+  })
+
+  it("reads the room's opt-out records only, with their writer, time and cleartext", async () => {
+    on(true)
+    const s = setup({
+      served: OPEN_SERVED,
+      listed: OPT_LISTED,
+      browse: () => ({
+        records: [
+          {
+            key: 'o1',
+            version: 4,
+            status: 'active',
+            kind: 'agentContextOptOut',
+            createdBy: SOMEONE,
+            createdAt: EARLIER,
+          },
+          { key: 'm1', version: 5, status: 'active', kind: 'message', createdBy: SOMEONE },
+          { key: 'o2', version: 6, status: 'retracted', kind: 'agentContextOptOut', createdBy: SOMEONE },
+        ],
+      }),
+      records: {
+        o1: { version: 4, author: SOMEONE, body: { kind: 'agentContextOptOut', agentContext: 'exclude', body: 'x' } },
+        m1: { version: 5, author: SOMEONE, body: { kind: 'message', body: 'hello' } },
+      },
+    })
+    expect(await s.service.agentContextOptOuts(OPEN_ROOM)).toEqual([
+      {
+        key: 'o1',
+        version: 4,
+        createdBy: SOMEONE,
+        createdAt: EARLIER,
+        cleartext: { kind: 'agentContextOptOut', agentContext: 'exclude', body: 'x' },
+      },
+    ])
+    const reads = s.tasks(ROOMS_TASK.keysRead).map(([, p]) => p.key)
+    expect(reads).not.toContain('m1')
+  })
+
+  it('reads none with the room reads switch off, or in an attributed room', async () => {
+    const s = setup({ served: OPEN_SERVED, listed: OPT_LISTED })
+    expect(await s.service.agentContextOptOuts(OPEN_ROOM)).toEqual([])
+    on(true)
+    expect(await s.service.agentContextOptOuts(ROOM)).toEqual([])
+    expect(s.tasks(ROOMS_TASK.keysBrowse)).toHaveLength(0)
+  })
+})
+
+describe("a post's agentContext marker (room reads R6)", () => {
+  const post: RecordWrite = { type: 'message', body: 'Not for agents', agentContext: 'exclude' }
+  const on = (enabled: boolean) => {
+    setAgentConnectEnabled(enabled)
+    setAgentRoomsEnabled(enabled)
+    setRoomReadsEnabled(enabled)
+  }
+  afterEach(() => on(false))
+
+  it('is sealed where the profile lists agentContext', async () => {
+    on(true)
+    const s = setup({ listed: [...ALL, 'agentContext'] })
+    await send(s, post)
+    expect(s.sealedBody().body).toMatchObject({ kind: 'message', body: 'Not for agents', agentContext: 'exclude' })
+  })
+
+  it('is dropped where the profile does not list it, and the post still goes', async () => {
+    on(true)
+    const s = setup({ listed: ALL })
+    await send(s, post)
+    expect(s.sealedBody().body).not.toHaveProperty('agentContext')
+  })
+
+  it('is dropped with the room reads switch off', async () => {
+    const s = setup({ listed: [...ALL, 'agentContext'] })
+    await send(s, post)
+    expect(s.sealedBody().body).not.toHaveProperty('agentContext')
   })
 })
 

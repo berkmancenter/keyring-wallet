@@ -286,7 +286,12 @@ describe('ConnectedAgents words', () => {
       // Room reads R5a: the add flow's room list write, behind its own switch (roomReadsFlag.ts), which has no words.
       'modules/rooms/components/AddAgentFlow.tsx -> roomReadsFlag',
       'modules/rooms/components/AddAgentFlow.tsx -> rooms/hooks',
+      // Room reads R6: "Posts it was shown here", drawn only where the reads port has readLog (switch on).
+      'modules/rooms/components/AddAgentFlow.tsx -> screens/RoomReadLogView',
       'modules/rooms/components/AddAgentFlow.tsx -> screens/WhatItRemembersSheet',
+      // Room reads R6: the member's opt-out toggle in Room info, behind roomReadsFlag (the port is absent with it off).
+      'modules/rooms/components/AgentContextOptOut.tsx -> components/agentStyle',
+      'modules/rooms/components/AgentContextOptOut.tsx -> rooms/roomReadSwitch',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/AgentMark',
       'modules/rooms/components/AgentPickerSheet.tsx -> components/agentStyle',
       'modules/rooms/components/AgentRoomSection.tsx -> components/AgentMark',
@@ -299,6 +304,9 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/ComposerMoreSheet.tsx -> components/agentStyle',
       'modules/rooms/components/MentionSuggestions.tsx -> components/AgentMark',
       'modules/rooms/components/MentionSuggestions.tsx -> components/agentStyle',
+      // Room reads R6: the governance's ceiling setting in Room info, behind roomReadsFlag and a room-record port.
+      'modules/rooms/components/RoomAgentReadsCeiling.tsx -> components/agentStyle',
+      'modules/rooms/components/RoomAgentReadsCeiling.tsx -> rooms/roomReads',
       // T4: the identity sheet asks useAgentIdentity, and the members tab draws the Agents section, behind the switch.
       'modules/rooms/components/RoomIdentitySheet.tsx -> ConnectedAgentsProvider',
       'modules/rooms/components/RoomIdentitySheet.tsx -> agentRoomsFlag',
@@ -311,13 +319,22 @@ describe('ConnectedAgents words', () => {
       'modules/rooms/components/RoomMessageRow.tsx -> rooms/ownAgentNames',
       // T6GD-RSA4: the room's member names call the owner's own agent by its Keyring name, from the phone's own
       // record. Read only, no words.
+      // Room reads R5: the owner's read switch in Room info, behind roomReadsFlag (via roomReadSwitch).
+      'modules/rooms/components/RoomReadControls.tsx -> components/agentStyle',
+      'modules/rooms/components/RoomReadControls.tsx -> rooms/hooks',
+      'modules/rooms/components/RoomReadControls.tsx -> rooms/roomReadSwitch',
       'modules/rooms/components/memberWords.tsx -> rooms/ownAgentNames',
       // 283.9 (eb): the room's persona named for the person where room info and the composer draw it, not by its label.
       'modules/rooms/components/roomAgentsNamed.ts -> personaNames',
       'modules/rooms/components/roomAgentsNamed.ts -> rooms/hooks',
       'modules/rooms/components/roomAgentsNamed.ts -> usePersonaNames',
       // P1's mentions and the agent mark (backlog 3, fb-P1d): logic only, no words, each gated on isAgentRoomsEnabled().
+      // Room reads R6: the notice record write is refused unless the room reads switch is on.
+      'modules/rooms/real/agentRoomsService.ts -> roomReadsFlag',
       'modules/rooms/real/agentRoomsService.ts -> rooms/mentions',
+      // Room reads R6: the member opt-out record's kind and members (a leaf module), written and read behind the switch.
+      'modules/rooms/real/agentRoomsService.ts -> rooms/roomOptOut',
+      'modules/rooms/real/wire.ts -> rooms/roomOptOut',
       'modules/rooms/roomLinks.ts -> agentConnectFlag',
       // T2: Room's composer reads the room hooks only with the switch on.
       'modules/rooms/screens/Room.tsx -> agentRoomsFlag',

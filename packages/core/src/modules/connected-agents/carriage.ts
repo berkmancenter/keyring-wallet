@@ -72,6 +72,8 @@ export type AccessEntry = {
   createdBy?: string
   /** The entry's room list (`VtaClient`'s `VtaAclEntry.rooms`): absent is every room, `'unreadable'` never is. */
   rooms?: AclRoomItem[] | 'unreadable'
+  /** The entry's leaf-lifetime cap in seconds (`VtaClient`'s `VtaAclEntry.presentationLifetimeSecs`), as read back. */
+  presentationLifetimeSecs?: number
 }
 
 /** The access-list calls of step 7.4, as `VtaClient` makes them. */

@@ -51,6 +51,12 @@ export const ENVELOPE_TYPE = {
    * the minor rule.
    */
   roomOffer: 'keyring/agent/room-offer/1.2',
+  /**
+   * 1.4 adds the optional `readGrant` (`rooms/readGrant.ts`), `recentPosts`, `optedOut` and `offerNoticeAt` (room reads proposal
+   * 2026-12-07-bam.md section 4.2). Sent only with the room reads switch on, and only to an agent that announced
+   * `roomReadGrant/1` (`rooms/roomReadSwitch.ts`); every other offer stays at 1.2.
+   */
+  roomOffer14: 'keyring/agent/room-offer/1.4',
   revoked: 'keyring/agent/revoked/1.0',
   vdcGrant: 'keyring/agent/vdc-grant/1.0',
   vdcAcceptance: 'keyring/agent/vdc-acceptance/1.0',
@@ -60,6 +66,11 @@ export const ENVELOPE_TYPE = {
    * `at` stays the one needed member. Either minor is read by the minor rule; this one is for sending and for tests.
    */
   heartbeat11: 'keyring/agent/heartbeat/1.1',
+  /**
+   * The heartbeat at 1.2 adds the optional `capabilities` (string array; `roomReadGrant/1` says the agent enforces the
+   * room read grant). Read only with the room reads switch on (`rooms/roomReadSwitch.ts`).
+   */
+  heartbeat12: 'keyring/agent/heartbeat/1.2',
   /** The agent's report of a mention by someone else (backlog 3 B2 = (a); `vectors/mention-report.json`). */
   mentionReport: 'keyring/agent/mention-report/1.0',
   /** The agent's suggestion of a note about the person, shown as a card, added only on the person's tap (plugin #110). */
@@ -69,6 +80,11 @@ export const ENVELOPE_TYPE = {
    * `vectors/hcp-binding.json`).
    */
   hcpBinding: 'keyring/agent/hcp-binding/1.0',
+  /**
+   * The agent's report of the room posts it was shown (room reads R6, plugin step R4; `rooms/roomReadLog.ts`). Read
+   * only with the room reads switch on.
+   */
+  roomReadReport: 'keyring/agent/room-read-report/1.0',
 } as const
 
 export type EnvelopeType = (typeof ENVELOPE_TYPE)[keyof typeof ENVELOPE_TYPE]
@@ -92,6 +108,8 @@ const NEEDED_MEMBERS: Record<string, readonly string[]> = {
   // Not in control-messages.json: its own vector, `vectors/hcp-binding.json`, whose reader (`./hcpBinding.ts`) checks
   // every member itself, in the vector's order, so a missing one is refused with the vector's own reason.
   'keyring/agent/hcp-binding': [],
+  // Not in control-messages.json: room reads R6 (`rooms/roomReadLog.ts`, the plugin's `room_read_log.rs`).
+  'keyring/agent/room-read-report': ['entries'],
 }
 
 /** The types whose newest applied state wins (the vectors' `rules.state`). */

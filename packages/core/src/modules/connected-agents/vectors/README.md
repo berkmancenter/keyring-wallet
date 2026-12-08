@@ -75,3 +75,16 @@ exactly. Nothing sends a grant yet (steps R4 and R5).
 | **Path**   | `tests/fixtures/agent-connect/room-read-grant-1.0.json`                                                               |
 | **Commit** | `c713705294ff6998b9a816b2270dea385891dff7` on `feat/room-read-grant`; blob `e627b93f668cb9940859ae5057c69b67648ca5f2` |
 | **Copied** | 2026-12-07                                                                                                            |
+
+## `room-agent-context-opt-out-1.0.json`
+
+The member opt-out record, kind `agentContextOptOut` (`docs/plans/agent-connect-plan/2026-12-07-bam.md` §4.2 and §5.4,
+step R6): "Keep my messages out of agents' context in this room". **Written here, by Keyring**, which writes the record;
+the plugin copies this file unchanged to `tests/fixtures/agent-connect/room-agent-context-opt-out-1.0.json` and holds
+its reader to every case. Keyring reads it in `../rooms/__tests__/roomOptOut.test.ts` (`optedOutOf`, `optOutMembers`).
+
+|            |                                                       |
+| ---------- | ----------------------------------------------------- |
+| **Source** | this repo, `feat/room-read-r5-r6` (Keyring PR #1786)  |
+| **Path**   | `packages/core/src/modules/connected-agents/vectors/` |
+| **Copied** | not a copy: Keyring is the source                     |

@@ -63,6 +63,7 @@
  *
  * @module connected-agents/rooms/addToRoom
  */
+import type { RoomReadLogRow } from './roomReadLog'
 import type { RoomSummary } from '../../rooms/types'
 import { keyScopeAllows, keyScopeListsExactly } from '../../trust-tasks/module/VtaClient'
 import type { ActionRecords } from '../actions'
@@ -70,6 +71,16 @@ import { allowedBesideMemories, heldContexts } from '../actions'
 import type { AccessEntry, AgentAccessPort } from '../carriage'
 import { keyConfirmed } from '../chat/introduce'
 import { type AgentControl, buildRoomOffer } from '../chat/control'
+import type { RecordFeatures } from '../../rooms/types'
+import {
+  announcesRoomReadGrant,
+  type OptOutWords,
+  type RoomReadEnd,
+  type RoomReadNoticeWords,
+  type TurnOffOutcome,
+  type TurnOnOutcome,
+} from './roomReadSwitch'
+import type { RoomAgentReadsCeiling } from './roomReads'
 import { isDrawableName } from '../chat/mentionReport'
 import { personaSigningKeyId, type SigningKeyIdOf } from '../driver'
 import { entryLive } from '../entryRead'
@@ -80,7 +91,7 @@ import type { AgentConnection, AgentRoom } from '../types'
 import { buildVdcGrant, issueVdc, vdcScopeOf, vtaVdcSigner, type VdcProofVerifier, type VdcSignPort } from '../vdc'
 import { type CommunityAgentsSetting, communityAgentsSetting } from './communitySetting'
 import type { RoomAddIntent, RoomAddIntentStore } from './roomIntent'
-import { offeredRoomIds, roomListHeld, syncRoomList } from './roomList'
+import { offeredRoomIds, roomListHeld, type RoomListPorts, syncRoomList } from './roomList'
 
 export type { CommunityAgentsSetting }
 
@@ -142,6 +153,15 @@ export type RoomAddPorts = {
    * absent, no list is written and the add is as before.
    */
   writeRoomList?: boolean
+  /** With `writeRoomList`: keeps what the entry held for the labels (`roomList.ts` {@link RoomListPorts.remember}). */
+  remember?: RoomListPorts['remember']
+  /**
+   * Room reads R5's offer notice (`roomReadSwitch.ts` {@link writeOfferNotice}): written once the room is on the
+   * record, before the offer, which then carries its read-back time as `offerNoticeAt` (to an agent that announced
+   * `roomReadGrant/1`). A notice not written does not stop the add: the start-up pass writes it. Present only with the
+   * room reads switch on.
+   */
+  offerNotice?(record: AgentConnection, row: AgentRoom): Promise<{ key: string; at?: string } | undefined>
 }
 
 /**
@@ -201,6 +221,47 @@ export interface RoomAgentsPort extends MemberDelegationPort {
   add(input: { agentId: string; room: RoomToAdd; actingAs: string }): Promise<AddToRoomResult>
   communitySetting(communityDid: string, roomId: string): Promise<CommunityAgentsSetting>
   personaContextOf(personaDid: string): Promise<string | undefined>
+  /**
+   * Room reads R5 (`roomReadSwitch.ts`): the owner's switch for one agent in one room. Present only with the room reads
+   * switch on and a rooms service that writes records; `noticeText` is the screen's words in the owner's language.
+   */
+  reads?: () =>
+    | {
+        turnOn(input: {
+          agentId: string
+          roomId: string
+          end: RoomReadEnd
+          owner: string
+          noticeText: (words: RoomReadNoticeWords) => string
+        }): Promise<TurnOnOutcome>
+        turnOff(input: {
+          agentId: string
+          roomId: string
+          owner: string
+          noticeText: (words: RoomReadNoticeWords) => string
+        }): Promise<TurnOffOutcome>
+        /** The room profile's listing, as the switch's availability reads it; undefined when it can't be read. */
+        features(roomId: string): Promise<Pick<RecordFeatures, 'listed' | 'unresolved'> | undefined>
+        /** The owner's answer to "Does anyone under 18 post in this room?", kept on this phone; undefined: not asked. */
+        classRoom(roomId: string): Promise<'minors' | 'notMinors' | undefined>
+        setClassRoom(roomId: string, answer: 'minors' | 'notMinors'): Promise<void>
+        /** R6: the room record's members as read (its ceiling and class-room mark); absent where none can be read. */
+        roomRecord?(roomId: string): Promise<Record<string, unknown> | undefined>
+        /** R6: the room's governance sets its ceiling; absent where the room record cannot be written. */
+        setCeiling?(roomId: string, ceiling: RoomAgentReadsCeiling): Promise<void>
+        /** R6: whether the member's opt-out toggle is drawn in this room, and whether `memberDid` is opted out now. */
+        optOut?(roomId: string, memberDid: string): Promise<{ show: boolean; on?: boolean }>
+        /** R6: writes the member's choice and sends this phone's offers for the room again. */
+        setOptOut?(input: {
+          roomId: string
+          exclude: boolean
+          member: string
+          words: OptOutWords
+        }): Promise<{ ok: true; key: string } | { ok: false; code: 'notListed' | 'notWritten' }>
+        /** R6 "Posts it was shown here": the posts `agentId` reported it was shown in `roomId`, newest first. No text. */
+        readLog?(agentId: string, roomId: string): Promise<RoomReadLogRow[]>
+      }
+    | undefined
 }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -465,6 +526,23 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
     }
   }
 
+  // R5: the offer notice to the room, read back, before the offer that carries its time.
+  let offerNoticeAt: string | undefined
+  const row = (updated.rooms ?? []).find((x) => x.roomId === intent.roomId)
+  const notice = row && ports.offerNotice ? await ports.offerNotice(updated, row).catch(() => undefined) : undefined
+  if (notice) {
+    await ports.connections.update(intent.agentId, (r) => ({
+      ...r,
+      rooms: (r.rooms ?? []).map(
+        (x): AgentRoom =>
+          x.roomId === intent.roomId
+            ? { ...x, offerNoticeKey: notice.key, ...(notice.at ? { offerNoticeAt: notice.at } : {}) }
+            : x
+      ),
+    }))
+    if (notice.at && announcesRoomReadGrant(updated)) offerNoticeAt = notice.at
+  }
+
   // 7. The offer. A refusal is spent: recorded on the row, never sent again. It is answered before a `vdc` failure,
   // which the reconcile repairs on its own, so the refusal's line is not lost.
   let offer: 'sent' | 'pending' | 'refused'
@@ -474,15 +552,16 @@ async function recordRoom(ports: RoomAddPorts, intent: RoomAddIntent): Promise<A
   const read = await ports.recordMembersOf?.(intent.roomId).catch(() => undefined)
   const recordMembers = read?.length ? read : undefined
   try {
+    const offered = buildRoomOffer(updated, {
+      roomId: intent.roomId,
+      hostDid: intent.room.hostDid,
+      tier: intent.room.tier,
+      name: intent.roomName,
+      recordMembers,
+    })
     const sent = await ports.control.sendRoomOffer(
       intent.agentId,
-      buildRoomOffer(updated, {
-        roomId: intent.roomId,
-        hostDid: intent.room.hostDid,
-        tier: intent.room.tier,
-        name: intent.roomName,
-        recordMembers,
-      })
+      offerNoticeAt ? { ...offered, offerNoticeAt } : offered
     )
     // Skipped (the record gone or not active since): nothing was or will be sent.
     if (sent.result === 'noRecord' || sent.result === 'notActive' || sent.result === 'noGrant')

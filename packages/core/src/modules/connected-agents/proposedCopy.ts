@@ -196,6 +196,62 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   OwnReadRequestApproved: 'own agent read request (12-06): the card once approved',
   OwnReadRequestDeclined: 'own agent read request (12-06): the card once declined',
   OwnReadRequestNotApproved: 'own agent read request (12-06): an Approve that did not go through; the buttons stay',
+  // Room reads R5/R6 (12-07, docs/plans/agent-connect-plan/2026-12-07-bam.md): the owner's read switch, its confirm
+  // sheet, the room notices, the badge and the limits label; behind roomReadsFlag.
+  RoomReadSwitchTitle: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadConfirmTitle: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadConfirmBody: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadEnd_oneDay: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadEnd_sevenDays: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadEnd_untilOff: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadUnder18Question: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadUnder18Help: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadUnder18Yes: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadUnder18No: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadWhyClassRoom: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadWhyNoNotice: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadWhyUpdateAgent: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadNoticeOn: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadNoticeOnUntilOff: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadNoticeOff: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadBadgeOn: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadBadgeOnUntilOff: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadBadgeEnded: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadLabelAgent: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadLabelVta: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadLabelWithinHour: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadOfferNotice: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadLabelVtaDetail: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomReadNotChanged: 'room reads R5/R6 (12-07, 2026-12-07-bam.md)',
+  RoomOptOutTitle: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomOptOutSubline: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomOptOutNoticeOn: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomOptOutNoticeOff: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomOptOutNotSaved: 'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the member opt-out; behind roomReadsFlag',
+  RoomReadLogOpen:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogTitle:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogSubline:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogEmpty:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogWithMention:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogInRecall:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomReadLogPostKey:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 8.5): Posts it was shown here; behind roomReadsFlag',
+  RoomCeilingTitle:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
+  RoomCeilingNotAllowed:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
+  RoomCeilingMentionsOnly:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
+  RoomCeilingRecentPosts:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
+  RoomCeilingNotSaved:
+    'room reads R6 (12-07, 2026-12-07-bam.md section 5.4): the room ceiling setting; behind roomReadsFlag',
   AgentsGivenMentions:
     "room reads R2 (12-07, 2026-12-07-bam.md section 10): Room info's line on what agents added here are given; behind roomReadsFlag",
 }

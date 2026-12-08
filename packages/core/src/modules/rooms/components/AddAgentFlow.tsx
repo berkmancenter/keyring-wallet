@@ -30,14 +30,19 @@ import {
   type RoomAgents,
   useAddAgentToRoom,
   useRoomAgents,
+  useRoomReadsPort,
 } from '../../connected-agents/rooms/hooks'
 
 import { useRoomAgentsNamed } from './roomAgentsNamed'
 import WhatItRemembersSheet from '../../connected-agents/screens/WhatItRemembersSheet'
+import { RoomReadLogLink } from '../../connected-agents/screens/RoomReadLogView'
 import { isRoomReadsEnabled } from '../../connected-agents/roomReadsFlag'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
+import AgentContextOptOut from './AgentContextOptOut'
 import AgentPickerSheet from './AgentPickerSheet'
+import RoomAgentReadsCeilingSetting from './RoomAgentReadsCeiling'
 import AgentRoomSection, { agentRoomSection } from './AgentRoomSection'
+import RoomReadControls, { noticeTextFor } from './RoomReadControls'
 import AgentRoomSheet, { type AddRoomOutcome } from './AgentRoomSheet'
 
 type Navigates = { navigate: (name: string, params?: object) => void }
@@ -249,11 +254,14 @@ export default AddAgentFlow
  * Room info's "Agents in this room", fed by `useRoomAgents(roomId)`. Draws nothing when the section is absent (not
  * offered, or no agent in the room and none to add). Mounted by RoomInfo only when `isAgentRoomsEnabled()`.
  */
-export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
+export const RoomInfoAgents: React.FC<{ roomId: string; roomName?: string }> = ({ roomId, roomName = '' }) => {
   const navigation = useNavigation()
   const room = useRoomAgentsNamed(roomId)
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<RoomAgentInRoom>()
+  // Room reads R5: only with the room reads switch on (`useRoomReadsPort` answers undefined otherwise).
+  const readsPort = useRoomReadsPort()
+  const { t, i18n } = useTranslation()
   const section = agentRoomSection(room)
   // What the section is drawn from, said once per change (283.11: every room was silent, and nothing said why).
   const line = roomAgentsLine(room)
@@ -273,6 +281,61 @@ export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
           onConnectAgent={() => openConnectAgentFor(navigation, room.personaDid)}
           readsLine={isRoomReadsEnabled()}
         />
+      ) : null}
+      {readsPort ? (
+        <RoomReadControls
+          agents={room.inRoom}
+          actions={{
+            turnOn: async (agentId, choice) => {
+              if (choice.under18 !== undefined)
+                await readsPort.setClassRoom(roomId, choice.under18 ? 'minors' : 'notMinors')
+              if (choice.under18) {
+                await room.refresh()
+                return true
+              }
+              const out = await readsPort.turnOn({
+                agentId,
+                roomId,
+                end: choice.end,
+                owner: room.persona,
+                noticeText: noticeTextFor(t, i18n.language),
+              })
+              await room.refresh()
+              return out.ok
+            },
+            turnOff: async (agentId) => {
+              const out = await readsPort.turnOff({
+                agentId,
+                roomId,
+                owner: room.persona,
+                noticeText: noticeTextFor(t, i18n.language),
+              })
+              await room.refresh()
+              return out.ok
+            },
+          }}
+        />
+      ) : null}
+      {readsPort?.readLog
+        ? // R6 "Posts it was shown here": one line per agent of the owner's that the switch is drawn for.
+          room.inRoom
+            .filter((a) => a.reads)
+            .map((a) => (
+              <RoomReadLogLink
+                key={a.agentId}
+                agentId={a.agentId}
+                agentName={a.name}
+                roomId={roomId}
+                roomName={roomName}
+                port={readsPort}
+              />
+            ))
+        : null}
+      {readsPort?.setCeiling && room.role ? (
+        <RoomAgentReadsCeilingSetting roomId={roomId} port={readsPort} onChanged={() => void room.refresh()} />
+      ) : null}
+      {readsPort && room.personaDid ? (
+        <AgentContextOptOut roomId={roomId} memberDid={room.personaDid} member={room.persona} port={readsPort} />
       ) : null}
       <AddAgentFlowFor roomId={roomId} room={room} start={adding} onEnd={() => setAdding(false)} />
       {open ? (

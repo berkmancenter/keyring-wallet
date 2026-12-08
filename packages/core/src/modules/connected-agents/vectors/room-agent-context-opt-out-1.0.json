@@ -1,0 +1,317 @@
+{
+  "_note": "Member opt-out record vector (keyring-wallet docs/plans/agent-connect-plan/2026-12-07-bam.md sections 4.2 and 5.4, step R6). Written by Keyring, which writes the record; the vta-agent-memory plugin copies this file unchanged and holds its reader to the `expect` of every case. A member keeps their posts out of agents' context in a room with a record of kind `agentContextOptOut` in that room: `cleartext` `{ \"kind\": \"agentContextOptOut\", \"agentContext\": \"exclude\" }` to opt out, `\"include\"` to opt back in, plus the room's usual `writtenAt` where the profile lists it, and a visible sentence as the record's text. Keyring writes a new record at each change and only where the room's profile lists `kind`, `agentContextOptOut` and `agentContext`. Each case's `records` are host answers (the latest version of each key, as `list` returns them). The reader: take only records whose `cleartext.kind` is `agentContextOptOut` and whose `createdBy` is a non-empty string; per author keep the newest by host `createdAt` (RFC 3339, compared as instants), then the higher `version`, then the greater `key`; a record with no readable `createdAt` is older than every one with one. The author is opted out unless the kept record's `agentContext` is exactly `include` (absent, another word or another type opts out: a record of this kind never opens anything up). `expect.optedOut` is the opted-out DIDs, sorted, without repeats. The plugin applies the union of these and the room offer's `optedOut`.",
+  "kind": "agentContextOptOut",
+  "cases": [
+    {
+      "name": "one member opts out",
+      "records": [
+        {
+          "key": "k1",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude",
+            "writtenAt": "2026-12-08T10:00:00Z"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": ["did:webvh:QmAda:community.example"]
+      }
+    },
+    {
+      "name": "opting back in: the newer record wins",
+      "records": [
+        {
+          "key": "k1",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        },
+        {
+          "key": "k2",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T11:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "include"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": []
+      }
+    },
+    {
+      "name": "the same instant written two ways: the greater key wins",
+      "records": [
+        {
+          "key": "k2",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T11:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "include"
+          }
+        },
+        {
+          "key": "k3",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T12:00:00+01:00",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": ["did:webvh:QmAda:community.example"]
+      }
+    },
+    {
+      "name": "instants, not strings: 12:00+01:00 is before 11:30Z",
+      "records": [
+        {
+          "key": "k2",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T11:30:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "include"
+          }
+        },
+        {
+          "key": "k3",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T12:00:00+01:00",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": []
+      }
+    },
+    {
+      "name": "same time: the higher version wins",
+      "records": [
+        {
+          "key": "k1",
+          "version": 2,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        },
+        {
+          "key": "k2",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "include"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": ["did:webvh:QmAda:community.example"]
+      }
+    },
+    {
+      "name": "same time and version: the greater key wins",
+      "records": [
+        {
+          "key": "kb",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "include"
+          }
+        },
+        {
+          "key": "ka",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": []
+      }
+    },
+    {
+      "name": "no readable createdAt is older than any",
+      "records": [
+        {
+          "key": "k1",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        },
+        {
+          "key": "k2",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "include"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": []
+      }
+    },
+    {
+      "name": "an unknown or missing agentContext opts out",
+      "records": [
+        {
+          "key": "k1",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "maybe"
+          }
+        },
+        {
+          "key": "k2",
+          "version": 1,
+          "createdBy": "did:webvh:QmBen:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut"
+          }
+        },
+        {
+          "key": "k3",
+          "version": 1,
+          "createdBy": "did:webvh:QmCai:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": false
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": [
+          "did:webvh:QmAda:community.example",
+          "did:webvh:QmBen:community.example",
+          "did:webvh:QmCai:community.example"
+        ]
+      }
+    },
+    {
+      "name": "other kinds, and records with no author, are not read",
+      "records": [
+        {
+          "key": "k1",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "message",
+            "agentContext": "exclude"
+          }
+        },
+        {
+          "key": "k2",
+          "version": 1,
+          "createdBy": "",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        },
+        {
+          "key": "k3",
+          "version": 1,
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        },
+        {
+          "key": "k4",
+          "version": 1,
+          "createdBy": "did:webvh:QmBen:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "agentContext": "exclude"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": []
+      }
+    },
+    {
+      "name": "several members, sorted",
+      "records": [
+        {
+          "key": "k1",
+          "version": 1,
+          "createdBy": "did:webvh:QmCai:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        },
+        {
+          "key": "k2",
+          "version": 1,
+          "createdBy": "did:webvh:QmAda:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "exclude"
+          }
+        },
+        {
+          "key": "k3",
+          "version": 1,
+          "createdBy": "did:webvh:QmBen:community.example",
+          "createdAt": "2026-12-08T10:00:00Z",
+          "cleartext": {
+            "kind": "agentContextOptOut",
+            "agentContext": "include"
+          }
+        }
+      ],
+      "expect": {
+        "optedOut": ["did:webvh:QmAda:community.example", "did:webvh:QmCai:community.example"]
+      }
+    }
+  ]
+}

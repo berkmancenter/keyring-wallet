@@ -80,6 +80,14 @@ export function listsMemberNames(features: RecordFeatures): boolean {
   return features.listed.includes('kind') && features.listed.includes('memberProfile')
 }
 
+/**
+ * Whether the room takes an agent notice of `kind` (room reads, `RecordWrite` `agentNotice`): its profile lists both
+ * `kind` and that kind, as for a member's name. No profile, or one that can't be read, takes none.
+ */
+export function listsAgentNotice(features: RecordFeatures, kind: string): boolean {
+  return features.listed.includes('kind') && features.listed.includes(kind)
+}
+
 /** A value a reader would show, or a refusal: empty means a withdrawal, which has its own write. */
 export function requireReactionValue(value: string): void {
   if (reactionValueOfBody(value) === undefined) throw new RangeError('not a reaction value a reader would show')
@@ -98,16 +106,22 @@ export function keptMembers(prior: RecordMembers, features: RecordFeatures, now:
   }
 }
 
-/** A message's members: a plain message drops what the room doesn't take, as today; a reply can't lose its target. */
+/**
+ * A message's members: a plain message drops what the room doesn't take, as today; a reply can't lose its target.
+ * `agentContext` (room reads R6, the member's per-post opt-out marker): written only where the room's profile lists
+ * `agentContext`, dropped silently otherwise; the caller passes it only with the room reads switch on.
+ */
 export function messageMembers(
   inReplyTo: RecordMembers['inReplyTo'],
   features: RecordFeatures,
-  now: number
+  now: number,
+  agentContext?: 'exclude'
 ): RecordMembers {
   const listed = features.canSeal ? features.listed : []
   return {
     ...(listed.includes('kind') ? { kind: 'message' } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
     ...(listed.includes('writtenAt') ? { writtenAt: recordTime(now) } : {}),
-  }
+    ...(agentContext && listed.includes('agentContext') ? { agentContext } : {}),
+  } as RecordMembers
 }

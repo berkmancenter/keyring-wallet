@@ -1663,6 +1663,8 @@
     "RoomBarName": ["src/modules/rooms/components/RoomBarTitle.tsx"],
     "RoomBarWhere": ["src/modules/rooms/components/RoomBarTitle.tsx"],
     "RoomBeforeKnown": ["src/modules/rooms/screens/Room.tsx"],
+    "RoomCeiling": ["src/modules/rooms/components/RoomAgentReadsCeiling.tsx"],
+    "RoomCeilingFailed": ["src/modules/rooms/components/RoomAgentReadsCeiling.tsx"],
     "RoomComposer": ["src/modules/rooms/components/RoomComposer.tsx"],
     "RoomComposerAttach": ["src/modules/rooms/components/RoomComposer.tsx"],
     "RoomComposerContextCancel": ["src/modules/rooms/components/RoomComposer.tsx"],
@@ -1815,6 +1817,9 @@
     "RoomOfferUntil": ["src/modules/rooms/screens/RoomOffer.tsx"],
     "RoomOffers": ["src/modules/rooms/components/RoomsListBody.tsx"],
     "RoomOffersFailed": ["src/modules/rooms/components/RoomsListBody.tsx"],
+    "RoomOptOut": ["src/modules/rooms/components/AgentContextOptOut.tsx"],
+    "RoomOptOutFailed": ["src/modules/rooms/components/AgentContextOptOut.tsx"],
+    "RoomOptOutSwitch": ["src/modules/rooms/components/AgentContextOptOut.tsx"],
     "RoomPart": ["src/modules/rooms/screens/RoomPart.tsx"],
     "RoomPollFailed": ["src/modules/rooms/screens/Room.tsx"],
     "RoomPollTryAgain": ["src/modules/rooms/screens/Room.tsx"],
@@ -1850,11 +1855,27 @@
     "RoomReactionsList": ["src/modules/rooms/components/RoomReactionsSheet.tsx"],
     "RoomReactionsSheet": ["src/modules/rooms/components/RoomReactionsSheet.tsx"],
     "RoomReactionsValue": ["src/modules/rooms/components/RoomReactionsSheet.tsx"],
+    "RoomReadBadge": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadCancel": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadConfirm": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadConfirmScrim": ["src/modules/rooms/components/RoomReadControls.tsx"],
     "RoomReadFailed": [
       "src/modules/rooms/screens/Room.tsx",
       "src/modules/rooms/screens/RoomInfo.tsx",
       "src/modules/rooms/screens/RoomPart.tsx"
     ],
+    "RoomReadLabel": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadLog": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogClose": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogEmpty": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogOpen": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogRow": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadLogScrim": ["src/modules/connected-agents/screens/RoomReadLogView.tsx"],
+    "RoomReadSwitch": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadTurnOn": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadUnder18No": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadUnder18Yes": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadWhy": ["src/modules/rooms/components/RoomReadControls.tsx"],
     "RoomReading": [
       "src/modules/rooms/screens/Room.tsx",
       "src/modules/rooms/screens/RoomInfo.tsx",
@@ -2449,6 +2470,8 @@
     "RoomNote_": ["src/modules/rooms/components/RoomNoteCard.tsx"],
     "RoomOfferRow_": ["src/modules/rooms/components/RoomsListBody.tsx"],
     "RoomPost_": ["src/modules/rooms/components/RoomPostBubble.tsx"],
+    "RoomRead-": ["src/modules/rooms/components/RoomReadControls.tsx"],
+    "RoomReadEnd-": ["src/modules/rooms/components/RoomReadControls.tsx"],
     "RoomRow_": ["src/modules/rooms/components/RoomRow.tsx"],
     "RoomsGroup_": ["src/modules/rooms/components/RoomsListBody.tsx"],
     "RoomsStillLoading_": ["src/modules/rooms/components/RoomsListBody.tsx"],
@@ -2921,6 +2944,9 @@
     },
     {
       "src/modules/polls/screens/PollBallot.tsx": "`${PollsIds.castStep}_${state}`"
+    },
+    {
+      "src/modules/rooms/components/RoomAgentReadsCeiling.tsx": "c.id"
     },
     {
       "src/modules/rooms/components/RoomMembersTab.tsx": "testID"

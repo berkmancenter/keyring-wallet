@@ -16,6 +16,7 @@
  * | `keyring/agent/mention-report/1.0` | from the agent | `parseMentionReport`; on `ok` to `onMentionReport` |
  * | `keyring/agent/suggest-note/1.0` | from the agent | `parseSuggestNote`; on `ok` to `onSuggestNote` (plugin #110) |
  * | `keyring/agent/hcp-binding/1.0` | from the agent | `readHcpBinding`; on `ok` stored as the record's `hcpBinding` (plugin #98) |
+ * | `keyring/agent/room-read-report/1.0` | from the agent | room reads switch on only: `parseRoomReadReport`; on `ok` kept in `roomReads` (R6) |
  * | `keyring/chat/1.0`, Keyring's own line | to the agent | {@link AgentControl.sendCredentialRemoved} (7.23 K23-d); intent first |
  *
  * **On the wire.** One DIDComm v2 plaintext per envelope: its `type` is the envelope's `type`, its `id` the envelope's
@@ -100,7 +101,11 @@ import type { AgentConnectionStore } from '../store'
 import type { AgentConnection } from '../types'
 import { type VdcProblem, type VdcProofVerifier, verifyVdcPair } from '../vdc'
 import { readHostClaim } from '../hostClaim'
+import { isRoomReadsEnabled } from '../roomReadsFlag'
+import type { RoomReadGrant } from '../rooms/readGrant'
+import { parseRoomReadReport, type RoomReadLogStore, type RoomReadReportRefusal } from '../rooms/roomReadLog'
 import { agentLabel } from './agentLabel'
+import { readCapabilities } from './capabilities'
 import type { AgentChatCarrier, AgentChatInbound, CarrierResult } from './carrier'
 import { agentChatConnectionId, type ChatIdentityKms, ensureChatIdentity } from './chatIdentity'
 import { isDrawableName, type MentionReport, type MentionReportRefusal, parseMentionReport } from './mentionReport'
@@ -190,6 +195,7 @@ const BASE = {
   mentionReport: envelopeBaseType(ENVELOPE_TYPE.mentionReport),
   suggestNote: envelopeBaseType(ENVELOPE_TYPE.suggestNote),
   hcpBinding: envelopeBaseType(ENVELOPE_TYPE.hcpBinding),
+  roomReadReport: envelopeBaseType(ENVELOPE_TYPE.roomReadReport),
 } as const
 
 /**
@@ -248,6 +254,8 @@ export interface AgentControlDeps {
   now?: () => number
   /** Where Keyring's own chat lines are kept. Default: the chat module's repository on `agent`. */
   lines?: KeyringLineEvents
+  /** Room reads R6: where the agent's room read reports are kept (`KeyedRoomReadLogStore` in the app). */
+  roomReads?: RoomReadLogStore
 }
 
 /** A send's outcome: the carrier's result, and the envelope id it carried. */
@@ -284,7 +292,28 @@ export type RoomOffer = {
    * instead of reading the profile. Absent when this phone could not read the profile: the agent then reads it itself.
    */
   recordMembers?: string[]
+  /**
+   * 1.4 (room reads, `rooms/roomReadSwitch.ts`): the owner's grant to read recent posts here. Sent only with
+   * `recentPosts: true`, only with the room reads switch on and only to an agent that announced `roomReadGrant/1`.
+   */
+  readGrant?: RoomReadGrant
+  recentPosts?: true
+  /** 1.4: the DIDs of the members who opted out of agents' context in this room (R6). */
+  optedOut?: string[]
+  /**
+   * 1.4: the host `createdAt` of the room's offer notice (kind `agentOffered`, section 5.4), the start of the agent's
+   * private-chat search of the room (plugin #145 `offerNoticeAt`). Sent only to an agent that announced
+   * `roomReadGrant/1`, as every 1.4 member is.
+   */
+  offerNoticeAt?: string
 }
+
+/** Whether an offer carries a 1.4 member: it is then sent as `room-offer/1.4`, else at 1.2 as before. */
+export const isRoomOffer14 = (offer: RoomOffer): boolean =>
+  offer.readGrant !== undefined ||
+  offer.recentPosts !== undefined ||
+  offer.optedOut !== undefined ||
+  offer.offerNoticeAt !== undefined
 
 /** Why an acceptance was refused: `verifyVdcPair`'s reason, or the record's state. */
 export type AcceptanceRefusalReason =
@@ -322,6 +351,9 @@ export type ControlReceipt =
    * when it already holds a newer binding.
    */
   | { result: 'hcpBindingRefused'; agentId: string; reason: HcpBindingRefusal | 'notActive' | 'older' }
+  /** Room reads R6: the agent's report of the room posts it was shown, kept (`rooms/roomReadLog.ts`). */
+  | { result: 'roomReadReport'; agentId: string }
+  | { result: 'roomReadReportRefused'; agentId: string; reason: RoomReadReportRefusal }
   | { result: 'notForKeyring'; agentId: string; type: string }
 
 /** A `keyring/chat/1.0` envelope from an agent, checked; for fb-C4. */
@@ -569,6 +601,27 @@ export class AgentControl {
       return { result: 'suggestNote', agentId: record.id }
     }
     if (base === BASE.hcpBinding) return this.hcpBinding(record, envelope, nowMs)
+    if (base === BASE.roomReadReport && isRoomReadsEnabled()) {
+      // Room reads R6: what the agent was shown of a room, keys, authors and times only. Refused, it is spent as a
+      // refused mention report is; with no store it throws and stays queued. A second copy of one batch carries the
+      // same envelope id, which `receiveEnvelope` already counts as `repeated`; the store keeps it once besides.
+      const parsed = parseRoomReadReport(envelope.payload)
+      if (!parsed.ok) {
+        this.deps.agent.config.logger.info(
+          `${LOG_PREFIX} a room read report from ${agentLabel(record.id)} was refused: ${parsed.reason}`
+        )
+        return { result: 'roomReadReportRefused', agentId: record.id, reason: parsed.reason }
+      }
+      if (!this.deps.roomReads) throw new Error(`${LOG_PREFIX} no room read log`)
+      await this.deps.roomReads.add({
+        agentId: record.id,
+        envelopeId: envelope.id,
+        at: iso(nowMs),
+        entries: parsed.entries,
+      })
+      await this.heard(record.id, 'lastReplyAt', heardAt)
+      return { result: 'roomReadReport', agentId: record.id }
+    }
     // The rest are the types Keyring only sends (`receiveEnvelope` refuses one it does not know, `unknownType`).
     return { result: 'notForKeyring', agentId: record.id, type: envelope.type }
   }
@@ -592,14 +645,22 @@ export class AgentControl {
    * to nothing. A claim counts only when both the envelope type and the payload version say 1.1.
    */
   private async heartbeat(id: string, at: string, payload: Record<string, unknown>, type: string): Promise<void> {
-    const reports = type === ENVELOPE_TYPE.heartbeat11 && payload.version === '1.1'
+    // With the room reads switch on, a heartbeat at 1.2 also says what the agent enforces (`capabilities`) and keeps
+    // 1.1's `host`. Without it, 1.2 reads as before: no claim, no capabilities.
+    const at12 = isRoomReadsEnabled() && type === ENVELOPE_TYPE.heartbeat12 && payload.version === '1.2'
+    const reports = (type === ENVELOPE_TYPE.heartbeat11 && payload.version === '1.1') || at12
     const host = reports ? readHostClaim(payload.host) : undefined
+    const capabilities = at12 ? readCapabilities(payload.capabilities) : undefined
     await this.deps.store.update(id, (r) => {
       const live = r as LiveAgentConnection
       if (instant(live.lastHeartbeatAt) >= Date.parse(at)) return r
       const next: LiveAgentConnection = { ...live, lastHeartbeatAt: at }
       if (host) next.hostClaim = host
       else delete next.hostClaim
+      if (isRoomReadsEnabled()) {
+        if (capabilities && capabilities.length > 0) next.announces = capabilities
+        else delete next.announces
+      }
       return next
     })
   }
@@ -783,9 +844,18 @@ export class AgentControl {
    */
   public async sendRoomOffer(id: string, given: RoomOffer): Promise<ControlSendResult | ControlSendSkipped> {
     const offer = withKnownRoomName(given)
+    // 1.4 only with the room reads switch on: without it no 1.4 member is ever sent (`readGrant`, `recentPosts`,
+    // `optedOut`, `offerNoticeAt` are dropped), so the offer is the 1.2 one of every build before.
+    const at14 = isRoomReadsEnabled() && isRoomOffer14(offer)
+    if (!at14) {
+      delete offer.readGrant
+      delete offer.recentPosts
+      delete offer.optedOut
+      delete offer.offerNoticeAt
+    }
     return this.sendWithIntent(
       id,
-      ENVELOPE_TYPE.roomOffer,
+      at14 ? ENVELOPE_TYPE.roomOffer14 : ENVELOPE_TYPE.roomOffer,
       (_record, existing) => ({
         id: existing && canonicalOf(existing.payload) === canonicalOf(offer) ? existing.id : newEnvelopeId(),
         payload: { ...offer },

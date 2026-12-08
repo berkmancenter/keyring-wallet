@@ -16,6 +16,7 @@ import { AgentChatCarrier, type AgentChatCarrierDeps } from './carrier'
 import { AgentControl } from './control'
 import { confirmedKey, introductionSent } from './introduce'
 import { KeyedMentionReportStore } from './mentionReport'
+import { KeyedRoomReadLogStore } from '../rooms/roomReadLog'
 import { KeyedSuggestedNoteStore } from './suggestNote'
 import { KeyedSeenIdStore, type SeenIdStore } from './seenIds'
 import { type AgentChatEvents, AgentChatService } from './useAgentChat'
@@ -47,6 +48,7 @@ export function createAgentChat(deps: AgentChatMountDeps): AgentChat {
     kms: deps.kms,
     carrier,
     seen: seen ?? new KeyedSeenIdStore(deps.agent),
+    roomReads: new KeyedRoomReadLogStore(deps.agent),
     ...(deps.now ? { now: deps.now } : {}),
   })
   const logger = deps.agent.config?.logger

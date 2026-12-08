@@ -9,6 +9,7 @@
 
 import type { AgentPurpose } from './pairing'
 import type { HostClaim } from './hostClaim'
+import type { RoomReadGrant } from './rooms/readGrant'
 
 /**
  * A row's status, in §6's order: "Connected" (a persistent agent), "Connected until <time>" (a temporary one),
@@ -164,6 +165,18 @@ export type AgentConnection = {
    * drawn, so whatever a record holds is read through `readHostClaim`.
    */
   hostClaim?: HostClaim
+  /**
+   * What the agent says it enforces: the `capabilities` of its heartbeat at 1.2 (room reads, `rooms/roomReadSwitch.ts`).
+   * Stored and read only with the room reads switch on; `roomReadGrant/1` lets Keyring offer recent posts to it.
+   * Not `capabilities`, which is what the VTA entry grants.
+   */
+  announces?: string[]
+  /**
+   * What the agent's VTA entry held at the last room list write or check (room reads R5a/R5, `rooms/roomList.ts`): `held`
+   * when the entry's room list is the rooms offered, and the leaf-lifetime cap it read back with. The labels of what
+   * holds a grant (`roomReadLabelKeys`) are drawn from it. Absent: never checked, which draws the weakest label.
+   */
+  roomList?: { held: boolean; lifetimeCapSecs?: number; checkedAt: string }
 }
 
 /**
@@ -186,6 +199,23 @@ export type AgentRoom = {
   personaContext: string
   /** The agent's chat refused this room's offer: it is spent, never sent again (fb-P1b). */
   offerRefused?: true
+  /**
+   * The owner's grant to read recent posts in this room (room reads R5, `rooms/roomReadSwitch.ts`), as sent in offer
+   * 1.4, with the key of the room notice that announced it. Absent: mentions only. Only with the room reads switch on.
+   */
+  readGrant?: RoomReadGrant
+  readNoticeKey?: string
+  /** A grant turned off whose `off` notice is still to be written to the room (written by the next pass). */
+  readOffNoticeDue?: Pick<RoomReadGrant, 'agent' | 'grantId' | 'window' | 'endsAt'> & { text?: string }
+  /** The `off` notice's words, made in the owner's language when the switch was turned on, for an end met later. */
+  readOffText?: string
+  /**
+   * The room's offer notice ("<owner> added their agent <agent>. …", kind `agentOffered`, section 5.4): its key and its
+   * host `createdAt` as read back, sent in each room offer as `offerNoticeAt`. Absent: not written yet (the start-up pass
+   * writes it). Only with the room reads switch on.
+   */
+  offerNoticeAt?: string
+  offerNoticeKey?: string
 }
 
 /** What a screen shows for one agent (the seam agreed with the UI/UX lane, 2026-11-26). */

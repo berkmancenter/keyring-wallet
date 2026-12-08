@@ -18,6 +18,7 @@ import {
 } from '../types'
 
 import { CHAT_PROFILE } from '../../chat/chatEvent'
+import { OPT_OUT_KIND } from '../../connected-agents/rooms/roomOptOut'
 
 import type { SenderCheck } from './files/sender'
 import type { BlobManifest } from './files/stream'
@@ -461,6 +462,11 @@ export interface RecordMeta {
    */
   kind?: string
   /**
+   * A member's opt-out of agents' context (room reads R6, kind `agentContextOptOut`), as an open room's listing names
+   * it (browse 0.4). Kept apart from `kind`, so the record is placed as before; only the opt-out reader uses it.
+   */
+  optOut?: true
+  /**
    * The host's own times and writer, passed through exactly as served (browse 0.4, read 0.2; the host's
    * `rooms/records/list/0.6` and `get/0.3`). `createdAt`: when the host first stored the record, which no edit or
    * curation moves. `createdBy`: who wrote its first version, never on a private room. `bodyStoredAt`: when the host
@@ -520,6 +526,7 @@ export function parseBrowse(payload: unknown): {
         title: str(r.title),
         author: str(r.author),
         ...(r.kind === MEMBER_PROFILE_KIND ? { kind: MEMBER_PROFILE_KIND } : {}),
+        ...(r.kind === OPT_OUT_KIND ? { optOut: true as const } : {}),
         ...(int(r.epoch) !== undefined ? { epoch: int(r.epoch) } : {}),
         ...hostMeta(r),
       },
@@ -789,6 +796,8 @@ export interface OpenedRecord extends RecordMeta, RecordMembers {
    * them, plan §3.16), for the service's `memberProfileOf`. Absent on any other record, and on a retracted one.
    */
   profileBody?: Record<string, unknown>
+  /** A record of kind `agentContextOptOut` (room reads R6): its whole body as read. Absent otherwise, and when retracted. */
+  optOutBody?: Record<string, unknown>
 }
 
 /** What a read says beside its record, under this member name (`org.openvtc.rooms`): one value, or in a batch one per key. */
@@ -901,6 +910,7 @@ function parseRecord(
     ...(members.kind === MEMBER_PROFILE_KIND && parsedBody && status !== 'retracted'
       ? { profileBody: parsedBody }
       : {}),
+    ...(members.kind === OPT_OUT_KIND && parsedBody && status !== 'retracted' ? { optOutBody: parsedBody } : {}),
     ...members,
   }
 }
