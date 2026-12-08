@@ -36,6 +36,7 @@ import {
   setD63PairingEnabled,
   setOpenIdLinksEnabled,
   setRoomNameWritingEnabled,
+  setRoomReadsEnabled,
   setDemoStateHost,
   setSediDemoSide,
   ownerChecks,
@@ -419,6 +420,7 @@ export class AppContainer implements Container {
         enableD63Pairing,
         enableOpenIdLinks,
         enableRoomNameWriting,
+        enableRoomReads,
         demoStateHost,
         sediDemoSide,
       } = initialState.developer
@@ -471,6 +473,8 @@ export class AppContainer implements Container {
         loadSwitch(BCLocalStorageKeys.EnableOpenIdLinks, (val) => (enableOpenIdLinks = val)),
         // As above: isRoomNameWritingOn() (with ROOMS_NAME_WRITING.remoteOff) is the only kill path.
         loadSwitch(BCLocalStorageKeys.EnableRoomNameWriting, (val) => (enableRoomNameWriting = val)),
+        // Room reads: saved by their Developer toggle, read back the same way.
+        loadSwitch(BCLocalStorageKeys.EnableRoomReads, (val) => (enableRoomReads = val)),
         // "Confirm it's you" is not loaded here any more: it is part of the app, with no setting, and bifold's own
         // switch decides it (on as shipped; CONFIRM_ITS_YOU_REMOTE_OFF or SEDI_KERI_REMOTE_OFF turns it off). The
         // value a phone saved while it was a Developer switch is left where it is and ignored.
@@ -521,6 +525,7 @@ export class AppContainer implements Container {
           enableD63Pairing,
           enableOpenIdLinks,
           enableRoomNameWriting,
+          enableRoomReads,
           demoStateHost,
           sediDemoSide,
         },
@@ -545,6 +550,8 @@ export class AppContainer implements Container {
       setOpenIdLinksEnabled(state.developer.enableOpenIdLinks)
       // Before a room's sheet first opens: it offers a room name only while this (or the release's switch) is on.
       setRoomNameWritingEnabled(state.developer.enableRoomNameWriting)
+      // Before a room's info or an agent's entry first draws: the room reads steps read it at each render.
+      setRoomReadsEnabled(state.developer.enableRoomReads)
       setDemoStateHost(state.developer.demoStateHost || null)
       // Before the codes screen first opens: it shows only this side's code (both with no side).
       setSediDemoSide(state.developer.sediDemoSide || null)

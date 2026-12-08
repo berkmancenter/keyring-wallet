@@ -4,7 +4,8 @@
  * whenever the rooms tier itself is off (`agentRoomsFlag.ts`), so a build with the rooms tier on draws and writes
  * nothing new until this is on too.
  *
- * A module-level switch, like agentRoomsFlag.ts. No build value decides it, and no screen sets it yet.
+ * A module-level switch, like agentRoomsFlag.ts: the app sets it from its developer settings at start-up and from the
+ * Developer screen's "Room reads for agents (experimental)" row. No build value decides it.
  *
  * @module connected-agents/roomReadsFlag
  */
