@@ -17,11 +17,11 @@ and open it again, so it picks up the latest update.
 ## 1. Install the plugin
 
 One line, on a Mac or on Linux. It downloads the prebuilt plugin for your computer (Apple silicon or Intel, Linux on
-Intel or ARM) from the plugin's release `v0.8.4-fork.16`, checks it against the release's `SHA256SUMS`, and puts it in
+Intel or ARM) from the plugin's release `v0.8.4-fork.17`, checks it against the release's `SHA256SUMS`, and puts it in
 `~/.cargo/bin`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/albertoleon7794/vta-agent-memory/v0.8.4-fork.16/scripts/install.sh | VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory bash -s -- --version v0.8.4-fork.16
+curl -fsSL https://raw.githubusercontent.com/albertoleon7794/vta-agent-memory/v0.8.4-fork.17/scripts/install.sh | VTA_AGENT_MEMORY_REPO=albertoleon7794/vta-agent-memory bash -s -- --version v0.8.4-fork.17
 ```
 
 This is the version that pairs with the Keyring testers have now. Keep the whole line: the repository and the version
@@ -39,7 +39,7 @@ On any other computer, there is no prebuilt plugin. Install Rust 1.95 or newer (
 build it from the release's source. It takes a few minutes:
 
 ```bash
-git clone --branch v0.8.4-fork.16 https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
+git clone --branch v0.8.4-fork.17 https://github.com/albertoleon7794/vta-agent-memory ~/src/vta-agent-memory
 ~/src/vta-agent-memory/scripts/install.sh --from-source
 ```
 
@@ -49,11 +49,11 @@ Run these in the one folder you will start Claude Code from, so that only that s
 
 ```bash
 cd ~/path/to/your-folder
-claude plugin marketplace add 'https://github.com/albertoleon7794/vta-agent-memory.git#v0.8.4-fork.16'
+claude plugin marketplace add 'https://github.com/albertoleon7794/vta-agent-memory.git#v0.8.4-fork.17'
 claude plugin install vta-agent-memory@vta-agent-memory --scope project
 ```
 
-The `#v0.8.4-fork.16` pins Claude Code's copy of the plugin to the same release as step 1.
+The `#v0.8.4-fork.17` pins Claude Code's copy of the plugin to the same release as step 1.
 
 **Added it before** (from a clone, or at another version)? Then the first line fails with "its source doesn't match its
 extraKnownMarketplaces entry". Remove the old one, then run both lines again:
