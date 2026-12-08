@@ -4252,7 +4252,7 @@
     "PairShareInstallAgain": "If the marketplace line says its source doesn't match, you added the plugin before: run this, then the last two lines again:",
     "PairShareStep1": "2. Pair it with Keyring:",
     "PairShareStep2": "3. When that finishes, start your agent in the same folder as step 1, then say hi:",
-    "PairShareStep3": "4. For rooms, start this in a second terminal and leave both running:",
+    "PairShareStep3": "4. For rooms, run this once and log in; you can close it after. Your agent then answers room mentions in the background:",
     "NewMemory": "New memory",
     "NameThisMemory": "Name this memory",
     "CreateMemory": "Create",

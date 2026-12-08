@@ -111,7 +111,7 @@ describe('pairShareText: four numbered steps', () => {
         '3. When that finishes, start your agent in the same folder as step 1, then say hi:',
         'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory',
         '',
-        '4. For rooms, start this in a second terminal and leave both running:',
+        '4. For rooms, run this once and log in; you can close it after. Your agent then answers room mentions in the background:',
         '~/.cargo/bin/vta-agent-memory room-session',
       ].join('\n')
     )
@@ -128,7 +128,7 @@ describe('pairShareText: four numbered steps', () => {
     expect(lines.indexOf(INSTALL_COMMAND)).toBeLessThan(lines.indexOf(MARKETPLACE_ADD_COMMAND))
     expect(lines.indexOf(MARKETPLACE_ADD_COMMAND)).toBeLessThan(lines.indexOf(PLUGIN_INSTALL_COMMAND))
     expect(lines.indexOf(PLUGIN_INSTALL_COMMAND)).toBeLessThan(lines.indexOf(COMMAND))
-    // The room session comes last, beside the started agent.
+    // The room session comes last: run once to log in, after which the started agent answers rooms in the background.
     expect(lines.indexOf(COMMAND)).toBeLessThan(lines.indexOf(START_COMMAND))
     expect(lines.indexOf(START_COMMAND)).toBeLessThan(lines.indexOf(ROOM_SESSION_COMMAND))
   })
@@ -141,7 +141,7 @@ describe('pairShareText: four numbered steps', () => {
   })
 
   it("starts the room session with the plugin's own command at v0.8.4-fork.12 (its README; the getting-started page step 6)", () => {
-    // Pinned here, as START_COMMAND is: the page's step 6 gives the same line, beside the session from step 4.
+    // Pinned here, as START_COMMAND is: the page's step 6 gives the same line, run once to log in.
     expect(ROOM_SESSION_COMMAND).toBe('~/.cargo/bin/vta-agent-memory room-session')
   })
 })

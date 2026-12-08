@@ -4126,7 +4126,7 @@
     "PairShareInstallAgain": "Se a linha do marketplace disser que a origem não corresponde, você já tinha adicionado o plugin: execute isto e depois as duas últimas linhas de novo:",
     "PairShareStep1": "2. Pareie com o Keyring:",
     "PairShareStep2": "3. Quando terminar, inicie seu agente na mesma pasta do passo 1 e diga oi:",
-    "PairShareStep3": "4. Para as salas, inicie isto em um segundo terminal e deixe os dois rodando:",
+    "PairShareStep3": "4. Para as salas, execute isto uma vez e faça login; depois pode fechá-lo. Seu agente então responde às menções nas salas em segundo plano:",
     "NewMemory": "Nova memória",
     "NameThisMemory": "Dê um nome a esta memória",
     "CreateMemory": "Criar",

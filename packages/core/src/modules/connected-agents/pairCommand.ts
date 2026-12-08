@@ -84,10 +84,11 @@ export function pairCommand(vtaDid: string | undefined, granterDid: string | und
 export const START_COMMAND = 'claude --dangerously-load-development-channels plugin:vta-agent-memory@vta-agent-memory'
 
 /**
- * The room-only session that answers the owner's mentions in rooms, started in a second terminal beside the session
- * from {@link START_COMMAND}, with both left running: the room session holds no VTA connection and only queues its
- * replies, and the first session, which holds the one connection, reads the rooms and sends them. As the plugin's
- * README gives it (v0.8.4-fork.12, `room-session`), run by its full path ({@link PLUGIN_BIN}); the page's step 6 does the same.
+ * The room session, run once to log in and then closed: from then on the plugin's `serve` (started with the session
+ * from {@link START_COMMAND}) answers each room mention in the background, as one headless turn that signs in with the
+ * room session folder's own login (or with the owner's own credential after `--share-login`), so no second terminal is
+ * kept open (the plugin's README at v0.8.4-fork.15, "Room mentions are answered in the background"). Run by its full
+ * path ({@link PLUGIN_BIN}); the getting-started page's step 6 does the same.
  */
 export const ROOM_SESSION_COMMAND = `${PLUGIN_BIN} room-session`
 

@@ -52,7 +52,7 @@ export const PROPOSED_COPY: Readonly<Record<string, string>> = {
   PairShareStep2:
     'stopgap until D63 (12-05; 3. from 12-08): the third step, above the start command; the same folder as the install step',
   PairShareStep3:
-    'stopgap until D63 (12-05; 4. from 12-08): the fourth step, above the room-session command; a second terminal, both left running',
+    'stopgap until D63 (12-05; 4. from 12-08): the fourth step, above the room-session command; run once to log in, then rooms are answered in the background (plugin README, fork.15)',
   // Run 1 F5 (Alberto, approved 12-01); §6 quotes it in the plan and canvas change that follows.
   ChatWhereItAnswers: 'run 1 F5 (approved 12-01): the way forward under the chat strip, never "not running"',
   AddRoomRefused: 'backlog 3 ruling 2 (step 7.13): the VTA refused the room add; §6 and §3.10 give no words',

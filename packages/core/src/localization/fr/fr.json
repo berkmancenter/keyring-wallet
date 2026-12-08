@@ -4211,7 +4211,7 @@
     "PairShareInstallAgain": "Si la ligne marketplace indique que sa source ne correspond pas, vous aviez déjà ajouté le plugin : lancez ceci, puis de nouveau les deux dernières lignes :",
     "PairShareStep1": "2. Associez-le à Keyring :",
     "PairShareStep2": "3. Une fois terminé, démarrez votre agent dans le même dossier qu'à l'étape 1, puis dites bonjour :",
-    "PairShareStep3": "4. Pour les salons, démarrez ceci dans un deuxième terminal et laissez les deux tourner :",
+    "PairShareStep3": "4. Pour les salons, lancez ceci une fois et connectez-vous ; vous pouvez le fermer ensuite. Votre agent répond alors aux mentions dans les salons en arrière-plan :",
     "NewMemory": "Nouvelle mémoire",
     "NameThisMemory": "Nommez cette mémoire",
     "CreateMemory": "Créer",
