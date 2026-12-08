@@ -289,7 +289,7 @@ describe("Requests: a memory-access request from the person's own agent", () => 
     )
   })
 
-  it('CONTROL: a request that never matches (a site\'s) stops the reads a minute after it was drawn', async () => {
+  it("CONTROL: a request that never matches (a site's) stops the reads a minute after it was drawn", async () => {
     await show([claiming('Agent …GJAZ8PEB')], [])
     const reads = jest.fn(async () => [] as AgentConnection[])
     mockServices!.listConnections = reads
@@ -297,7 +297,7 @@ describe("Requests: a memory-access request from the person's own agent", () => 
     const during = reads.mock.calls.length
     expect(during).toBeGreaterThan(0)
     await later(10 * OWN_AGENT_REREAD_MS)
-    expect(reads.mock.calls.length).toBe(during)
+    expect(reads.mock.calls).toHaveLength(during)
   })
 
   it('CONTROL: a request already named by its binding is not read again', async () => {
