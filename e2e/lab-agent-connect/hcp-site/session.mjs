@@ -23,7 +23,7 @@
  * @module e2e/lab-agent-connect/hcp-site/session
  */
 import { spawn as nodeSpawn } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { answerTexts, plain, readHcpEvents, readHcpStdout } from "../lib/hcpCli.mjs";
 import { parseTerminalQr } from "./qr.mjs";
@@ -66,7 +66,13 @@ export function failureFrom(stderrText, exitCode, mode = "paste") {
  * address uses, and the site name the phone shows. `expiresIn`, when given, is how long the site asks to read, in
  * seconds (the CLI's `--expires-in`, 60 to 86400; the VTA's default without it): the phone's Approve says it ("For: 2
  * hours"). `purposeText` is the words the phone shows for its purpose (`--purpose-description`), and `fromSite` adds
- * the site marker (`--from-site`); a school sets both (school.mjs). `spawn`, `readFile` and `pollMs` are for tests.
+ * the site marker (`--from-site`); a school sets both (school.mjs). `spawn`, `readFile`, `writeFile` and `pollMs` are
+ * for tests.
+ *
+ * When the CLI exits, the visit keeps what it said in its home (run 1207-2117 lost a second school's stderr):
+ * `hcp-connect.stderr` (the whole text: the code, its QR and the CLI's words, nothing secret) and
+ * `hcp-connect.exit.json` (`{ code, signal, startedAt, exitedAt, granted, failure, argv, envNames }`: the command and the
+ * NAMES of its environment variables, never their values). The leg reads them (visitStopped, plan.mjs).
  */
 export function createSession({
   plugin,
@@ -80,6 +86,7 @@ export function createSession({
   questions = DEFAULT_QUESTIONS,
   spawn = nodeSpawn,
   readFile = readFileSync,
+  writeFile = writeFileSync,
   pollMs = 500,
   now = () => new Date(),
 }) {
@@ -110,6 +117,26 @@ export function createSession({
   let stdout = "";
   let timer = null;
   let queue = [];
+  let command = null;
+
+  /** The CLI's own record of this visit, beside its config (see createSession). Never throws: a write that fails is lost. */
+  const keepExit = (code, signal) => {
+    try {
+      writeFile(path.join(home, "hcp-connect.stderr"), stderr);
+      const exit = {
+        code: code ?? null,
+        signal: signal ?? null,
+        startedAt: state.startedAt,
+        exitedAt: now().toISOString(),
+        granted: Boolean(state.grant),
+        failure: state.failure,
+        ...command,
+      };
+      writeFile(path.join(home, "hcp-connect.exit.json"), `${JSON.stringify(exit, null, 2)}\n`);
+    } catch {
+      /* the visit goes on without its record */
+    }
+  };
 
   const askNext = () => {
     if (state.phase !== "approved" || state.asking || queue.length === 0 || !child) return;
@@ -198,6 +225,7 @@ export function createSession({
         .concat(expiresIn === undefined ? [] : ["--expires-in", String(expiresIn)])
         .concat(purposeText ? ["--purpose-description", purposeText] : [])
         .concat(fromSite ? ["--from-site"] : []);
+      command = { argv: [plugin, ...args], envNames: Object.keys(env).sort() };
       child = spawn(plugin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
       // Decoded as UTF-8 across reads: a QR block (█ ▀ ▄) is 3 bytes, and a read that ends inside one, added to a
       // string on its own, turns both halves into U+FFFD, so the drawing never parses and the page waits forever.
@@ -205,7 +233,7 @@ export function createSession({
       child.stderr.setEncoding("utf8");
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
-      child.on("exit", (code) => {
+      child.on("exit", (code, signal) => {
         update();
         clearInterval(timer);
         if (state.phase !== "ended" && !state.grant) {
@@ -215,6 +243,7 @@ export function createSession({
           state.phase = "ended";
           state.ended = { reason: "stopped", at: now().toISOString() };
         }
+        keepExit(code, signal);
         child = null;
       });
       timer = setInterval(update, pollMs);

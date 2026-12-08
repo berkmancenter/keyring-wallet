@@ -2,7 +2,7 @@
 // The HCP test site with a fake CLI (testing/fake-cli.mjs) in a temporary home folder: no network, no real state.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -619,4 +619,52 @@ test("a school's visit asks the CLI for its purpose words and the site marker", 
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+/** A one-scan visit whose CLI is `run`, in a home the test can read. */
+function recordedVisit(t, run) {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const s = createSession({
+    plugin: "vta-agent-memory",
+    mediatorDid: "did:example:test-mediator",
+    label: SITE_NAME,
+    home,
+    spawn: run,
+    pollMs: 20,
+  });
+  t.after(() => s.stop());
+  return { s, home, exit: () => JSON.parse(readFileSync(path.join(home, "hcp-connect.exit.json"), "utf8")) };
+}
+
+test("a visit keeps its CLI's stderr and exit record when the tool stops (run 1207-2117's lost Riverside stderr)", async (t) => {
+  // The tool stops at once with its own words, before any hcp event, as Riverside's did.
+  const { s, home, exit } = recordedVisit(t, (_cmd, _args, opts) =>
+    spawn(process.execPath, ["-e", "process.stderr.write('owner lock held elsewhere\\n'); process.exit(1)"], opts),
+  );
+  s.start();
+  await until(s, (x) => x.phase === "failed");
+  assert.equal(readFileSync(path.join(home, "hcp-connect.stderr"), "utf8"), "owner lock held elsewhere\n");
+  const e = exit();
+  assert.equal(e.code, 1);
+  assert.equal(e.granted, false);
+  assert.equal(e.failure.code, "stopped");
+  assert.deepEqual(e.argv.slice(0, 4), ["vta-agent-memory", "hcp", "connect", "--await-vta"]);
+  assert.ok(e.envNames.includes("HOME") && e.envNames.includes("VTI_SECURE_STORE"));
+  // CONTROL: the environment's names only, never a value: HOME's path and VTI_SECURE_STORE's "file" are absent.
+  const raw = readFileSync(path.join(home, "hcp-connect.exit.json"), "utf8");
+  assert.equal(raw.includes(home), false);
+  assert.equal(raw.includes('"file"'), false);
+});
+
+test("a visit the phone declined keeps its record as declined, not stopped", async (t) => {
+  const { s, exit } = recordedVisit(t, (_cmd, args, opts) =>
+    spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, FAKE_VTA_ANSWER: "no" } }),
+  );
+  s.start();
+  await until(s, (x) => x.phase === "failed");
+  const e = exit();
+  // CONTROL against the test above: exit 3 is said-no, which needs no capture.
+  assert.equal(e.code, EXIT_DECLINED);
+  assert.equal(e.failure.code, "declined");
 });

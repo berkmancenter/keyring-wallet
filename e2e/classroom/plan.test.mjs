@@ -32,6 +32,9 @@ import {
   suggestionCardsOf,
   openSuggestionCards,
   requestsLogLines,
+  profileNotesDrawn,
+  visitStopped,
+  withoutKeyLines,
   TEST_BUILD_VERSION,
   tutorNameTeacherSkip,
   versionOf,
@@ -1442,4 +1445,43 @@ test("requestsLogLines: #1763's lines from a logcat dump, from their prefix on, 
   assert.deepEqual(requestsLogLines(dump, 1), ["[TrustTasks:Requests] waiting request matched a binding (bindings held: 1)"]);
   // CONTROL: no such line, nothing.
   assert.deepEqual(requestsLogLines("12-07 I ReactNativeJS: [Nav] Requests"), []);
+});
+
+test("profileNotesDrawn: run 1207-2117's early read (no labels yet) is waited on; the drawn list is read", () => {
+  const two = ["Delete, I'm in 10th grade and I play violin in the school orchestra.", "Delete, My name is Sam Rivera."];
+  // Run 1207-2117: read 2 s after opening, before the list: nothing yet.
+  assert.equal(profileNotesDrawn([], false, 2), false);
+  assert.equal(profileNotesDrawn(two, true, 2), false);
+  assert.equal(profileNotesDrawn(two.slice(0, 1), false, 2), false);
+  // CONTROL: the list as the page source at the failure held it: drawn.
+  assert.equal(profileNotesDrawn(two, false, 2), true);
+  // A duplicate is still read (profileNotesOnceVerdict then fails it), not waited on forever.
+  assert.equal(profileNotesDrawn([...two, two[0]], false, 2), true);
+});
+
+test("visitStopped: the capture runs only for a tool that stopped before a grant", () => {
+  // Riverside in run 1207-2117: the tool exited 1 before any hcp event.
+  assert.equal(visitStopped({ code: 1, granted: false, failure: { code: "stopped" } }), true);
+  // CONTROLS: said no, no answer, a granted visit that later stopped, no exit file.
+  assert.equal(visitStopped({ code: 3, granted: false, failure: { code: "declined" } }), false);
+  assert.equal(visitStopped({ code: 4, granted: false, failure: { code: "no-answer" } }), false);
+  assert.equal(visitStopped({ code: 0, granted: true, failure: null }), false);
+  assert.equal(visitStopped(null), false);
+});
+
+test("withoutKeyLines: hcp status's own lines are kept; a line that names key material is withheld", () => {
+  const status = [
+    "{",
+    '  "vtaDid": "did:webvh:QmExample:dids.example.org:student-vta",',
+    '  "sessionKey": "hcp-owner-1877c6781088f858",',
+    '  "agentDid": "did:key:z6MkExampleOnlyNotARealKey000000000000000000000",',
+    "}",
+  ].join("\n");
+  // CONTROL: nothing in status output looks like a key, so all of it is kept.
+  assert.deepEqual(withoutKeyLines(status), { text: status, withheld: 0 });
+  const leaky = [status, '  "privateKeyMultibase": "z3u2abc"', '  "d": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A"', "-----BEGIN PRIVATE KEY-----"].join("\n");
+  const out = withoutKeyLines(leaky);
+  assert.equal(out.withheld, 3);
+  assert.equal(out.text.includes("z3u2abc") || out.text.includes("nWGxne") || out.text.includes("BEGIN"), false);
+  assert.equal(out.text.includes("hcp-owner-1877c6781088f858"), true);
 });

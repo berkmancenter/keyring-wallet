@@ -698,6 +698,40 @@ export function requestsLogLines(logcat, max = 4) {
 }
 
 /**
+ * Your profile has drawn its notes (profile-notes-once): no YourProfileNotesLoading on screen and at least `expected`
+ * Delete labels. Run 1207-2117 read the labels 2 s after opening the screen and found none, while the page source kept
+ * at the failure, moments later, held both notes once each: the read came before the list, so it is waited for.
+ */
+export function profileNotesDrawn(labels, loading, expected) {
+  return !loading && (labels ?? []).length >= expected;
+}
+
+/**
+ * A site visit that needs the HCP capture: its `hcp-connect.exit.json` (session.mjs) says the agent's tool stopped
+ * before any grant (failureFrom's "stopped"), as Riverside's did in run 1207-2117 while Lincoln's was still connected.
+ */
+export function visitStopped(exit) {
+  return Boolean(exit && !exit.granted && exit.failure?.code === "stopped");
+}
+
+/** Lines that look like key material: never kept in a capture (`hcp status` should print none; this checks). */
+const KEY_LINE = /(-----BEGIN|private[_ -]?key|secret|seed|mnemonic|"d"\s*:)/i;
+
+/**
+ * `text` with every line that looks like key material replaced by a marker, and how many were: a line naming a private
+ * key, secret, seed or mnemonic, a JWK's "d", or a PEM block. A key alone on a line, with no label, is not caught: this
+ * checks output that should hold none; it is not a scrubber.
+ */
+export function withoutKeyLines(text) {
+  let withheld = 0;
+  const out = String(text ?? "")
+    .split("\n")
+    .map((l) => (KEY_LINE.test(l) ? (withheld++, "[line withheld: it looks like key material]") : l))
+    .join("\n");
+  return { text: out, withheld };
+}
+
+/**
  * ux-requests-own-agent's `skip`, from what the stand-in's context_query got (fake-claude.mjs `profileTurn`'s log
  * lines, read by {@link turnLogOf}): a reason when no request can have reached the phone, else undefined (the row
  * judges Requests). Only `approval-needed` and `waiting` put a request at the VTA for the phone to list.

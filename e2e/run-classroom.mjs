@@ -81,7 +81,7 @@
  */
 import "./lib/cli-guard.js";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -142,6 +142,9 @@ import {
   ownAgentRequestVerdict,
   openSuggestionCards,
   requestsLogLines,
+  profileNotesDrawn,
+  visitStopped,
+  withoutKeyLines,
   ownPostVerdict,
   PAIR_FORCE_OFF,
   pairForceOn,
@@ -499,6 +502,15 @@ async function stopDaemon() {
 /** `serve` alone (no room-session): MCP initialize answered, and it runs the room turns in the background (#128). */
 async function startServe() {
   const mcp = startMcpServer({ command: E.TUTOR_BIN, args: ["serve"], env: tutorEnv(), timeoutMs: 60000 });
+  // As it goes, each line stamped (tutor-serve.stamped.stderr): a failure mid-run is in it before stopServe writes the
+  // whole text (run 1207-2117's capture, D3-LAB 5c).
+  const stamped = path.join(runDir, "tutor-serve.stamped.stderr");
+  let partial = "";
+  mcp.child?.stderr?.on("data", (d) => {
+    const lines = (partial + d).split("\n");
+    partial = lines.pop();
+    if (lines.length) appendFileSync(stamped, lines.map((l) => `${utc()} ${l}\n`).join(""));
+  });
   tutor.serve = mcp;
   notePid();
   const init = await mcp.initialize("classroom-gate");
@@ -512,6 +524,109 @@ async function stopServe() {
   }
   tutor.serve = null;
   notePid();
+}
+
+// ---------------------------------------------------------------- the HCP capture (a site's tool that stopped)
+
+/** The plugin the school sites run (gate/legs/classroom.sh start_site: HCP_SITE_PLUGIN, else TUTOR_BIN). */
+const SITE_PLUGIN = E.HCP_SITE_PLUGIN || E.TUTOR_BIN;
+/** Each site visit's home: `$LEG_DIR/sites/<port>/visit-*` (classroom.sh's HCP_SITE_HOME, server.mjs's mkdtemp). */
+function visitHomes() {
+  const base = path.join(runDir, "sites");
+  const out = [];
+  for (const port of existsSync(base) ? readdirSync(base) : [])
+    for (const v of readdirSync(path.join(base, port)).filter((n) => n.startsWith("visit-")))
+      out.push({ port, who: `site-${port}-${v}`, home: path.join(base, port, v) });
+  return out;
+}
+/** A visit's own exit record (session.mjs), or null while its tool runs. */
+const exitOf = (home) => {
+  try {
+    return JSON.parse(readFileSync(path.join(home, "hcp-connect.exit.json"), "utf8"));
+  } catch {
+    return null;
+  }
+};
+/** The environment session.mjs gives a visit's tool (HOME, XDG_CONFIG_HOME, VTI_SECURE_STORE, VTA_AGENT_MEMORY_CONFIG). */
+const visitEnv = (home) => ({
+  ...process.env,
+  HOME: home,
+  XDG_CONFIG_HOME: path.join(home, ".config"),
+  VTI_SECURE_STORE: "file",
+  VTA_AGENT_MEMORY_CONFIG: path.join(home, ".config", "vta-agent-memory", "config.json"),
+});
+const captured = new Set();
+
+/**
+ * For each visit whose tool stopped before a grant (visitStopped), once: into `$LEG_DIR/hcp-capture-<port>/`
+ * - `locks/`: every hcp-owner-*.lock from every visit home and from TUTOR_HOME, with `ls -la` times (`locks/ls.txt`);
+ * - `ps.txt`: pid, parent, start and command of every vta-agent-memory process;
+ * - `status-<who>.txt`: `hcp status` (local files only, contacts nothing) for each visit and for Tutor, every line that
+ *   looks like key material withheld (withoutKeyLines);
+ * - `commands.json`: each visit's command and its environment's NAMES (from its exit record), and serve's.
+ * Never throws; what could not be read is said in its file.
+ */
+function captureStoppedVisits() {
+  const homes = visitHomes();
+  for (const v of homes) {
+    const exit = exitOf(v.home);
+    if (!visitStopped(exit) || captured.has(v.home)) continue;
+    captured.add(v.home);
+    const dir = path.join(runDir, `hcp-capture-${v.port}`);
+    const keep = (name, text) => {
+      try {
+        writeFileSync(path.join(dir, name), text);
+      } catch {
+        /* lost */
+      }
+    };
+    try {
+      mkdirSync(path.join(dir, "locks"), { recursive: true });
+      const all = [...homes, { who: "tutor", home: E.TUTOR_HOME }];
+      const lockList = [];
+      for (const h of all) {
+        let found = [];
+        try {
+          found = execFileSync("find", [h.home, "-name", "hcp-owner-*.lock"], { encoding: "utf8" }).split("\n").filter(Boolean);
+        } catch {
+          /* none */
+        }
+        for (const f of found) {
+          copyFileSync(f, path.join(dir, "locks", `${h.who}--${path.basename(f)}`));
+          lockList.push(f);
+        }
+      }
+      keep("locks/ls.txt", lockList.length ? execFileSync("ls", ["-laT", ...lockList], { encoding: "utf8" }) : "no hcp-owner lock in any home\n");
+      let ps = "";
+      try {
+        ps = execFileSync("ps", ["-axo", "pid,ppid,lstart,command"], { encoding: "utf8" })
+          .split("\n")
+          .filter((l, i) => i === 0 || l.includes("vta-agent-memory"))
+          .join("\n");
+      } catch (err) {
+        ps = `ps failed: ${firstLine(err)}`;
+      }
+      keep("ps.txt", `${ps}\n`);
+      for (const h of all) {
+        let text;
+        try {
+          text = execFileSync(h.who === "tutor" ? E.TUTOR_BIN : SITE_PLUGIN, ["hcp", "status"], { env: h.who === "tutor" ? tutorEnv() : visitEnv(h.home), encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "pipe"] });
+        } catch (err) {
+          text = `hcp status failed: ${firstLine(err)}\n${err?.stdout ?? ""}${err?.stderr ?? ""}`;
+        }
+        const clean = withoutKeyLines(text);
+        keep(`status-${h.who}.txt`, `${clean.text}${clean.withheld ? `\n[${clean.withheld} line(s) withheld]\n` : ""}`);
+      }
+      const commands = {
+        visits: homes.map((h) => ({ who: h.who, argv: exitOf(h.home)?.argv ?? null, envNames: exitOf(h.home)?.envNames ?? null, running: !exitOf(h.home) })),
+        serve: { argv: [E.TUTOR_BIN, "serve"], envNames: Object.keys(tutorEnv()).sort() },
+      };
+      keep("commands.json", `${JSON.stringify(commands, null, 2)}\n`);
+      log(`HCP capture: ${v.who} stopped (exit ${exit.code ?? exit.signal}); kept in ${path.basename(dir)}/ (${lockList.length} lock(s))`);
+    } catch (err) {
+      log(`HCP capture for ${v.who} incomplete: ${firstLine(err)}`);
+    }
+  }
 }
 
 /**
@@ -953,14 +1068,23 @@ async function profileHas(phone, text, ms = 60000) {
   return null;
 }
 
-/** Every note's Delete label on Your profile ("<Delete>, <note text>"), opened if it is not. */
-async function profileLabels(phone) {
+/**
+ * Every note's Delete label on Your profile ("<Delete>, <note text>"), opened if it is not. Read once the list is
+ * drawn (profileNotesDrawn: no YourProfileNotesLoading and at least `expected` labels), for up to 20 s: run 1207-2117
+ * read 2 s after opening and found none while the list was still coming. After 20 s, what is there is returned.
+ */
+async function profileLabels(phone, expected = 0) {
   const d = phone.d;
   await openYourProfile(phone);
-  await sleep(2000);
-  const out = [];
-  for (const el of await d.$$(`android=new UiSelector().resourceId(${JSON.stringify(`${P}YourProfileNoteDelete`)})`)) out.push(((await el.getAttribute("content-desc").catch(() => "")) ?? "").trim());
-  return out;
+  const end = Date.now() + 20000;
+  let out = [];
+  for (;;) {
+    await sleep(1500);
+    out = [];
+    for (const el of await d.$$(`android=new UiSelector().resourceId(${JSON.stringify(`${P}YourProfileNoteDelete`)})`)) out.push(((await el.getAttribute("content-desc").catch(() => "")) ?? "").trim());
+    const loading = (await d.$$(`android=new UiSelector().resourceId(${JSON.stringify(`${P}YourProfileNotesLoading`)})`)).length > 0;
+    if (profileNotesDrawn(out, loading, expected) || Date.now() > end) return out;
+  }
 }
 
 /**
@@ -1246,6 +1370,8 @@ async function visitSchool(school, { via = "home" } = {}) {
   v.waiting = await waitSite(school.url, (s) => isWaiting(s) || isUnavailable(s), 180000);
   v.unavailable = isUnavailable(v.waiting.state);
   if (!isWaiting(v.waiting.state)) {
+    // While the other school's visit is still open: its locks and process are part of the evidence.
+    captureStoppedVisits();
     v.phoneEnd = (await said(d, "ConnectFailure")) ?? (await said(d, "HcpConnectEnd"));
     return v;
   }
@@ -1614,7 +1740,7 @@ async function main() {
       { skip: direct.skip },
     );
     // The guide's check: each note Tutor suggested listed exactly once, and nothing typed there by hand.
-    await row("profile-notes-once", async () => profileNotesOnceVerdict(await profileLabels(phones.student), RUN_NOTES));
+    await row("profile-notes-once", async () => profileNotesOnceVerdict(await profileLabels(phones.student, RUN_NOTES.length), RUN_NOTES));
     await stopDaemon();
 
     // The channel path (the guide's Claude Code session: serve and its channel, channelClient.mjs's stand-in host),
@@ -1681,6 +1807,8 @@ async function main() {
         } catch (err) {
           v.error = firstLine(err);
         } finally {
+          // Any visit whose tool stopped on another path (a throw, a later step) is still captured, once.
+          captureStoppedVisits();
           await cleanStart(phones.student).catch(() => undefined);
         }
       }
