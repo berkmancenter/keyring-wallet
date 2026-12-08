@@ -85,6 +85,7 @@
     "ToggleEnableLivePickup": ["src/screens/Developer.tsx"],
     "ToggleEnableOpenIdLinks": ["src/screens/Developer.tsx"],
     "ToggleEnableRoomNameWriting": ["src/screens/Developer.tsx"],
+    "ToggleEnableRoomReads": ["src/screens/Developer.tsx"],
     "ToggleEnableSharedConnect": ["src/screens/Developer.tsx"],
     "ToggleEnableSharedConnectInvite": ["src/screens/Developer.tsx"],
     "ToggleEnableStateCard": ["src/screens/Developer.tsx"],

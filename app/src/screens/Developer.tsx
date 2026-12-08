@@ -18,6 +18,7 @@ import {
   setD63PairingEnabled,
   setOpenIdLinksEnabled,
   setRoomNameWritingEnabled,
+  setRoomReadsEnabled,
   setTrustedApproversEnabled,
   setStateVerifiedApproversEnabled,
   setTrustTestStateEnabled,
@@ -136,6 +137,7 @@ const Developer: React.FC = () => {
   const [enableD63Pairing, setEnableD63Pairing] = useState(!!store.developer.enableD63Pairing)
   const [enableOpenIdLinks, setEnableOpenIdLinks] = useState(!!store.developer.enableOpenIdLinks)
   const [enableRoomNameWriting, setEnableRoomNameWriting] = useState(!!store.developer.enableRoomNameWriting)
+  const [enableRoomReads, setEnableRoomReads] = useState(!!store.developer.enableRoomReads)
   const [enableTrustedApprovers, setEnableTrustedApprovers] = useState(!!store.developer.enableTrustedApprovers)
   const [enableStateVerifiedApprovers, setEnableStateVerifiedApprovers] = useState(
     !!store.developer.enableStateVerifiedApprovers
@@ -561,6 +563,17 @@ const Developer: React.FC = () => {
     // Read when a room's own sheet opens: the next one offers a room name, no restart.
     setRoomNameWritingEnabled(next)
     setEnableRoomNameWriting(next)
+  }
+
+  const toggleEnableRoomReadsSwitch = () => {
+    const next = !enableRoomReads
+    dispatch({
+      type: BCDispatchAction.TOGGLE_ROOM_READS,
+      payload: [next],
+    })
+    // Read at each render of a room's info and an agent's entry: the next one drawn uses it, no restart.
+    setRoomReadsEnabled(next)
+    setEnableRoomReads(next)
   }
 
   const toggleEnableTrustedApproversSwitch = () => {
@@ -1333,6 +1346,22 @@ const Developer: React.FC = () => {
             ios_backgroundColor={ColorPalette.grayscale.lightGrey}
             onValueChange={toggleEnableRoomNameWritingSwitch}
             value={enableRoomNameWriting}
+          />
+        </SectionRow>
+        <SectionRow
+          title={t('Developer.EnableRoomReads')}
+          accessibilityLabel={t('Developer.EnableRoomReads')}
+          testID={testIdWithKey('ToggleEnableRoomReads')}
+          showRowSeparator
+          // The row toggles too, as the rows above (iOS hides the Switch from automation).
+          onPress={toggleEnableRoomReadsSwitch}
+        >
+          <Switch
+            trackColor={{ false: ColorPalette.grayscale.lightGrey, true: ColorPalette.brand.primaryDisabled }}
+            thumbColor={enableRoomReads ? ColorPalette.brand.primary : ColorPalette.grayscale.mediumGrey}
+            ios_backgroundColor={ColorPalette.grayscale.lightGrey}
+            onValueChange={toggleEnableRoomReadsSwitch}
+            value={enableRoomReads}
           />
         </SectionRow>
         {/* The linked agent views (plan §11 Q11) over example data, before any real link exists. */}

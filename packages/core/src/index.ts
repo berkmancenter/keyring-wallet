@@ -290,6 +290,9 @@ export { setHcpEnabled } from './modules/connected-agents/hcp/hcpFlag'
 export { isD63PairingEnabled, setD63PairingEnabled } from './modules/connected-agents/d63Flag'
 export { isOpenIdLinksEnabled, OPENID_LINKS_OFF, setOpenIdLinksEnabled } from './modules/openid/openIdLinksFlag'
 export { isRoomNameWritingOn, setRoomNameWritingEnabled } from './modules/rooms/roomNameWritingSwitch'
+// The room reads steps' switch, for the Developer screen's row and the start-up apply. Off by default; it reads on only
+// while the rooms tier is on.
+export { isRoomReadsEnabled, setRoomReadsEnabled } from './modules/connected-agents/roomReadsFlag'
 // P1's rooms switch, for the Developer screen's "Agents in rooms (P1)" row and the start-up apply (backlog 3, B3-Z).
 // In every build too, off by default; it reads on only while agent connect is on.
 export const setAgentRoomsEnabled = (enabled: boolean): void => setAgentRoomsFlag(enabled)

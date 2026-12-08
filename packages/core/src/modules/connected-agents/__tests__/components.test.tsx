@@ -282,6 +282,8 @@ describe('ConnectedAgents words', () => {
       'index.ts -> d63Flag',
       'index.ts -> hcp/hcpFlag',
       'index.ts -> hcp/hcpServed',
+      // The room reads steps' switch (roomReadsFlag.ts), exported for its Developer row: a switch, with no words.
+      'index.ts -> roomReadsFlag',
       // T1's add flow (backlog 3, Section B): fb's room hooks in, the views out; mounted by RoomInfo behind the switch.
       // Room reads R5a: the add flow's room list write, behind its own switch (roomReadsFlag.ts), which has no words.
       'modules/rooms/components/AddAgentFlow.tsx -> roomReadsFlag',
