@@ -46,7 +46,13 @@ import { DidDetails } from './DidDetails'
 import { localDateTime } from './localTime'
 import { isMemoryAccessRequest, memoryAccessLink } from './memoryAccessRequest'
 import { OtherAgentsRequests } from './OtherAgentsRequests'
-import { ownAgentLogLine, ownAgentNameOf, useOwnAgentRecords } from './ownAgentReaders'
+import {
+  awaitsOwnAgentBinding,
+  OWN_AGENT_REREAD_MS,
+  ownAgentLogLine,
+  ownAgentNameOf,
+  useOwnAgentRecords,
+} from './ownAgentReaders'
 import { type KeptReader, useLocalReaderNames } from './readerNames'
 import { RequestCard, requestHandle, shortTask } from './RequestCard'
 import { expiryWords, requestLine } from './requestWords'
@@ -259,7 +265,7 @@ const VtaRequests: React.FC = () => {
   // The names this phone kept for the keys that read the person's profile: a memory-access request's title.
   const readerNames = useLocalReaderNames()
   // The person's own agents, whose verified HCP bindings say which requester keys are theirs; undefined until read.
-  const ownRecords = useOwnAgentRecords()
+  const { records: ownRecords, reread: rereadOwnRecords } = useOwnAgentRecords()
   const ownAgentOf = (approval: VtiApproval): string | undefined =>
     ownRecords ? ownAgentNameOf(approval.requester, ownRecords, state.vtaDid, now) : undefined
   // The request a one-scan code brings is off this list while its own screen answers it; back when that ends.
@@ -311,15 +317,33 @@ const VtaRequests: React.FC = () => {
     linkRestored: state.linkRestored,
   })
 
-  // Once per waiting memory-access request while this screen is open, once the records are read: whether a binding matched it, and how many are
-  // held, so a run's log shows whether the phone stored one. No DID, key or name.
+  // When this screen first drew each waiting reader card: the agent's binding can arrive just after its first request,
+  // so while one drawn in the last minute matches none, the records are read again every few seconds and the row
+  // renames itself when the binding is stored (awaitsOwnAgentBinding).
+  const firstSeen = useRef(new Map<string, number>())
+  const waitingReaders = view.waiting.filter(drawnAsReaderCard).map((approval) => {
+    if (!firstSeen.current.has(approval.id)) firstSeen.current.set(approval.id, now)
+    return { requester: approval.requester, firstSeen: firstSeen.current.get(approval.id) as number }
+  })
+  const rereading = awaitsOwnAgentBinding(waitingReaders, ownRecords, state.vtaDid, now)
+  useEffect(() => {
+    if (!rereading) return
+    const timer = setInterval(() => void rereadOwnRecords(), OWN_AGENT_REREAD_MS)
+    return () => clearInterval(timer)
+  }, [rereading, rereadOwnRecords])
+
+  // Per waiting memory-access request while this screen is open, once the records are read, and again if that changes:
+  // whether a binding matched it, and how many are held, so a run's log shows whether and when the phone stored one.
+  // No DID, key or name.
   const loggedRequests = useRef(new Set<string>())
   useEffect(() => {
     if (!ownRecords || !agent) return
     for (const approval of view.waiting) {
-      if (!drawnAsReaderCard(approval) || loggedRequests.current.has(approval.id)) continue
-      loggedRequests.current.add(approval.id)
+      if (!drawnAsReaderCard(approval)) continue
       const matched = ownAgentNameOf(approval.requester, ownRecords, state.vtaDid, Date.now()) !== undefined
+      const key = `${approval.id}:${matched}`
+      if (loggedRequests.current.has(key)) continue
+      loggedRequests.current.add(key)
       agent.config?.logger?.info?.(ownAgentLogLine(matched, ownRecords))
     }
   }, [ownRecords, agent, view.waiting, state.vtaDid])
