@@ -33,6 +33,8 @@ import { Agent } from '@credo-ts/core'
 import { DidCommMediatorPickupStrategy } from '@credo-ts/didcomm'
 import { AppStateStatus } from 'react-native'
 
+import { stopEveryPickupBoost } from './pickupWindows'
+
 export const LIVE_CHECK_INTERVAL_MS = 60_000
 export const LIVE_CHECK_TIMEOUT_MS = 5_000
 
@@ -110,6 +112,9 @@ export const createLivePickup = ({
   const recipient = agent.modules.didcomm.mediationRecipient
   let timer: ReturnType<typeof setInterval> | undefined
   let checking: Promise<boolean> | undefined
+  // Set by pause, cleared by start. A check already running when pickup is paused (a wallet import stops it, or the
+  // app goes to the background) can still fail afterwards, and its restart must not start live pickup again.
+  let stopped = false
 
   const disarm = () => {
     if (timer) disarmTimer(timer)
@@ -120,10 +125,16 @@ export const createLivePickup = ({
     // A stop first: credo starts one reconnect monitor per live start, and only
     // a stop ends it (guarded by mediatorPickupStrategy.guard.test.ts).
     await recipient.stopMessagePickup()
+    // Paused while that stop ran: stay stopped.
+    if (stopped) return
     await recipient.initiateMessagePickup(undefined, DidCommMediatorPickupStrategy.PickUpV2LiveMode)
   }
 
   const restart = async (why: string) => {
+    if (stopped) {
+      logger.info(`Live message pickup is paused; not restarting (${why})`)
+      return
+    }
     const closed = closeSockets()
     logger.warn(`Live message pickup restarting (${why}); closed ${closed} socket(s)`)
     try {
@@ -164,6 +175,7 @@ export const createLivePickup = ({
 
   return {
     start: async () => {
+      stopped = false
       // A socket left from before (a suspended app, a switch from polling) may
       // be dead and would be reused; start on a fresh one.
       closeSockets()
@@ -177,6 +189,7 @@ export const createLivePickup = ({
     },
     check,
     pause: async () => {
+      stopped = true
       disarm()
       await recipient.stopMessagePickup()
       // Close the socket so the mediator queues instead of pushing into a
@@ -207,6 +220,12 @@ export const disarmLivePickup = (): void => current?.pickup.disarm()
 // Set when ActivityProvider handles a trip to the background; taken by the
 // app's own handler on the return (appRestartsPickupOnReturn).
 let activitySawBackground = false
+/** Set once a wallet import has stopped pickup in this run of the app (onWalletReplace). */
+let walletReplaced = false
+/** For tests: a run of the app in which no wallet import has begun. */
+export const forgetWalletReplacedForPickup = (): void => {
+  walletReplaced = false
+}
 
 /**
  * Whether the app's own foreground handler (useBCAgentSetup) restarts pickup
@@ -224,6 +243,8 @@ let activitySawBackground = false
  *   inactive→active flip (a Face ID sheet, Control Center) suspends nothing.
  */
 export const appRestartsPickupOnReturn = (from: AppStateStatus, to: AppStateStatus): boolean => {
+  // A wallet import has begun in this run of the app: nothing restarts pickup until the app is started again.
+  if (walletReplaced) return false
   if (from !== 'background' || (to !== 'active' && to !== 'inactive')) return false
   const owned = activitySawBackground
   activitySawBackground = false
@@ -247,5 +268,16 @@ export const appMessagePickupLifecycle = (
     if (isLivePickupEnabled()) await livePickupFor(agent, logger).pause()
     else await defaultMessagePickupLifecycle.onBackground(agent)
   },
-  onForeground: (agent) => restartOnReturn(agent),
+  onForeground: async (agent) => {
+    if (walletReplaced) return
+    await restartOnReturn(agent)
+  },
+  // A wallet import, before the agent is shut down: the 1 s windows first (the app's own timers, which the agent's
+  // shutdown does not stop), then live or polling pickup, and no return to the foreground restarts any of it.
+  onWalletReplace: async (agent) => {
+    walletReplaced = true
+    stopEveryPickupBoost()
+    if (isLivePickupEnabled()) await livePickupFor(agent, logger).pause()
+    else await defaultMessagePickupLifecycle.onWalletReplace?.(agent)
+  },
 })
