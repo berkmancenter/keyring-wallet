@@ -33,6 +33,7 @@ import { isAgentRoomsEnabled } from '../../modules/connected-agents/agentRoomsFl
 import { answersOthersOffered } from '../../modules/connected-agents/answersOthers'
 import { useHoldsAgentCode } from '../../modules/connected-agents/agentCodeHooks'
 import { useHcpLane, useHcpPullRecheck } from '../../modules/connected-agents/hcp/useHcpLane'
+import { useManagementClient } from '../../modules/connected-agents/hcp/useManagementClient'
 import YourProfileRow from '../../modules/connected-agents/components/YourProfileRow'
 import AgentListView, { type FirstTimeAgents } from '../../modules/connected-agents/screens/AgentListView'
 import SheetKeyboardLift from '../../modules/trust-tasks/components/SheetKeyboardLift'
@@ -392,6 +393,8 @@ const HcpLaneList: React.FC<AiAgentsScreenProps> = (props) => {
   const { agent } = useAppAgent()
   useEffect(() => openWaitingVtaAsk(agent), [agent])
   const pairCommand = usePairCommand()
+  // Asks for the Management Client once per VTA; nothing is sent by it and nothing is drawn from it here (the card on Your profile offers naming this phone).
+  useManagementClient()
   const [scanning, setScanning] = useState(false)
   useHoldsAgentCode(scanning)
   const scanNotice = useScanNotice(() => setScanning(false), navigation)

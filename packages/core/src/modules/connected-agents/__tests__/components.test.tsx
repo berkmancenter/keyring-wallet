@@ -478,6 +478,7 @@ describe('ConnectedAgents words', () => {
       'screens/agents/AiAgentsScreen.tsx -> components/agentStyle',
       // HCP only where the VTA serves it (Alberto, 2026-12-02): the tab asks the lane, not the flag.
       'screens/agents/AiAgentsScreen.tsx -> hcp/useHcpLane',
+      'screens/agents/AiAgentsScreen.tsx -> hcp/useManagementClient',
       // The filled-in pairing command on the connect form and the scan view's paste step, a stopgap until D63
       // (Alberto 12-02): the screens read it with usePairCommand for the row's Share. TODO(D63): remove.
       'screens/agents/AiAgentsScreen.tsx -> pairCommand',
@@ -553,12 +554,15 @@ describe('ConnectedAgents words', () => {
       // agents. The readers' rows say whether each was made through the VTA linked now.
       'screens/agents/YourProfileScreen.tsx -> ConnectedAgentsProvider',
       'screens/agents/YourProfileScreen.tsx -> agentCodeHooks',
+      'screens/agents/YourProfileScreen.tsx -> components/ManagementClientCard',
       'screens/agents/YourProfileScreen.tsx -> components/MemoryAccessRow',
       'screens/agents/YourProfileScreen.tsx -> hcp/hooks',
+      'screens/agents/YourProfileScreen.tsx -> hcp/managementClient',
       'screens/agents/YourProfileScreen.tsx -> hcp/screens/HcpRevokeSheet',
       'screens/agents/YourProfileScreen.tsx -> hcp/screens/useHcpCopy',
       'screens/agents/YourProfileScreen.tsx -> hcp/status',
       'screens/agents/YourProfileScreen.tsx -> hcp/types',
+      'screens/agents/YourProfileScreen.tsx -> hcp/useManagementClient',
       // An AI agent's own grant, which its signed binding joins to it (`isJoinedToAgent`), is shown on that agent's row
       // and details, not listed again as a reader. The agent-connect records are read, never written.
       'screens/agents/YourProfileScreen.tsx -> linked/rows',
