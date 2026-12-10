@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trusttasks.org/spec/hcp/management-client/get/0.1",
+  "title": "HCP — Get Management Client — payload",
+  "description": "An administrator of an HCP Provider asks which Management Client keys the provider accepts for the person, which is primary and receives grant requests, which keys left the list, and whether a request could reach it now. The request names nothing. HCP defines no such operation; this is a carriage rule of the hcp/* family (questions 74, 82 and 83). The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework — SPEC §6.3. Every maxLength and maxItems in this schema is a Trust Tasks framework bound (SPEC §7.3 item 19), not an HCP requirement.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "ext": {
+      "$ref": "../../../../_framework/0.2/framework.schema.json#/$defs/Ext",
+      "description": "The framework's extension member (SPEC §4.5.1). The request names nothing else: the provider answers about itself."
+    }
+  },
+  "$defs": {
+    "Sighting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transport", "lastSeenAt"],
+      "description": "When the provider last received a document from the primary over one transport binding, with the sender authenticated by the binding or by a verified proof.",
+      "properties": {
+        "transport": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "description": "The transport binding's identifier, as the framework's bindings name them, such as `tsp`, `didcomm` or `http`."
+        },
+        "lastSeenAt": {
+          "$ref": "../../../_shared/0.1/common.schema.json#/$defs/Instant",
+          "description": "When the provider last received an authenticated document from the Management Client over this binding. The provider MAY coarsen it, and never reports one later than the real sighting."
+        }
+      }
+    },
+    "Response": {
+      "$anchor": "response",
+      "title": "HCP — Get Management Client — response payload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["managementClient", "keys", "maxKeys", "removalDelaySeconds", "maxPendingRemovals", "pendingRemovals", "formerKeys", "source", "hcpServed", "reachable", "readiness"],
+      "description": "The Management Client in effect, where the choice comes from, and whether a grant request could reach it now. Failures use trust-task-error, not this shape.",
+      "properties": {
+        "managementClient": {
+          "description": "The DID of the primary of the Management Client in effect, to which the provider puts grant requests, or null where there is none.",
+          "anyOf": [{ "$ref": "../../../_shared/0.2/management-client-key.schema.json#/$defs/Did" }, { "type": "null" }]
+        },
+        "keys": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "../../../_shared/0.2/management-client-key.schema.json#/$defs/ManagementClientKey" },
+          "description": "The Management Client keys in effect, in order, each with when it was added and by whom; managementClient is one of them. One key, with addedAt and addedBy null, where the source is `config` or `soleAdmin`. Empty where the source is `none`. The maxItems is the most any provider accepts."
+        },
+        "maxKeys": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "The most keys the provider accepts on the list."
+        },
+        "removalDelaySeconds": {
+          "type": "integer",
+          "minimum": 3600,
+          "maximum": 604800,
+          "description": "How long a removal of another key, or a compromise mark on a former key, waits before it takes effect: at least one hour, at most seven days, 86400 unless the provider is configured otherwise."
+        },
+        "maxPendingRemovals": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "The most removals the provider holds pending at once."
+        },
+        "pendingRemovals": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "../../../_shared/0.2/management-client-key.schema.json#/$defs/PendingRemoval" },
+          "description": "The removals pending now, soonest effectiveAt first, each with its target, requester, requestedAt, effectiveAt and any compromise mark. A target stays listed and acts fully for the person until its removal takes effect. Empty where none is pending. The maxItems is the most any provider accepts."
+        },
+        "formerKeys": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "../../../_shared/0.2/management-client-key.schema.json#/$defs/FormerManagementClientKey" },
+          "description": "The key history's closed records: keys that were on the list and left it, most recent `until` first, at most the 64 most recent. Each says when it was on the list, who removed it, and whether it is marked compromised. A write a key made while listed is the person's unless the key is marked compromised from before the write. Empty where none has left. The maxItems is a framework bound."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["config", "store", "soleAdmin", "none"],
+          "description": "Where the value comes from. `config`: the provider's own configuration, which wins over any value set. `store`: set through hcp/management-client/set. `soleAdmin`: none set, and it is the only administrator unrestricted in scope. `none`: there is none, and `managementClient` is null."
+        },
+        "hcpServed": {
+          "type": "boolean",
+          "description": "Whether the provider serves hcp/grants/request at all."
+        },
+        "reachable": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/Sighting" },
+          "description": "One sighting per transport binding the provider has seen the primary on, most recent first, each binding at most once. Empty where there is none or it has not been seen. The maxItems is a framework bound."
+        },
+        "readiness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ready", "reason"],
+          "description": "Whether a grant request could be put to the Management Client now, and why.",
+          "properties": {
+            "ready": {
+              "type": "boolean",
+              "description": "true for `ready` and `notSeen`: the provider puts a grant request to the Management Client. false otherwise: hcp/grants/request is refused or not served."
+            },
+            "reason": {
+              "type": "string",
+              "enum": ["ready", "notServed", "noCandidate", "ambiguous", "notSeen"],
+              "description": "`ready`: served, a Management Client in effect, and seen. `notServed`: hcpServed is false. `noCandidate`: no administrator unrestricted in scope. `ambiguous`: several candidates, none set. `notSeen`: in effect but not seen, so a request may wait until it next connects."
+            }
+          }
+        }
+      }
+    }
+  }
+}
