@@ -190,3 +190,12 @@ export function p1RoomFile({ roomId, hostDid, hostUrl, ownerPersonaDid, ownerPer
   if (ownerPersonaDid === memberPersonaDid) throw new Error("the owner's and the second member's personas are one DID");
   return room;
 }
+
+/**
+ * A refusal that only says "try again in a moment": the VTC answers HTTP before its messaging link to its VTA is up, and
+ * `vtc/rooms/community/create` then fails `422 keyHolderUnavailable` ("the community's VTA could not be reached: VTC
+ * messaging is not running yet"). Nothing else is retried: a refusal for any other reason is the answer.
+ */
+export function messagingNotRunningYet(answer) {
+  return Boolean(answer) && answer.ok === false && answer.status === 422 && typeof answer.code === "string" && /(^|:)keyHolderUnavailable$/.test(answer.code) && /messaging is not running yet/i.test(answer.message ?? "");
+}

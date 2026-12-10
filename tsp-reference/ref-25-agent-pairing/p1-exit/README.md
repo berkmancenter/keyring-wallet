@@ -75,19 +75,20 @@ Misuse is refused with exit 2, as in the P0 run: a valued flag with no value, a 
 | Row | What it shows | Plan |
 |---|---|---|
 | `connect` | The owner grants the agent a 4-hour entry for one memory; the agent signs in, registers as an AI agent and writes its memory | §7.17, as §7.12 |
-| `add` | One `acl/update` adds `room-present`, the persona's context and its signing key (keys listed as exactly the room file's `ownerPersonaKeyId`, as Keyring's add lists the persona's key) to the entry, never `room-open`, and changes nothing else; the agent then signs in again, since a VTA session keeps the contexts it was issued with; the agent is refused `rooms/keys/act` (`permissionDenied`) | §3.6 step 2; the Overview's P1 row |
+| `add` | One `acl/update` adds `room-present`, the persona's context and its signing key (keys listed as exactly the room file's `ownerPersonaKeyId`, as Keyring's add lists the persona's key) to the entry, never `room-open`, and changes nothing else; the agent then signs in again, since a VTA session keeps the contexts it was issued with; the agent is refused `rooms/keys/act` (`permissionDenied`, or `issuerNotPrincipal` as VTA 0.100 answers it) | §3.6 step 2; the Overview's P1 row |
 | `read` | The agent mints a `read` leaf (`rooms/keys/present`) of at most 4 hours, lists the room at its host and gets the owner's record; the host names the owner's persona as its author | §3.6 (D53) |
 | `write` | The agent writes with a `write` leaf; the owner reads it back with the agent as its author; a put with the read leaf is refused | §3.6 (D52) |
 | `mention-owner` | The owner writes `@<handle>`; the agent finds it, its author is the owner's persona (the owner gate's input, D54), and its reply is recorded `inReplyTo` the mention, by the agent | §3.6 Mentions |
 | `mention-member` | The member writes `@<handle>`; its author is the member, not the owner, and the fixed reply (the English of `vectors/others-reply.json`) is recorded `inReplyTo` it, by the agent, with no handle and no `mentions` | §3.13 |
 | `member-list` | The room's member list (`vtc/rooms/community/members/list`) holds the owner's and the member's personas and never the agent, and the room's records name the agent as an author (what Keyring's Agents section reads) | §3.6 The member list |
-| `revoke` | Two fresh leaves are minted, then Revoke by `deviceId`: the entry and the device go, and the agent's next `present`, memory read and sign-in are refused | §3.9 step 1 |
+| `revoke` | Two fresh leaves are minted, then Revoke by `deviceId`: the entry and the device go, and the agent's next `present`, memory read and sign-in are refused (the first two may be an http 401: VTA 0.100 ends the revoked agent's session) | §3.9 step 1 |
 | `tail` | Only with `--tail`. The leaves minted before Revoke are probed at the host (a list with the read leaf, a put with the write leaf) every interval until past their expiry and two minutes' grace. Judged: a leaf that states no expiry, or one of more than 4 hours, fails; past the expiry the host refuses both. A leaf the host stops serving earlier passes, and the evidence says so (`refusedBeforeItsExpiry`). Every probe is in `result.json` | §3.9; the Overview's P1 row on a minted leaf |
 | `hcp-*` (5 rows) | The HCP rows of §7.17: **NOT RUN, pending VTI V1** (A7, H0 with A10, H1), never faked | §7.17 HCP rows; §7.29 |
 
 What a refusal is, and what each row accepts, is the P0 run's: a Trust Task error document with a code, on a 4xx; a
 rate limit, a timeout, a 401, 404 or 408, a 5xx and no answer are not refusals. Where the rung recorded a code the row
-names it (`permissionDenied` for `act`, `purposeNotGranted` or `permissionDenied` for the memory read after Revoke);
+names it (`permissionDenied` or `issuerNotPrincipal` for `act`, `purposeNotGranted` or `permissionDenied` for the memory read after Revoke);
+after a Revoke an http 401 on the present and the memory read is accepted too, as the session the revoke ended, and only there: the row also needs the entry and the device gone and the sign-in refused, so a session that still works fails it;
 where it recorded none (a `present` after Revoke, a host's refusal of a leaf) the row takes a refusal of access. A list
 that does not answer fails the row; it is never read as an empty list.
 

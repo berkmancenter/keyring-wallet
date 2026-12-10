@@ -285,14 +285,13 @@ starts two cloudflared quick tunnels, then the mediator (its `did:webvh` at its 
 `MEDIATOR_CORS_ALLOW_ORIGIN=https://<that host>`: React Native's socket sends that Origin and the mediator refuses an
 unlisted one), then the VTA with an `[hcp]` section (Management Client: the stack's admin, a fresh `did:key`; a Client
 Operator for the consent checklist), and seeds "Prefers a window seat" as a person-declared entry
-(`hcp/entries/create/0.1`). `grant <did>` (`acl/grant/0.3`) and `manage phone` (`acl/list/0.4`, then the VTA's config
+(`hcp/entries/create/0.1`, after the admin has created the context `general` and set it as the HCP context source with `hcp/context-sources/set/0.1`: from VTA 0.98 an entry write with no context source is refused as a bare `permissionDenied`). The VTA container runs with `VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND=1` (dev only: the lab's seed is a plaintext file, which VTA 0.100's hardened mode otherwise refuses). `grant <did>` (`acl/grant/0.3`) and `manage phone` (`acl/list/0.4`, then the VTA's config
 and a restart) are the stack's other commands; its admin signs in with ref-25's client. Each command reads its settings
 from the environment run.mjs gives it (`stack.mjs`'s header lists them), so it can also be run by hand.
 
 The pins are in `lab.config.json`'s `hcp` block: the VTA and mediator images by tag and image id
-(`docker image inspect`), how each image was built (the VTA: VTI release tag `vta-service-v0.95.0` (`2c5ecbc1`; was `5175314c`, the first commit that served A7's
-`hcp/directives/set`, with the features
-`setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp`, and the exact `docker build`, in `hcp.vta.build`), and the
+(`docker image inspect`), how each image was built (the VTA: VTI release tag `vta-service-v0.100.0` (`0faeda7d`; was `2c5ecbc1`, v0.95.0), the starter's published image, with the features
+`setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp`, and where it comes from, in `hcp.vta.build`), and the
 CLI's sha256. The base pins do not move for it. A mismatch refuses the run; nothing is pulled, built or moved by it.
 
 **Why quick tunnels, not `adb reverse`.** Keyring resolves the VTA by its `did:webvh`, whose host is in the DID, over
@@ -364,10 +363,10 @@ Step 7.29's work package D5, the image and lab for rooms: with `LAB_HCP_ROOMS=1`
 runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `hcp`) and rooms (the same VTA's
 `rooms/keys/*`, and the VTC as the room host and community).
 
-- **The image.** `hcp.vtc` in `lab.config.json`: `vtc:2c5ecbc1`, pinned by image id, built from the VTA's own VTI commit
+- **The image.** `hcp.vtc` in `lab.config.json`: `vtc:0faeda7d` (vtc-service 0.47.0, the starter's published image), pinned by image id, built from the VTA's own VTI commit
   (a check refuses a VTC from another commit, so the room host and the VTA that mints room presentations speak the same
   `rooms/*` versions). Its Dockerfile is `hcp/vtc.Dockerfile`, openvti-starter's `docker/vtc.Dockerfile` byte for byte
-  (its sha256 is the pin's and the image's label; a test checks it). The lab does not run openvti-starter.
+  (its sha256 is the pin's and the image's label; a test checks it). The lab does not build or run openvti-starter: the VTA and VTC images are the ones it published (pulled by digest into the local Docker, `npm run images:pull` there).
 - **The stack.** `stack.mjs up` starts a third quick tunnel and, after the VTA and the seed, creates the VTC's context
   `vtc` at the VTA, starts the VTC (compose profile `rooms`, its own network namespace, so `manage` restarting the VTA
   does not take it down), gives the VTC's setup `did:key` a one-hour hand-off grant on that context, and waits for the
@@ -380,7 +379,7 @@ runs the VTC that hosts the lab's rooms, so one stack serves HCP (the VTA with `
   makes a persona key in `room-owner` and in `room-member` and the second member's client (role `admin`, acting in `room-member` only: from VTI `5175314c` `rooms/keys/act` refuses any narrower role as a delegate),
   redeems the step-up approver invite the entrypoint minted offline (`vtc admin enrol-approver`, with a fresh approver
   `did:key`), admits both personas, creates a community-owned open room and offers it to both (each answering the
-  step-up, which `single_admin_mode` does not waive), and has each persona accept through `rooms/keys/act`. Accepting
+  step-up, which `single_admin_mode` does not waive), and has each persona accept through `rooms/keys/act`. The VTC answers HTTP before its messaging link to the VTA is up, so `community/create` that gets `422 keyHolderUnavailable` ("VTC messaging is not running yet") is asked again every 10 s for up to 3 minutes, and the step fails with the last error if it never succeeds. Accepting
   stores nothing at the VTA, so the step lists each persona's offer again and stores the room's membership and authority
   credentials into the persona's context (`vault/credentials/receive`, as the lab admin): without them the VTA finds no
   member to act or present as (`issuerNotPrincipal`, or `taskFailed` not found). It writes

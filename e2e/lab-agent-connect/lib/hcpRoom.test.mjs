@@ -22,6 +22,7 @@ import {
   p1RoomFile,
   parseApproverInvite,
   receivePayload,
+  messagingNotRunningYet,
   roomIdOfCreated,
   stepUpRequestOf,
   vtcRoomsEntry,
@@ -173,4 +174,15 @@ test("p1RoomFile: what p1-exit's readRoomFile accepts, the member seed inside th
 test("ROOM_ASSUMPTIONS: each unconfirmed shape is written down", () => {
   assert.ok(ROOM_ASSUMPTIONS.length >= 8);
   for (const a of ROOM_ASSUMPTIONS) assert.equal(typeof a, "string");
+});
+
+test("messagingNotRunningYet: only the VTC's 422 keyHolderUnavailable 'messaging is not running yet' is retried", () => {
+  const msg = "the community's VTA could not be reached: VTC messaging is not running yet";
+  assert.equal(messagingNotRunningYet({ ok: false, status: 422, code: "vtc/rooms/community/create:keyHolderUnavailable", message: msg }), true);
+  assert.equal(messagingNotRunningYet({ ok: false, status: 422, code: "keyHolderUnavailable", message: msg }), true);
+  assert.equal(messagingNotRunningYet({ ok: false, status: 422, code: "vtc/rooms/community/create:keyHolderUnavailable", message: "the key holder refused" }), false);
+  assert.equal(messagingNotRunningYet({ ok: false, status: 403, code: "permissionDenied", message: msg }), false);
+  assert.equal(messagingNotRunningYet({ ok: false, status: 500, code: "keyHolderUnavailable", message: msg }), false);
+  assert.equal(messagingNotRunningYet({ ok: true, status: 200, payload: {} }), false);
+  assert.equal(messagingNotRunningYet(undefined), false);
 });
