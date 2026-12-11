@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,6 +91,15 @@ const ALLOWED = {
   "policy/activate/0.1": ["contextId", "ext", "id", "purpose"],
   "policy/active/0.1": ["contextId", "ext", "purpose"],
   "policy/get/0.1": ["ext", "id"],
+  "vtc/rooms/community/create/0.5": ["description", "ext", "label", "reason", "retentionDays", "retentionPolicy", "signalDelay", "tags", "visibility"],
+  // vtc-service-v0.41.0 admin-ui/openapi.json VtcRoomsCommunityCreateV0_6Payload.
+  "vtc/rooms/community/create/0.6": ["description", "ext", "label", "reason", "recordMembers", "retentionDays", "retentionPolicy", "signalDelay", "storageConfig", "tags", "visibility"],
+  "vtc/rooms/community/members/add/0.2": ["actions", "ext", "member", "reason", "roomId", "validUntil"],
+  "vtc/rooms/community/members/remove/0.2": ["ext", "member", "reason", "roomId"],
+  "vtc/rooms/community/remove/0.1": ["ext", "graceDays", "reason", "roomId"],
+  "vtc/rooms/community/archive/0.1": ["access", "ext", "reason", "roomId"],
+  "auth/step-up/approver/redeem/start/0.1": ["claimCode", "ext", "token"],
+  "auth/step-up/approver/redeem/finish/0.1": ["approverDid", "enrollmentId", "ext", "label", "statement"],
 };
 
 /**
@@ -467,6 +476,268 @@ test("a removed route answered with HTML is a refusal, not JSON the caller mis-p
     const r = await run(vtc.base, "whoami");
     assert.notEqual(r.code, 0);
     assert.match(r.stderr, /answered HTML|not JSON/);
+  } finally {
+    await vtc.close();
+  }
+});
+
+/** run() with extra environment (the step-up approver). */
+function runEnv(env, base, ...args) {
+  return new Promise((ok) => {
+    execFile("node", [CLI, base, VTC_DID, CRED, ...args], { encoding: "utf8", env: { ...process.env, ...env } }, (err, stdout, stderr) =>
+      ok({ code: err ? err.code : 0, stdout, stderr })
+    );
+  });
+}
+
+test("room-create, room-member-add (curate: a room's curator), room-member-remove, room-remove: signed, payloads per their schemas", async () => {
+  const ROOM = "did:webvh:QmRoom:rooms.example";
+  const MEMBER = "did:key:z6MkMemberMemberMemberMemberMemberMemberMemberMember";
+  const vtc = await fakeVtc({
+    tasks: {
+      "vtc/rooms/community/create/0.5": [200, { room: { room: { roomId: ROOM } }, roomProfile: "written" }],
+      "vtc/rooms/community/members/add/0.2": [200, { roomId: ROOM, member: MEMBER, state: "offered" }],
+      "vtc/rooms/community/members/remove/0.2": [200, { roomId: ROOM, member: MEMBER, removed: true }],
+      "vtc/rooms/community/remove/0.1": [200, { roomId: ROOM, status: "removalScheduled" }],
+    },
+  });
+  try {
+    const created = await run(vtc.base, "room-create", "Class 12-06", "open");
+    assert.equal(created.code, 0, created.stderr);
+    assert.equal(vettingParse(created.stdout.slice(created.stdout.indexOf("->"))).room.room.roomId, ROOM);
+    const added = await run(vtc.base, "room-member-add", ROOM, MEMBER, "read,write,curate", "7");
+    assert.equal(statusOf(added.stdout), "200", added.stdout + added.stderr);
+    await run(vtc.base, "room-member-remove", ROOM, MEMBER, "gate", "cleanup");
+    await run(vtc.base, "room-remove", ROOM, "0");
+    const docs = signedDocs(vtc.seen);
+    assert.deepEqual(docs[0], { short: "vtc/rooms/community/create/0.5", payload: { label: "Class 12-06", visibility: "open", reason: "ref-20: a room the community owns" } });
+    assert.equal(docs[1].short, "vtc/rooms/community/members/add/0.2");
+    assert.deepEqual(docs[1].payload.actions, ["read", "write", "curate"]);
+    assert.match(docs[1].payload.validUntil, WIRE_SECONDS);
+    const days = (Date.parse(docs[1].payload.validUntil) - Date.now()) / 86_400_000;
+    assert.ok(days > 6.9 && days <= 7, `valid for 7 days (${days})`);
+    assert.deepEqual(docs[2], { short: "vtc/rooms/community/members/remove/0.2", payload: { roomId: ROOM, member: MEMBER, reason: "gate cleanup" } });
+    assert.deepEqual(docs[3], { short: "vtc/rooms/community/remove/0.1", payload: { roomId: ROOM, graceDays: 0, reason: "ref-20: removed by the community's admin" } });
+  } finally {
+    await vtc.close();
+  }
+  // CONTROL: actions outside read/write/curate (admin is the community's own), or none, are refused before anything is sent.
+  const none = await fakeVtc();
+  try {
+    for (const bad of ["read,admin", "", "read,read"]) {
+      const r = await run(none.base, "room-member-add", "did:webvh:QmRoom:x", "did:key:z6MkX", bad);
+      assert.equal(r.code, 1, `"${bad}"`);
+      assert.match(r.stderr, /room actions are a comma list/);
+    }
+    assert.equal(none.seen.length, 0);
+  } finally {
+    await none.close();
+  }
+});
+
+test("room-create --record-members: create/0.6 with the profile's record members; without the flag create/0.5 as before", async () => {
+  const ROOM = "did:webvh:QmRoom:rooms.example";
+  const vtc = await fakeVtc({
+    tasks: {
+      "vtc/rooms/community/create/0.5": [200, { room: { room: { roomId: ROOM } }, roomProfile: "written" }],
+      "vtc/rooms/community/create/0.6": (doc) => [200, { room: { room: { roomId: ROOM } }, roomProfile: "written", signalDelay: "randomised", recordMembers: doc.payload.recordMembers }],
+    },
+  });
+  try {
+    const named = await run(vtc.base, "room-create", "--record-members", "kind,inReplyTo,writtenAt,memberProfile", "Class 12-06", "open", "classroom", "gate");
+    assert.equal(named.code, 0, named.stderr);
+    assert.match(named.stdout, /trust-task vtc\/rooms\/community\/create\/0\.6 -> 200/, "the label names the task sent");
+    const eq = await run(vtc.base, "room-create", "--record-members=kind,memberProfile", "Class B");
+    assert.equal(eq.code, 0, eq.stderr);
+    // CONTROL: no flag is the old call, byte for byte: create/0.5, no recordMembers.
+    const plain = await run(vtc.base, "room-create", "Class C", "open");
+    assert.equal(plain.code, 0, plain.stderr);
+    assert.match(plain.stdout, /trust-task vtc\/rooms\/community\/create\/0\.5 -> 200/);
+    const docs = signedDocs(vtc.seen);
+    assert.deepEqual(docs[0], {
+      short: "vtc/rooms/community/create/0.6",
+      payload: { label: "Class 12-06", visibility: "open", recordMembers: ["kind", "inReplyTo", "writtenAt", "memberProfile"], reason: "classroom gate" },
+    });
+    assert.deepEqual(docs[1].payload.recordMembers, ["kind", "memberProfile"]);
+    assert.equal(docs[1].payload.label, "Class B");
+    assert.deepEqual(docs[2], { short: "vtc/rooms/community/create/0.5", payload: { label: "Class C", visibility: "open", reason: "ref-20: a room the community owns" } });
+  } finally {
+    await vtc.close();
+  }
+  // CONTROL: a list create/0.6's schema refuses (empty, a repeat, not a member name) is refused before anything is sent.
+  const none = await fakeVtc();
+  try {
+    for (const bad of [[], [""], ["kind,kind"], ["Kind"], ["in-reply-to"]]) {
+      const r = await run(none.base, "room-create", "--record-members", ...bad, ...(bad.length ? ["Class D"] : []));
+      assert.equal(r.code, 1, JSON.stringify(bad));
+      assert.match(r.stderr, /record members are a comma list/);
+    }
+    assert.equal(none.seen.length, 0);
+  } finally {
+    await none.close();
+  }
+});
+
+test("a bound step-up: answered with the approver's signed statement (approve-response/0.7, assertionMethod), then the same payload again", async () => {
+  const ROOM = "did:webvh:QmRoom:rooms.example";
+  const MEMBER = "did:key:z6MkMemberMemberMemberMemberMemberMemberMemberMember";
+  const APPROVER_SEED = "22".repeat(32);
+  const approver = generateDidKeyHolder(APPROVER_SEED);
+  const seedFile = path.join(dir, "approver.seed");
+  writeFileSync(seedFile, `${APPROVER_SEED}\n`);
+  const request = { subject: ADMIN.did, challenge: "ch-1", boundTo: "bound-1", reason: "add a member to a room" };
+  let recorded = false;
+  const vtc = await fakeVtc({
+    tasks: {
+      "vtc/rooms/community/members/add/0.2": () =>
+        recorded ? [200, { roomId: ROOM, member: MEMBER, state: "offered" }] : [403, { code: "stepUpRequired", message: "a gesture is needed", details: { stepUpRequest: request } }],
+      "auth/step-up/approve-response/0.7": (doc) => {
+        recorded = true;
+        return [200, { status: "recorded" }];
+      },
+    },
+  });
+  try {
+    const r = await runEnv({ VTC_STEPUP_APPROVER_SEED: seedFile }, vtc.base, "room-member-add", ROOM, MEMBER, "read,write,curate");
+    assert.equal(statusOf(r.stdout), "200", r.stdout + r.stderr);
+    assert.match(r.stdout, /step-up answered by approver/);
+    const posted = vtc.seen.filter((x) => x.path === "/v1/trust-tasks").map((x) => x.body);
+    assert.deepEqual(posted.map((d) => d.type.replace(SPEC, "")), ["vtc/rooms/community/members/add/0.2", "auth/step-up/approve-response/0.7", "vtc/rooms/community/members/add/0.2"]);
+    assert.deepEqual(posted[2].payload, posted[0].payload, "the identical payload, sent again");
+    const answer = posted[1];
+    assert.equal(answer.issuer, ADMIN.did);
+    assert.equal(answer.proof.proofPurpose, "assertionMethod");
+    assert.ok(verifyProof(answer), "the admin's answer verifies");
+    assert.deepEqual({ ...answer.payload, evidence: { kind: answer.payload.evidence.kind } }, { subject: ADMIN.did, challenge: "ch-1", decision: "approved", evidence: { kind: "approverSigned" } });
+    const statement = answer.payload.evidence.statement;
+    assert.equal(statement.type, `${SPEC}auth/step-up/approver/attest/0.1`);
+    assert.equal(statement.issuer, approver.did);
+    assert.equal(statement.proof.proofPurpose, "authentication");
+    assert.ok(verifyProof(statement), "the approver's statement verifies");
+    assert.deepEqual(statement.payload, { purpose: "stepUp", subject: ADMIN.did, audience: VTC_DID, challenge: "ch-1", boundTo: "bound-1" });
+  } finally {
+    await vtc.close();
+  }
+  // CONTROL: no approver: the refusal is printed as it came, with the console's step-up link, and nothing is answered.
+  const vtc2 = await fakeVtc({
+    tasks: { "vtc/rooms/community/members/add/0.2": [403, { code: "stepUpRequired", message: "a gesture is needed", details: { stepUpRequest: request } }] },
+  });
+  try {
+    const env = { ...process.env };
+    delete env.VTC_STEPUP_APPROVER_SEED;
+    const r = await runEnv(env, vtc2.base, "room-member-add", ROOM, MEMBER, "read,write,curate");
+    assert.equal(r.code, 0, "a refusal exits 0 (the output contract)");
+    assert.equal(statusOf(r.stdout), "403");
+    assert.match(r.stdout, /no VTC_STEPUP_APPROVER_SEED, so not answered; the admin console's link: http:\/\/127\.0\.0\.1:\d+\/admin\/step-up#request=/);
+    assert.equal(vtc2.seen.filter((x) => x.body?.type?.includes("approve-response")).length, 0);
+  } finally {
+    await vtc2.close();
+  }
+});
+
+test("approver-redeem: a fresh approver redeemed as the admin (start, then finish with its attest/0.1), its seed kept owner-only", async () => {
+  const TOKEN = "inv_AbCdEfGhIjKlMnOpQrStUv";
+  const out = path.join(dir, "approver-1.seed");
+  let finished = null;
+  const vtc = await fakeVtc({
+    tasks: {
+      "auth/step-up/approver/redeem/start/0.1": [200, { enrollmentId: "enr-1", challenge: "chal-1", audience: VTC_DID, expiresAt: "2026-12-06T12:00:00Z" }],
+      "auth/step-up/approver/redeem/finish/0.1": (doc) => {
+        finished = doc;
+        return [200, { approver: { approverDid: doc.payload.approverDid, subject: ADMIN.did, enrolledVia: "invite" } }];
+      },
+    },
+  });
+  try {
+    const r = await run(vtc.base, "approver-redeem", `https://vtc.example/admin/enrol-approver#token=${TOKEN}`, " 482-913 ", out);
+    assert.equal(statusOf(r.stdout), "200", r.stdout + r.stderr);
+    const docs = signedDocs(vtc.seen);
+    assert.deepEqual(docs[0], { short: "auth/step-up/approver/redeem/start/0.1", payload: { token: TOKEN, claimCode: "482-913" } });
+    assert.equal(docs[1].short, "auth/step-up/approver/redeem/finish/0.1");
+    // The seed: 32 bytes of hex, owner-only, and the approver the finish names is the one it derives.
+    const seed = readFileSync(out, "utf8").trim();
+    assert.match(seed, /^[0-9a-f]{64}$/);
+    assert.equal(statSync(out).mode & 0o777, 0o600);
+    const approver = generateDidKeyHolder(seed);
+    assert.equal(finished.payload.approverDid, approver.did);
+    assert.equal(finished.payload.enrollmentId, "enr-1");
+    // Its proof of possession: attest/0.1 by the approver, purpose enrol, bound to the enrolment.
+    const statement = finished.payload.statement;
+    assert.equal(statement.type, `${SPEC}auth/step-up/approver/attest/0.1`);
+    assert.equal(statement.issuer, approver.did);
+    assert.ok(verifyProof(statement), "the approver's statement verifies");
+    assert.deepEqual(statement.payload, { purpose: "enrol", subject: ADMIN.did, audience: VTC_DID, challenge: "chal-1", boundTo: "enr-1" });
+    assert.match(r.stdout, /bound to did:key:/);
+  } finally {
+    await vtc.close();
+  }
+});
+
+test("CONTROLS: approver-redeem refused at the start leaves no seed and sends no finish; a seed file is never written over; a bad token sends nothing", async () => {
+  const vtc = await fakeVtc({
+    tasks: { "auth/step-up/approver/redeem/start/0.1": [403, { code: "inviteInvalid", message: "the invite or its claim code is not valid" }] },
+  });
+  const out = path.join(dir, "approver-2.seed");
+  try {
+    const r = await run(vtc.base, "approver-redeem", "inv_AbCdEfGhIjKlMnOpQrStUv", "000-000", out);
+    assert.equal(statusOf(r.stdout), "403");
+    assert.match(r.stdout, /nothing was bound, so the approver's seed was removed again/);
+    assert.equal(existsSync(out), false);
+    assert.equal(signedDocs(vtc.seen).filter((d) => d.short.includes("finish")).length, 0);
+    writeFileSync(out, "kept\n");
+    const again = await run(vtc.base, "approver-redeem", "inv_AbCdEfGhIjKlMnOpQrStUv", "000-000", out);
+    assert.equal(again.code, 1);
+    assert.match(again.stderr, /exists; an approver's seed is never written over/);
+    assert.equal(readFileSync(out, "utf8"), "kept\n");
+    const bad = await run(vtc.base, "approver-redeem", "https://vtc.example/admin/enrol-approver#token=short", "000-000", path.join(dir, "approver-3.seed"));
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr, /no invite token/);
+    assert.equal(vtc.seen.filter((x) => x.body?.type?.includes("redeem")).length, 1, "only the first run's start was sent");
+  } finally {
+    await vtc.close();
+  }
+});
+
+test("room-archive: signed archive/0.1 { roomId, access, reason }, behind the step-up; noAccess unless readOnly is asked", async () => {
+  const ROOM = "did:webvh:QmRoom:rooms.example";
+  const APPROVER_SEED = "33".repeat(32);
+  const seedFile = path.join(dir, "approver-archive.seed");
+  writeFileSync(seedFile, `${APPROVER_SEED}\n`);
+  let recorded = false;
+  const vtc = await fakeVtc({
+    tasks: {
+      "vtc/rooms/community/archive/0.1": () =>
+        recorded
+          ? [200, { room: { roomId: ROOM, status: { state: "archived", access: "noAccess" } } }]
+          : [403, { code: "permissionDenied", message: "step-up required", details: { stepUpRequest: { subject: ADMIN.did, challenge: "ch-a", boundTo: "b-a" } } }],
+      "auth/step-up/approve-response/0.7": () => {
+        recorded = true;
+        return [200, { status: "recorded" }];
+      },
+      // An active room: remove/0.1 refuses it until it is archived (as the live VTC answered, 12-06).
+      "vtc/rooms/community/remove/0.1": () =>
+        recorded ? [200, { roomId: ROOM, status: "removalScheduled" }] : [422, { code: "wrongState", message: `room ${ROOM} is active — archive it first (vtc/rooms/community/archive)` }],
+    },
+  });
+  try {
+    const refused = await run(vtc.base, "room-remove", ROOM, "0");
+    assert.equal(statusOf(refused.stdout), "422", "CONTROL: an active room is not removed");
+    const archived = await runEnv({ VTC_STEPUP_APPROVER_SEED: seedFile }, vtc.base, "room-archive", ROOM, "classroom", "gate", "cleanup");
+    assert.equal(statusOf(archived.stdout), "200", archived.stdout + archived.stderr);
+    const removed = await run(vtc.base, "room-remove", ROOM, "0");
+    assert.equal(statusOf(removed.stdout), "200");
+    const docs = vtc.seen.filter((x) => x.path === "/v1/trust-tasks").map((x) => x.body);
+    const sent = docs.filter((d) => d.type.endsWith("archive/0.1")).map((d) => d.payload);
+    assert.equal(sent.length, 2, "refused once for the step-up, then the same payload again");
+    assert.deepEqual(sent[1], sent[0]);
+    assert.deepEqual(sent[0], { roomId: ROOM, access: "noAccess", reason: "classroom gate cleanup" });
+    // readOnly when asked; the reason after it.
+    recorded = true;
+    await run(vtc.base, "room-archive", ROOM, "readOnly");
+    const last = vtc.seen.filter((x) => x.body?.type?.endsWith("archive/0.1")).pop().body;
+    assert.deepEqual(last.payload, { roomId: ROOM, access: "readOnly", reason: "ref-20: archived by the community's admin" });
+    for (const d of docs.filter((x) => !x.type.includes("approve-response"))) assert.equal(d.proof.proofPurpose, "authentication");
+    signedDocs(vtc.seen.filter((x) => !x.body?.type?.includes("approve-response")));
   } finally {
     await vtc.close();
   }

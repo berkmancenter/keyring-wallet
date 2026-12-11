@@ -67,10 +67,51 @@
  *     vetter-resend <memberDid>             vtc/vetting/vetters/resend/0.2
  *     endorsements                          vtc/endorsements/list/0.1, every page
  *     revoke-endorsement <id>               vtc/endorsements/revoke/0.1
+ *   signed, rooms the community owns (admin-ui lib/community-rooms-api.ts), each behind a bound step-up:
+ *     room-create [--record-members <list>] <label> [open|attributed|private] [reason]
+ *                                           vtc/rooms/community/create/0.5; with --record-members (a comma list, e.g.
+ *                                           kind,inReplyTo,writtenAt,memberProfile) create/0.6, whose room profile
+ *                                           lists them (without it the profile lists none)
+ *     room-member-add <roomId> <memberDid> <actions> [days] [reason]
+ *                                           vtc/rooms/community/members/add/0.2; actions a comma list of read, write
+ *                                           and curate (curate: a curator of that room); days default 30
+ *     room-member-remove <roomId> <memberDid> [reason]  vtc/rooms/community/members/remove/0.2
+ *     room-archive <roomId> [noAccess|readOnly] [reason] vtc/rooms/community/archive/0.1 (default noAccess: every
+ *                                           credential the room issued is withdrawn at its host)
+ *     room-remove <roomId> [graceDays] [reason]         vtc/rooms/community/remove/0.1 (graceDays absent: the default);
+ *                                           an active room is refused (wrongState): archive it first
+ *   signed, the admin's own step-up approver:
+ *     approver-redeem <inviteUrlOrToken> <claimCode> <approverSeedOutFile>
+ *                                           auth/step-up/approver/redeem/start/0.1 then redeem/finish/0.1: a fresh
+ *                                           approver did:key, its 32-byte hex seed written to the file (mode 600,
+ *                                           never over an existing one), bound to this admin by the invite
  *   REST (bearer; not on VTI 0.47):
  *     whoami, branding-show, branding-set <displayName> [logoUrl]
+ *
+ * An approver for the bound step-up: an administrator granted at the community is shown, once, an approver invite (a
+ * URL `/admin/enrol-approver#token=…` and a claim code: admin-ui plugins/actions.tsx ApproverInviteView). Redeeming it
+ * (admin-ui pages/EnrolApprover.tsx, lib/step-up-approvers.ts `redeemApproverStart`, `redeemApproverFinish`) is the
+ * invited subject's own signature on redeem/start `{ token, claimCode }`, then on redeem/finish `{ enrollmentId,
+ * approverDid, label?, statement }`, where the statement is the approver's attest/0.1 (`purpose: enrol`, `subject`,
+ * `audience` from the start's answer, `challenge`, `boundTo` = the enrollmentId): proof that it holds the key.
+ * e2e/lab-agent-connect/hcp/stack.mjs redeems the lab stack's invite the same way. `approver-redeem` does it as this
+ * admin, with a fresh approver, and keeps its seed for VTC_STEPUP_APPROVER_SEED.
+ *
+ * A curator: VTI has no community role by that name (vtc-service src/acl/role.rs `VtcRole`: admin, moderator, issuer,
+ * member, custom; vtc/members/role/set/0.1 moves between those). A room's curator is a member admitted to that room with
+ * the `curate` action (admin-ui lib/community-rooms-api.ts MEMBER_ACTIONS: "Edit and remove what others wrote"), and
+ * Keyring reads the role from it (packages/core connected-agents/rooms/hooks.ts `roleForAgents`). So `room-member-add …
+ * read,write,curate` makes one, and `room-member-remove` takes it back.
+ *
+ * The bound step-up (admin-ui lib/signed-act.ts `postSignedWithStepUp`; vtc-service `acl::bound_step_up`): the VTC
+ * refuses the first document with `details.stepUpRequest`, and the identical payload is sent again once the gesture is
+ * recorded. With VTC_STEPUP_APPROVER_SEED (a file holding the 32-byte hex seed of a did:key enrolled as this admin's
+ * step-up approver) the gesture is answered here: the approver's signed `auth/step-up/approver/attest/0.1` statement,
+ * in an `auth/step-up/approve-response/0.7` the admin signs for assertionMethod (as e2e/lab-agent-connect/hcp/stack.mjs
+ * does on the lab stack). Without it the refusal is printed as it came, with the admin console's step-up link.
  */
-import { readFileSync, realpathSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { generateDidKeyHolder, signDocument } from "./di-proof.mjs";
 import { withRetryAfter } from "./retry-after.mjs";
@@ -112,7 +153,207 @@ export const TASK = {
   vettersResend: `${SPEC}vtc/vetting/vetters/resend/0.1`,
   endorsementList: `${SPEC}vtc/endorsements/list/0.1`,
   endorsementRevoke: `${SPEC}vtc/endorsements/revoke/0.1`,
+  // Rooms the community owns (admin-ui lib/community-rooms-api.ts, the versions it sends).
+  roomCreate: `${SPEC}vtc/rooms/community/create/0.5`,
+  // create/0.6 is 0.5 and the record members the room's profile lists (vtc-service-v0.41.0 docs/03-vtc/community-rooms.md
+  // "Replies and reactions"); sent only when room-create is given --record-members.
+  roomCreateWithMembers: `${SPEC}vtc/rooms/community/create/0.6`,
+  roomMemberAdd: `${SPEC}vtc/rooms/community/members/add/0.2`,
+  roomMemberRemove: `${SPEC}vtc/rooms/community/members/remove/0.2`,
+  roomArchive: `${SPEC}vtc/rooms/community/archive/0.1`,
+  roomRemove: `${SPEC}vtc/rooms/community/remove/0.1`,
+  // The bound step-up's answer and the approver's statement in it.
+  stepUpAnswer: `${SPEC}auth/step-up/approve-response/0.7`,
+  stepUpAttest: `${SPEC}auth/step-up/approver/attest/0.1`,
+  // An administrator's approver invite, redeemed (admin-ui lib/step-up-approvers.ts).
+  approverRedeemStart: `${SPEC}auth/step-up/approver/redeem/start/0.1`,
+  approverRedeemFinish: `${SPEC}auth/step-up/approver/redeem/finish/0.1`,
 };
+
+/**
+ * A comma list of a room profile's record members, checked as create/0.6's `RoomRecordMembers` is (vtc-service-v0.41.0
+ * admin-ui/openapi.json `VtcRoomsCommunityCreateV0_6RoomRecordMembers`): 1 to 32 names, each `^[a-z][A-Za-z0-9]*$` and
+ * at most 64 characters, each once. A value the community does not know is kept, never refused, so none is refused
+ * here either: `memberProfile` (a member's name record, rooms/_shared/0.3) is not among the schema's defined values.
+ */
+export function roomRecordMembers(list) {
+  const members = String(list ?? "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const bad = members.filter((m) => !/^[a-z][A-Za-z0-9]*$/.test(m) || m.length > 64);
+  if (!members.length || members.length > 32 || bad.length || new Set(members).size !== members.length)
+    throw new Error(`record members are a comma list of 1 to 32 names like kind or memberProfile, each once (got "${list ?? ""}")`);
+  return members;
+}
+
+/**
+ * room-create's arguments as the task it sends and that task's payload: `[--record-members <list>] <label>
+ * [open|attributed|private] [reason…]`. Without --record-members it is create/0.5 as before, and the room's profile
+ * lists none; with it, create/0.6 carrying them, which the community writes into the room's profile at creation.
+ */
+export function roomCreateRequest(args) {
+  const rest = [...args];
+  let recordMembers;
+  const at = rest.findIndex((a) => a === "--record-members" || String(a).startsWith("--record-members="));
+  if (at >= 0) {
+    const [flag] = rest.splice(at, 1);
+    recordMembers = roomRecordMembers(flag.includes("=") ? flag.slice(flag.indexOf("=") + 1) : rest.splice(at, 1)[0]);
+  }
+  const [label, visibility = "open", ...reason] = rest;
+  if (!label) throw new Error("usage: room-create [--record-members <list>] <label> [open|attributed|private] [reason]");
+  if (!["open", "attributed", "private"].includes(visibility)) throw new Error(`room-create: visibility is open, attributed or private, not ${visibility}`);
+  return {
+    type: recordMembers ? TASK.roomCreateWithMembers : TASK.roomCreate,
+    payload: { label, visibility, ...(recordMembers ? { recordMembers } : {}), reason: reason.join(" ") || "ref-20: a room the community owns" },
+  };
+}
+
+/** The actions a room member may be given (admin-ui MEMBER_ACTIONS); never `admin`, the community's own. */
+export const ROOM_ACTIONS = Object.freeze(["read", "write", "curate"]);
+
+/** A comma list of room actions, checked: each one of ROOM_ACTIONS, at least one, no repeats. */
+export function roomActions(list) {
+  const actions = String(list ?? "")
+    .split(",")
+    .map((a) => a.trim())
+    .filter(Boolean);
+  const bad = actions.filter((a) => !ROOM_ACTIONS.includes(a));
+  if (!actions.length || bad.length || new Set(actions).size !== actions.length)
+    throw new Error(`room actions are a comma list of ${ROOM_ACTIONS.join(", ")}, each once (got "${list ?? ""}")`);
+  return actions;
+}
+
+/** `days` from `now` as a whole-second RFC 3339 instant (admin-ui `validUntilIn`). */
+export const validUntilIn = (days, now = new Date()) => wireSeconds(new Date(now.getTime() + Number(days) * 86_400_000));
+
+/** Unpadded base64url. */
+const b64url = (text) => Buffer.from(text).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** Where the community's admin console answers an operation-bound step-up (scripts/openvtc/local-vti-stack/rooms-setup.mjs). */
+export const stepUpUrl = (base, request) => `${new URL(base).origin}/admin/step-up#request=${b64url(JSON.stringify(request))}`;
+
+/** The step-up request in a refusal's payload, or undefined when the refusal is anything else. */
+export function stepUpRequestOf(r) {
+  const req = r?.status !== 200 ? r?.body?.details?.stepUpRequest : undefined;
+  return req && typeof req.challenge === "string" && typeof req.boundTo === "string" && typeof req.subject === "string" ? req : undefined;
+}
+
+/**
+ * The bound step-up's answer for `request`, as the admin signs it: the approver's statement (attest/0.1, purpose
+ * stepUp, for authentication) inside approve-response/0.7 (signed for assertionMethod: the VTC's spine refuses an
+ * authentication proof there).
+ */
+export function stepUpAnswer(request, admin, approver, vtcDid, now = new Date()) {
+  if (request.subject !== admin.did) throw new Error(`this step-up was asked of ${request.subject}, not of the admin credential (${admin.did})`);
+  const statement = signTask(
+    TASK.stepUpAttest,
+    { purpose: "stepUp", subject: admin.did, audience: vtcDid, challenge: request.challenge, boundTo: request.boundTo },
+    approver,
+    vtcDid,
+    now
+  );
+  const doc = {
+    id: `urn:uuid:${crypto.randomUUID()}`,
+    type: TASK.stepUpAnswer,
+    issuer: admin.did,
+    recipient: vtcDid,
+    issuedAt: wireSeconds(now),
+    payload: { subject: request.subject, challenge: request.challenge, decision: "approved", evidence: { kind: "approverSigned", statement } },
+  };
+  return signDocument(doc, admin, { proofPurpose: "assertionMethod", created: wireSeconds(new Date(now.getTime() - CREATED_BACKDATE_MS)) });
+}
+
+/**
+ * The invite token from the invite's URL (`…/admin/enrol-approver#token=…`) or as given bare, checked as the admin
+ * console checks it (admin-ui lib/step-up-passkeys.ts `tokenFromHash`: 16 to 512 of [A-Za-z0-9_-]); null otherwise.
+ */
+export function inviteToken(urlOrToken) {
+  const text = String(urlOrToken ?? "").trim();
+  const hash = text.includes("#") ? text.slice(text.indexOf("#") + 1) : /^[A-Za-z0-9_-]+$/.test(text) ? `token=${text}` : "";
+  const token = new URLSearchParams(hash).get("token");
+  return token && token.length >= 16 && token.length <= 512 && /^[A-Za-z0-9_-]+$/.test(token) ? token : null;
+}
+
+/**
+ * Redeem an approver invite as this admin (`holder`), with a fresh approver did:key whose seed goes to `outFile`
+ * (owner-only, written before the finish so a bound approver's key is never lost; removed again when the VTC refuses
+ * the start or the finish, as nothing was bound). Answers the last task's `{ status, body }`.
+ */
+export async function approverRedeem(base, vtcDid, holder, urlOrToken, claimCode, outFile, { log = console.log, seedHex = randomBytes(32).toString("hex") } = {}) {
+  const token = inviteToken(urlOrToken);
+  if (!token) throw new Error("approver-redeem: no invite token (give the invite's URL, …/admin/enrol-approver#token=…, or the token)");
+  if (!String(claimCode ?? "").trim()) throw new Error("approver-redeem: no claim code");
+  if (!outFile) throw new Error("approver-redeem: name the file the approver's seed is written to");
+  if (existsSync(outFile)) throw new Error(`approver-redeem: ${outFile} exists; an approver's seed is never written over`);
+  const approver = generateDidKeyHolder(seedHex);
+  writeFileSync(outFile, `${seedHex}\n`, { mode: 0o600, flag: "wx" });
+  chmodSync(outFile, 0o600);
+  const forget = (why) => {
+    rmSync(outFile, { force: true });
+    log(`[ref-20] ${why}: nothing was bound, so the approver's seed was removed again`);
+  };
+  const start = await sendTask(base, vtcDid, holder, TASK.approverRedeemStart, { token, claimCode: String(claimCode).trim() });
+  const started = start.body ?? {};
+  if (start.status !== 200 || !started.enrollmentId || !started.challenge) {
+    forget(`redeem/start answered ${start.status}`);
+    return start;
+  }
+  const statement = signTask(
+    TASK.stepUpAttest,
+    { purpose: "enrol", subject: holder.did, audience: started.audience ?? vtcDid, challenge: started.challenge, boundTo: started.enrollmentId },
+    approver,
+    vtcDid
+  );
+  const finish = await sendTask(base, vtcDid, holder, TASK.approverRedeemFinish, {
+    enrollmentId: started.enrollmentId,
+    approverDid: approver.did,
+    label: "vtc-admin.mjs approver",
+    statement,
+  });
+  if (finish.status !== 200) forget(`redeem/finish answered ${finish.status}`);
+  else log(`[ref-20] approver ${approver.did} bound to ${holder.did}; its seed is in ${outFile} (VTC_STEPUP_APPROVER_SEED)`);
+  return finish;
+}
+
+/** The approver named by VTC_STEPUP_APPROVER_SEED (a file holding a 64-hex seed), or null when it is not set. */
+export function approverFromEnv(env = process.env) {
+  const file = env.VTC_STEPUP_APPROVER_SEED;
+  if (!file) return null;
+  const hex = readFileSync(file, "utf8").trim();
+  if (!/^[0-9a-f]{64}$/i.test(hex)) throw new Error(`VTC_STEPUP_APPROVER_SEED (${file}) does not hold a 32-byte hex seed`);
+  return generateDidKeyHolder(hex.toLowerCase());
+}
+
+/**
+ * Send a task that takes the requester's bound step-up: once; on a stepUpRequest, answer it with `approver` and send
+ * the identical payload again (at most twice more). Without an approver, the refusal comes back as it is, with the
+ * console link said.
+ */
+export async function sendStepped(base, vtcDid, holder, typeUri, payload, { approver = approverFromEnv(), log = console.log } = {}) {
+  let r = await sendTask(base, vtcDid, holder, typeUri, payload);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const request = stepUpRequestOf(r);
+    if (!request) return r;
+    if (!approver) {
+      log(`[ref-20] this needs a step-up bound to this request (${request.reason ?? request.boundTo}): no VTC_STEPUP_APPROVER_SEED, so not answered; the admin console's link: ${stepUpUrl(base, request)}`);
+      return r;
+    }
+    const ack = await exchange(
+      `${base}/trust-tasks`,
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(stepUpAnswer(request, holder, approver, vtcDid)) },
+      "POST /trust-tasks (auth/step-up/approve-response/0.7)"
+    );
+    const said = ack.body?.payload ?? ack.body ?? {};
+    if (ack.status !== 200) {
+      log(`[ref-20] the step-up answer was refused: ${ack.status} ${JSON.stringify(said).slice(0, 200)}`);
+      return r;
+    }
+    log(`[ref-20] step-up answered by approver ${approver.did.slice(-12)} (${said.status ?? "recorded"}); sending the same payload again`);
+    r = await sendTask(base, vtcDid, holder, typeUri, payload);
+  }
+  return r;
+}
 
 /** The purpose a policy revision names in `ext` (admin-ui `lib/policies-api.ts` PURPOSE_EXT). */
 const PURPOSE_EXT = "org.openvtc.purpose";
@@ -436,6 +677,52 @@ const COMMANDS = {
       return send(TASK.joinDiscoveryUpdate, { joinDiscovery: { public: state === "open" } });
     },
   },
+  // Rooms the community owns, each behind the bound step-up (sendStepped). The member must be an active member of the
+  // community (members/add/0.2's schema); the offer is collected by the member's own VTA.
+  "approver-redeem": {
+    signed: true,
+    run: ({ redeem }, [urlOrToken, claimCode, outFile]) => redeem(urlOrToken, claimCode, outFile),
+  },
+  "room-create": {
+    signed: true,
+    run: ({ stepped }, args) => {
+      const { type, payload } = roomCreateRequest(args);
+      return stepped(type, payload);
+    },
+  },
+  "room-member-add": {
+    signed: true,
+    run: ({ stepped }, [roomId, member, actions, days = "30", ...reason]) => {
+      if (!roomId || !member) throw new Error("usage: room-member-add <roomId> <memberDid> <read,write,curate> [days] [reason]");
+      return stepped(TASK.roomMemberAdd, { roomId, member, actions: roomActions(actions), validUntil: validUntilIn(days), reason: reason.join(" ") || "ref-20: admitted by the community's admin" });
+    },
+  },
+  "room-member-remove": {
+    signed: true,
+    run: ({ stepped }, [roomId, member, ...reason]) => {
+      if (!roomId || !member) throw new Error("usage: room-member-remove <roomId> <memberDid> [reason]");
+      return stepped(TASK.roomMemberRemove, { roomId, member, reason: reason.join(" ") || "ref-20: removed by the community's admin" });
+    },
+  },
+  // archive/0.1 { roomId, access, reason } (admin-ui lib/community-rooms-api.ts archiveCommunityRoom, ARCHIVE_ACCESS;
+  // the same at vtc-service-v0.41.0): `readOnly` keeps members reading, `noAccess` withdraws every credential the room
+  // issued. A room must be archived before remove/0.1 takes it (`wrongState`).
+  "room-archive": {
+    signed: true,
+    run: ({ stepped }, [roomId, ...rest]) => {
+      if (!roomId) throw new Error("usage: room-archive <roomId> [noAccess|readOnly] [reason]");
+      const access = ["noAccess", "readOnly"].includes(rest[0]) ? rest.shift() : "noAccess";
+      return stepped(TASK.roomArchive, { roomId, access, reason: rest.join(" ") || "ref-20: archived by the community's admin" });
+    },
+  },
+  "room-remove": {
+    signed: true,
+    run: ({ stepped }, [roomId, graceDays, ...reason]) => {
+      if (!roomId) throw new Error("usage: room-remove <roomId> [graceDays] [reason]");
+      const grace = graceDays === undefined || graceDays === "" ? {} : { graceDays: Number(graceDays) };
+      return stepped(TASK.roomRemove, { roomId, ...grace, reason: reason.join(" ") || "ref-20: removed by the community's admin" });
+    },
+  },
   "vetter-grant": {
     signed: true,
     run: ({ send }, [memberDid, seconds]) =>
@@ -563,6 +850,12 @@ const SIGNED_TASK = {
   "vetter-resend": TASK.vettersResendAdmin,
   endorsements: TASK.endorsementList,
   "revoke-endorsement": TASK.endorsementRevoke,
+  "approver-redeem": TASK.approverRedeemFinish,
+  "room-create": (args) => roomCreateRequest(args).type,
+  "room-member-add": TASK.roomMemberAdd,
+  "room-member-remove": TASK.roomMemberRemove,
+  "room-archive": TASK.roomArchive,
+  "room-remove": TASK.roomRemove,
 };
 
 /** Whether a signed answer is the VTC saying it does not serve that task at all. */
@@ -601,8 +894,12 @@ async function main() {
     const ctx = {
       send: (typeUri, payload) => sendTask(base, vtcDid, holder, typeUri, payload),
       sendAll: (typeUri, payload, cursor) => sendTaskAll(base, vtcDid, holder, typeUri, payload, cursor),
+      stepped: (typeUri, payload) => sendStepped(base, vtcDid, holder, typeUri, payload),
+      redeem: (urlOrToken, claimCode, outFile) => approverRedeem(base, vtcDid, holder, urlOrToken, claimCode, outFile),
     };
-    return void show(taskLabel(SIGNED_TASK[command]), await cmd.run(ctx, args));
+    const answer = await cmd.run(ctx, args);
+    const task = SIGNED_TASK[command];
+    return void show(taskLabel(typeof task === "function" ? task(args) : task), answer);
   }
 
   const token = await authenticate(base, vtcDid, holder);

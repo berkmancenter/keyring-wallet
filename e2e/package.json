@@ -54,6 +54,7 @@
     "push-on-probe": "EXPECT=on node run-push-off-probe.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.12.0",
     "@xterm/headless": "^6.0.0",
     "node-pty": "^1.1.0",
     "webdriverio": "^9.12.0"
