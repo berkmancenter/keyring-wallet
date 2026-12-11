@@ -9,8 +9,10 @@ import { act, renderHook } from '@testing-library/react-native'
 import { AppState, DeviceEventEmitter } from 'react-native'
 
 import { ROOMS_LEFT_EVENT } from '../../rooms/useMyRooms'
+import { COMMUNITY_CHANGED_EVENT } from '../../trust-tasks/module/communityChanged'
 
 import {
+  POLLS_CHECK_FLOOR_MS,
   POLLS_CHECK_MS,
   dropVotedPolls,
   findPollsWaiting,
@@ -223,6 +225,7 @@ describe('a community left', () => {
 const mockAgent = { current: undefined as Agent | undefined }
 const mockService = { readPolls: jest.fn(), record: jest.fn(async () => undefined) }
 const mockLinked = { current: true }
+const mockMemberships: { current: Array<{ communityDid: string; personaDid?: string }> } = { current: [] }
 jest.mock('@bifold/react-hooks', () => ({ useAgent: () => ({ agent: mockAgent.current }) }))
 jest.mock('../usePolls', () => ({ usePollService: () => mockService }))
 jest.mock('../../trust-tasks/module/vtaAgent', () => ({
@@ -235,7 +238,7 @@ jest.mock('../../trust-tasks/module/VtiCommunityStore', () => ({
   isCurrentMembership: () => true,
   GenericRecordsCommunityStore: class {
     async listMemberships() {
-      return [{ communityDid: A }, { communityDid: A }, { communityDid: B }]
+      return mockMemberships.current
     }
   },
 }))
@@ -246,6 +249,7 @@ describe('when the check asks', () => {
     jest.useFakeTimers()
     mockAgent.current = fakeAgent().agent
     mockLinked.current = true
+    mockMemberships.current = [{ communityDid: A }, { communityDid: A }, { communityDid: B }]
     mockService.readPolls.mockReset().mockResolvedValue([listed('open')])
     jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, handler: (s: string) => void) => {
       appState = handler
@@ -328,6 +332,278 @@ describe('when the check asks', () => {
 
   test('the same check with no leave shows each community as it answers (control)', async () => {
     expect(await checkAcrossALeave(false)).toEqual([['inA'], ['inA', 'inB']])
+  })
+
+  const C = 'did:webvh:QmCommunityC:vtc.example.org'
+  const membershipSaved = (communityDid: string, what = 'membership') =>
+    act(async () => {
+      DeviceEventEmitter.emit(COMMUNITY_CHANGED_EVENT, { communityDid, what })
+      await flush()
+    })
+  const asked = () => mockService.readPolls.mock.calls.map(([community]) => community)
+  const D = 'did:webvh:QmCommunityD:vtc.example.org'
+  const E = 'did:webvh:QmCommunityE:vtc.example.org'
+  // Each community lists one poll, named for it: A lists inA.
+  const byCommunity = (community: string) => [listed('in' + community.split(':')[2].replace('QmCommunity', ''))]
+  const checksAsked = () => asked().filter((c) => c === A).length
+
+  test('a community just joined shows its polls at once, inside the floor, without waiting for the hour', async () => {
+    mockService.readPolls.mockImplementation(async (community: string) => byCommunity(community))
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    mockService.readPolls.mockClear()
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C)
+    expect(asked()).toContain(C)
+    expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB', 'inC'])
+  })
+
+  test('a membership written again with no community added or gone asks no one (control)', async () => {
+    mount()
+    await act(flush)
+    mockService.readPolls.mockClear()
+    mockMemberships.current = [{ communityDid: B }, { communityDid: A }]
+    await membershipSaved(A)
+    expect(mockService.readPolls).not.toHaveBeenCalled()
+  })
+
+  test('one community swapped for another, the count the same, still asks', async () => {
+    mount()
+    await act(flush)
+    mockService.readPolls.mockClear()
+    mockMemberships.current = [{ communityDid: A }, { communityDid: C }]
+    await membershipSaved(C)
+    expect(asked()).toContain(C)
+  })
+
+  test('only a membership change asks: another change to a community, even with a new membership, waits (control)', async () => {
+    mount()
+    await act(flush)
+    mockService.readPolls.mockClear()
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C, 'ticket')
+    expect(mockService.readPolls).not.toHaveBeenCalled()
+  })
+
+  test('memberships written all at once, then heard one by one, ask once', async () => {
+    mockService.readPolls.mockImplementation(async (community: string) => byCommunity(community))
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    mockService.readPolls.mockClear()
+    mockMemberships.current = [
+      ...mockMemberships.current,
+      { communityDid: C },
+      { communityDid: D },
+      { communityDid: E },
+    ]
+    await act(async () => {
+      for (const c of [C, D, E])
+        DeviceEventEmitter.emit(COMMUNITY_CHANGED_EVENT, { communityDid: c, what: 'membership' })
+      await flush()
+    })
+    expect(checksAsked()).toBe(1)
+    expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB', 'inC', 'inD', 'inE'])
+  })
+
+  test('memberships written one by one while a check asks cost one check after it, not one each', async () => {
+    const late: Array<() => void> = []
+    let holdB = false
+    mockService.readPolls.mockImplementation((community: string) =>
+      holdB && community === B
+        ? new Promise((resolve) => late.push(() => resolve(byCommunity(B))))
+        : Promise.resolve(byCommunity(community))
+    )
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    mockService.readPolls.mockClear()
+    holdB = true
+    for (const c of [C, D, E]) {
+      mockMemberships.current = [...mockMemberships.current, { communityDid: c }]
+      await membershipSaved(c)
+    }
+    expect(checksAsked()).toBe(1)
+    holdB = false
+    await act(async () => {
+      late.forEach((answer) => answer())
+      await flush()
+    })
+    expect(checksAsked()).toBe(2)
+    expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB', 'inC', 'inD', 'inE'])
+  })
+
+  test('a join heard as the app goes to the background is asked on coming back, inside the floor', async () => {
+    const late: Array<() => void> = []
+    let holdB = false
+    mockService.readPolls.mockImplementation((community: string) =>
+      holdB && community === B
+        ? new Promise((resolve) => late.push(() => resolve(byCommunity(B))))
+        : Promise.resolve(byCommunity(community))
+    )
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    holdB = true
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C)
+    mockMemberships.current = [...mockMemberships.current, { communityDid: D }]
+    await membershipSaved(D)
+    await act(async () => appState('background'))
+    holdB = false
+    await act(async () => {
+      late.forEach((answer) => answer())
+      await flush()
+    })
+    mockService.readPolls.mockClear()
+    await act(async () => {
+      appState('active')
+      await flush()
+    })
+    expect(asked()).toContain(D)
+    expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB', 'inC', 'inD'])
+  })
+
+  // C is joined, and the app goes to the background before (cutOff) or after the check the join started has finished;
+  // then it comes back, `away` later. Who is asked on coming back, and what the stack shows.
+  const joinThenSwitchApps = async (cutOff: boolean, away: number) => {
+    const late: Array<() => void> = []
+    let hold = false
+    mockService.readPolls.mockImplementation((community: string) =>
+      hold
+        ? new Promise((resolve) => late.push(() => resolve(byCommunity(community))))
+        : Promise.resolve(byCommunity(community))
+    )
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    hold = cutOff
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C)
+    expect(asked()).toContain(C)
+    await act(async () => appState('background'))
+    hold = false
+    await act(async () => {
+      late.forEach((answer) => answer())
+      await flush()
+    })
+    mockService.readPolls.mockClear()
+    await act(async () => void jest.advanceTimersByTime(away))
+    await act(async () => {
+      appState('active')
+      await flush()
+    })
+    return { asked: asked(), shown: result.current.map((p) => p.electionId) }
+  }
+
+  test('a lone join whose check is cut off by the background is asked on coming back, inside the floor', async () => {
+    expect(await joinThenSwitchApps(true, 0)).toEqual({ asked: [A, B, C], shown: ['inA', 'inB', 'inC'] })
+  })
+
+  test('the same cut-off join is asked on coming back past the floor (control)', async () => {
+    expect(await joinThenSwitchApps(true, POLLS_CHECK_FLOOR_MS)).toEqual({
+      asked: [A, B, C],
+      shown: ['inA', 'inB', 'inC'],
+    })
+  })
+
+  test('a check that finished before the background keeps the floor: coming back at once asks no one (control)', async () => {
+    expect(await joinThenSwitchApps(false, 0)).toEqual({ asked: [], shown: ['inA', 'inB', 'inC'] })
+  })
+
+  // Just joined C, whose read fails in the very check the join started: the polls of A and B show, C's don't.
+  const joinWithReadFailing = async (failing: { current: boolean }) => {
+    mockService.readPolls.mockImplementation(async (community: string) => {
+      if (community === C && failing.current) throw new Error('unreachable')
+      return byCommunity(community)
+    })
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C)
+    mockService.readPolls.mockClear()
+    return result
+  }
+  const pass = (ms: number) => act(async () => void jest.advanceTimersByTime(ms))
+
+  test('a community that could not be read is asked again at the next membership written, the communities unchanged', async () => {
+    const failing = { current: true }
+    const result = await joinWithReadFailing(failing)
+    expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB'])
+    failing.current = false
+    await pass(POLLS_CHECK_FLOOR_MS)
+    await membershipSaved(C)
+    expect(asked()).toContain(C)
+    expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB', 'inC'])
+    // It has answered now, so the next membership written asks no one.
+    mockService.readPolls.mockClear()
+    await pass(POLLS_CHECK_FLOOR_MS)
+    await membershipSaved(C)
+    expect(mockService.readPolls).not.toHaveBeenCalled()
+  })
+
+  test('with every community read, the next membership written asks no one, past the floor too (control)', async () => {
+    await joinWithReadFailing({ current: false })
+    await pass(POLLS_CHECK_FLOOR_MS)
+    await membershipSaved(C)
+    expect(mockService.readPolls).not.toHaveBeenCalled()
+  })
+
+  test('a community that stays unreachable costs one check a minute at most, however many memberships are written', async () => {
+    await joinWithReadFailing({ current: true })
+    for (let i = 0; i < 5; i++) await membershipSaved(C)
+    expect(checksAsked()).toBe(0)
+    await pass(POLLS_CHECK_FLOOR_MS)
+    for (let i = 0; i < 5; i++) await membershipSaved(C)
+    expect(checksAsked()).toBe(1)
+  })
+
+  test("a check that could not read this phone's own records asked no one, so the next membership written asks", async () => {
+    mount()
+    await act(flush)
+    mockService.readPolls.mockClear()
+    const findById = mockAgent.current?.genericRecords.findById as unknown as jest.Mock
+    findById.mockRejectedValueOnce(new Error('store closed'))
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C)
+    expect(mockService.readPolls).not.toHaveBeenCalled()
+    await membershipSaved(C)
+    expect(asked()).toContain(C)
+  })
+
+  // A phone with several agents: two identities members of A. Leaving as one drops A's cards at once (the leave);
+  // the next check reads the memberships and, the other identity still a member, puts them back.
+  const leaveAsOneOf = async (others: Array<{ communityDid: string; personaDid?: string }>) => {
+    mockService.readPolls.mockImplementation(async (community: string) => byCommunity(community))
+    mockMemberships.current = [
+      { communityDid: A, personaDid: 'did:key:one' },
+      { communityDid: A, personaDid: 'did:key:two' },
+      { communityDid: B },
+    ]
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    mockMemberships.current = others
+    act(() => void DeviceEventEmitter.emit(ROOMS_LEFT_EVENT, A))
+    const atTheLeave = result.current.map((p) => p.electionId)
+    await act(async () => {
+      jest.advanceTimersByTime(POLLS_CHECK_MS)
+      await flush()
+    })
+    return [atTheLeave, result.current.map((p) => p.electionId)]
+  }
+
+  test('two identities in one community: leaving as one drops its cards, and the next check puts them back', async () => {
+    expect(await leaveAsOneOf([{ communityDid: A, personaDid: 'did:key:two' }, { communityDid: B }])).toEqual([
+      ['inB'],
+      ['inA', 'inB'],
+    ])
+  })
+
+  test('with no identity left a member there, the next check does not put them back (control)', async () => {
+    expect(await leaveAsOneOf([{ communityDid: B }])).toEqual([['inB'], ['inB']])
   })
 
   test('nothing is asked without a linked agent (control for the opening check)', async () => {
