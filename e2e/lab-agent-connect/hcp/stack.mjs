@@ -40,6 +40,8 @@ import {
   VTC_CONTEXT,
   handoffEntry,
   setupDidFromKey,
+  SEED_CONTEXT,
+  contextSourcesSetPayload,
   hcpSeedEntry,
   manageScript,
   mediatorDidFromToml,
@@ -66,6 +68,7 @@ import {
   p1RoomFile,
   parseApproverInvite,
   receivePayload,
+  messagingNotRunningYet,
   roomIdOfCreated,
   stepUpRequestOf,
   vtcRoomsEntry,
@@ -279,6 +282,10 @@ async function seed() {
   const identity = identityFromSeed(Uint8Array.from(Buffer.from(readFileSync(files.seed, "utf8").trim(), "hex")));
   const env = parseDemoEnv(readFileSync(files.env, "utf8"));
   const text = process.env.HCP_SEED_TEXT || "Prefers a window seat";
+  // The context first (REST, as the VTC's context below; the VTA's REST refuses only the HCP tasks).
+  const { session, call } = await adminSession();
+  const made = await call(session, "vta/contexts/create/1.0", { id: SEED_CONTEXT, name: "General (lab HCP context)" });
+  if (!made.ok && made.status !== 409 && !/already exists/i.test(made.message ?? "")) die(`seed: vta/contexts/create ${SEED_CONTEXT} refused: ${made.status} ${made.code ?? ""} ${made.message ?? ""}`);
   const client = await connectVtaViaMediator({
     vtaDid: env.HCP_VTA_DID,
     mediatorDid: env.HCP_MEDIATOR_DID,
@@ -289,6 +296,17 @@ async function seed() {
     WebSocketImpl: WebSocket,
   });
   try {
+    // VTA 0.98 and later refuse every entry write (a bare `permissionDenied`, nothing logged) until the Management Client
+    // has set the HCP context source, so: the context, then the source, then the entry.
+    const send = (type, payload) => client.sendAndWait(TRUST_TASK_ENVELOPE_TYPE, signTask(identity, `https://trusttasks.org/spec/${type}`, env.HCP_VTA_DID, payload), 30_000);
+    const refusalOf = (reply) => (reply?.body?.payload?.code ? `${reply.body.payload.code}: ${reply.body.payload.message ?? ""}` : "");
+    let setReply = await send("hcp/context-sources/set/0.1", contextSourcesSetPayload());
+    if (refusalOf(setReply)) {
+      say(`hcp/context-sources/set with an empty prefix map refused (${refusalOf(setReply)}); trying the map preference/ -> general_preferences`);
+      setReply = await send("hcp/context-sources/set/0.1", contextSourcesSetPayload({ mapped: true }));
+    }
+    if (refusalOf(setReply)) die(`seed: hcp/context-sources/set refused: ${JSON.stringify(setReply?.body ?? setReply).slice(0, 400)}`);
+    say(`HCP context source set: context "${SEED_CONTEXT}"`);
     const doc = signTask(identity, "https://trusttasks.org/spec/hcp/entries/create/0.1", env.HCP_VTA_DID, hcpSeedEntry(text));
     const reply = await client.sendAndWait(TRUST_TASK_ENVELOPE_TYPE, doc, 30_000);
     if (reply?.body?.payload?.entry?.content?.value !== text) die(`seed: the VTA did not create "${text}": ${JSON.stringify(reply?.body ?? reply).slice(0, 400)}`);
@@ -460,7 +478,22 @@ async function room() {
     writeFileSync(enrolled, `${approver.did}\n`);
     say(`VTC: step-up approver ${approver.did} enrolled for the lab admin (invite ${invite.inviteId})`);
   }
-  const stepped = async (what, path, payload) => {
+  // `retry`: the VTC answers HTTP before its messaging link to the VTA is up (422 keyHolderUnavailable "VTC messaging is
+  // not running yet"), so that one refusal is asked again every 10 s, for at most 3 minutes; then it fails with the last error.
+  const stepped = async (what, path, payload, { retry = false } = {}) => {
+    const until = Date.now() + 180_000;
+    for (let n = 1; ; n++) {
+      const a = await steppedOnce(what, path, payload);
+      if (a.ok || !retry || !messagingNotRunningYet(a)) {
+        if (!a.ok) refused(what, a);
+        return a.payload;
+      }
+      if (Date.now() >= until) refused(`${what} (still "VTC messaging is not running yet" after ${n} tries over 3 minutes)`, a);
+      say(`${what}: the VTC's messaging is not running yet (try ${n}); asking again in 10 s`);
+      await sleep(10_000);
+    }
+  };
+  const steppedOnce = async (what, path, payload) => {
     let a = await call(vtc, path, payload);
     const request = stepUpRequestOf(a);
     if (request) {
@@ -472,8 +505,7 @@ async function room() {
       a = await call(vtc, path, payload);
       say(`${what}: step-up answered (${r.payload.status ?? "recorded"})`);
     }
-    if (!a.ok) refused(what, a);
-    return a.payload;
+    return a;
   };
 
   // VTC: members, the room, its offers.
@@ -481,7 +513,7 @@ async function room() {
     const a = await call(vtc, "vtc/members/admit/0.1", { subject: did, role: "member", reason: "lab P1 room" });
     if (!a.ok) refused(`vtc/members/admit ${did}`, a);
   }
-  const created = await stepped("community/create", "vtc/rooms/community/create/0.6", { label: `P1 lab room ${new Date().toISOString().slice(0, 16)}`, visibility: "open", reason: "lab P1 run" });
+  const created = await stepped("community/create", "vtc/rooms/community/create/0.6", { label: `P1 lab room ${new Date().toISOString().slice(0, 16)}`, visibility: "open", reason: "lab P1 run" }, { retry: true });
   const roomId = roomIdOfCreated(created);
   say(`VTC: open room ${roomId} (profile ${created.roomProfile})`);
   for (const did of [persona.owner, persona.member]) await stepped(`members/add ${did}`, "vtc/rooms/community/members/add/0.2", membersAddPayload(roomId, did, new Date()));

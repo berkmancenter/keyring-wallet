@@ -44,15 +44,15 @@
   "hcp": {
     "what": "The HCP phase (LAB_HCP=1 only, lib/hcp.mjs): 7.27's demo script on its own stack, hcp/compose.yml run by hcp/stack.mjs under its own compose project and ports, reached at cloudflared quick tunnels. The base pins above do not move for it. Image ids were measured on the build machine (docker image inspect) on 2026-11-30; the CLI's sha256 (sha256sum) on the builder that built it, on 2026-12-05.",
     "vta": {
-      "what": "the VTA built with the hcp feature, from the VTI release tag vta-service-v0.95.0 (2c5ecbc1; also tagged vta-hcp-v0.6.1 and vta-sdk-v0.102.1): HCP draft-3, create 0.2, revise 0.3, withdraw 0.3, import 0.2, get 0.3, directives/set",
-      "image": "vta:hcp-0.95.0",
-      "imageId": "sha256:c4c70ddaeaae51234908d7e91808a1908863de6f523b59f27fb239cb230ab337",
+      "what": "the VTA built with the hcp feature, from the VTI release tag vta-service-v0.100.0 (0faeda7d): openvti-starter's published vta 0.100.0 image. HCP reads and writes through the one store (an entry write needs a context source, which the stack's seed sets first), and the VTA starts hardened, which needs VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND=1 over the lab's plaintext seed file (hcp/compose.yml; dev only)",
+      "image": "vta:0faeda7d",
+      "imageId": "sha256:516776c92e3937881d4c338ab295b0da051e2fe2812870159908686b87f0cdd9",
       "build": {
         "repository": "OpenVTC/verifiable-trust-infrastructure",
-        "commit": "2c5ecbc1757857942c1a1492cfb75634dff3b31f",
+        "commit": "0faeda7d9bab4a57893a164ba8a709b5d96077cb",
         "features": ["setup", "rest", "didcomm", "tsp", "cli-synthesis", "aws-secrets", "webvh", "hcp"],
-        "dockerfile": "Dockerfile at the repository root at the commit above, sha256 47934be2cad555ec7ba4b3c314b60f9eaec60f4ba5c956c83a735229aadd5fd5",
-        "how": "git archive of the tag vta-service-v0.95.0 (2c5ecbc1757857942c1a1492cfb75634dff3b31f) of the repository into an empty directory, then there: docker build -f Dockerfile --build-arg VTI_REF=2c5ecbc1757857942c1a1492cfb75634dff3b31f --build-arg FEATURES=setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp -t vta:hcp-0.95.0 . A rebuild gets a new image id: measure it and move imageId in a commit that says why."
+        "dockerfile": "openvti-starter's docker/vta.Dockerfile; the image's label org.buildathon.dockerfile-sha256 is 0e39d7548d2d63e6a267deb525ec20007e4c450a0e80b6c1b4338807d31fab87",
+        "how": "Not built here: pulled from the starter's registry by the digest in openvti-starter's pins.json (ghcr.io/bmiller59/vta@sha256:516776c92e3937881d4c338ab295b0da051e2fe2812870159908686b87f0cdd9, built by its images.yml) and tagged vta:0faeda7d (`npm run images:pull vta` in code/seas/openvti-starter does both). The image id of a pulled image is that digest. To rebuild instead, follow the starter's docs/IMAGES.md; a rebuild gets a new image id: measure it and move imageId in a commit that says why."
       }
     },
     "mediator": {
@@ -67,15 +67,15 @@
     },
     "vtc": {
       "what": "the VTC that hosts the lab's rooms (LAB_HCP_ROOMS=1 only, D5), from the VTA's own VTI commit so the room host and the VTA that mints room presentations speak the same rooms/* versions",
-      "image": "vtc:2c5ecbc1",
-      "imageId": "sha256:7589636d2a8e4253a0ff99462b42e116abfcc9a4449868ea8cb645be3853de3b",
+      "image": "vtc:0faeda7d",
+      "imageId": "sha256:ce67384a0e1b8cd8e544c6d162743a40d04e35b636efdc4d7d664ae03b6e783c",
       "build": {
         "repository": "OpenVTC/verifiable-trust-infrastructure",
-        "commit": "2c5ecbc1757857942c1a1492cfb75634dff3b31f",
-        "version": "vtc-service 0.43.0",
-        "dockerfile": "hcp/vtc.Dockerfile (openvti-starter's docker/vtc.Dockerfile, byte for byte; its default FEATURES setup,website,tsp); the image's label org.buildathon.dockerfile-sha256 is the same sha256",
+        "commit": "0faeda7d9bab4a57893a164ba8a709b5d96077cb",
+        "version": "vtc-service 0.47.0",
+        "dockerfile": "openvti-starter's docker/vtc.Dockerfile (hcp/vtc.Dockerfile is a byte-for-byte copy); the image's label org.buildathon.dockerfile-sha256 is the same sha256",
         "dockerfileSha256": "7ee48a35fe928fa87b11c4b4a0531bfba503a8129452b3202a3794c5896a28d0",
-        "how": "git archive of the tag vta-service-v0.95.0 (2c5ecbc1757857942c1a1492cfb75634dff3b31f) of the repository into an empty directory, then there: docker build -f <this lab>/hcp/vtc.Dockerfile --build-arg VTI_REF=2c5ecbc1757857942c1a1492cfb75634dff3b31f --build-arg RUST_VERSION=1.100.1 -t vtc:2c5ecbc1 . (the commit rust-toolchain.toml is 1.100.1, the lab Dockerfile defaults to 1.100.0; the built copy ran cargo build with CARGO_BUILD_JOBS=1 to fit an 18 GB cap) A rebuild gets a new image id: measure it and move imageId in a commit that says why."
+        "how": "Not built here: pulled from the starter's registry by the digest in openvti-starter's pins.json (ghcr.io/bmiller59/vtc@sha256:ce67384a0e1b8cd8e544c6d162743a40d04e35b636efdc4d7d664ae03b6e783c, built by its images.yml) and tagged vtc:0faeda7d (`npm run images:pull vtc` in code/seas/openvti-starter does both). The image id of a pulled image is that digest. A rebuild gets a new image id: measure it and move imageId in a commit that says why."
       }
     },
     "cli": {
