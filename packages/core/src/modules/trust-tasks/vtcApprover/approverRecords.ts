@@ -33,6 +33,8 @@ export type ApproverRecord = {
   /** The agent that holds the identity. */
   vtaDid: string
   state: ApproverState
+  /** When it was last marked sent, in milliseconds. Only while it is `sent`. */
+  sentAt?: number
   endedBy?: ApproverEnd
 }
 
