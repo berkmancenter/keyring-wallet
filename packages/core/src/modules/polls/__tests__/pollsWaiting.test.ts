@@ -465,6 +465,53 @@ describe('when the check asks', () => {
     expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB', 'inC', 'inD'])
   })
 
+  // C is joined, and the app goes to the background before (cutOff) or after the check the join started has finished;
+  // then it comes back, `away` later. Who is asked on coming back, and what the stack shows.
+  const joinThenSwitchApps = async (cutOff: boolean, away: number) => {
+    const late: Array<() => void> = []
+    let hold = false
+    mockService.readPolls.mockImplementation((community: string) =>
+      hold
+        ? new Promise((resolve) => late.push(() => resolve(byCommunity(community))))
+        : Promise.resolve(byCommunity(community))
+    )
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    hold = cutOff
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C)
+    expect(asked()).toContain(C)
+    await act(async () => appState('background'))
+    hold = false
+    await act(async () => {
+      late.forEach((answer) => answer())
+      await flush()
+    })
+    mockService.readPolls.mockClear()
+    await act(async () => void jest.advanceTimersByTime(away))
+    await act(async () => {
+      appState('active')
+      await flush()
+    })
+    return { asked: asked(), shown: result.current.map((p) => p.electionId) }
+  }
+
+  test('a lone join whose check is cut off by the background is asked on coming back, inside the floor', async () => {
+    expect(await joinThenSwitchApps(true, 0)).toEqual({ asked: [A, B, C], shown: ['inA', 'inB', 'inC'] })
+  })
+
+  test('the same cut-off join is asked on coming back past the floor (control)', async () => {
+    expect(await joinThenSwitchApps(true, POLLS_CHECK_FLOOR_MS)).toEqual({
+      asked: [A, B, C],
+      shown: ['inA', 'inB', 'inC'],
+    })
+  })
+
+  test('a check that finished before the background keeps the floor: coming back at once asks no one (control)', async () => {
+    expect(await joinThenSwitchApps(false, 0)).toEqual({ asked: [], shown: ['inA', 'inB', 'inC'] })
+  })
+
   // Just joined C, whose read fails in the very check the join started: the polls of A and B show, C's don't.
   const joinWithReadFailing = async (failing: { current: boolean }) => {
     mockService.readPolls.mockImplementation(async (community: string) => {

@@ -306,6 +306,9 @@ const sameCommunities = (a: readonly string[], b: readonly string[]): boolean =>
  * A community that couldn't be read was asked but hasn't answered, so the next membership written asks again even with
  * the communities unchanged. That one keeps to the floor: a community that stays unreachable costs at most one check
  * a minute, and only while memberships are being written.
+ *
+ * A check cut off by the app going to the background shows nothing of what it is told after that, so it is run again on
+ * coming back, inside the floor too: a community joined just before switching apps doesn't wait for the hour.
  */
 export function usePollsWaitingCheck(): void {
   const { agent } = useAgent()
@@ -356,8 +359,9 @@ export function usePollsWaitingCheck(): void {
           publish(found.filter((p) => !left.has(p.communityDid)))
         }
       } catch {
-        // The stack keeps what the last check found: publish is never called, so nothing leaves the screen. This phone's
-        // own records couldn't be read, so no community was asked: the next membership written asks them all.
+        // The stack keeps what it shows. This is for this phone's own records failing to read, before any community is
+        // asked (one that can't be read is caught on its own), so the next membership written asks. Anything else that
+        // threw here, a listener of the stack say, would cost one more check then.
         if (live) knownCommunities = undefined
       } finally {
         leftDuringChecks.delete(left)
@@ -390,8 +394,9 @@ export function usePollsWaitingCheck(): void {
       live = false
       clearInterval(timer)
       membershipChanged.remove()
-      // A change still to be asked (the app went to the background mid-check): the next start asks past the floor.
-      if (askAgain) lastCheck = 0
+      // Cut off mid-check (the app went to the background): what it is told from here on is not shown, so the next start
+      // asks past the floor, for the change that started it or one still waiting. A check that finished keeps the floor.
+      if (checking) lastCheck = 0
     }
   }, [agent, service, linked, active])
 }
