@@ -23,9 +23,19 @@ const ERROR_TYPE_PREFIX = 'https://trusttasks.org/spec/trust-task-error/'
  */
 export type SentDocument = { replyType: string; id: string; threadId?: string }
 
+/** What a signed document's reply is matched to. Nothing for a document with no id, which no reply can name. */
+export const sentDocument = (type: string, signed: Readonly<Record<string, unknown>>): SentDocument | undefined =>
+  typeof signed.id === 'string'
+    ? {
+        replyType: `${type}#response`,
+        id: signed.id,
+        ...(typeof signed.threadId === 'string' ? { threadId: signed.threadId } : {}),
+      }
+    : undefined
+
 export type CommunityReply =
-  /** A signed success: its payload. */
-  | { kind: 'response'; payload: Record<string, unknown> }
+  /** A signed success: its payload, and when the community signed it, in milliseconds, if it says. */
+  | { kind: 'response'; payload: Record<string, unknown>; issuedAt?: number }
   /** A signed refusal: its message, if it gave one. */
   | { kind: 'error'; message?: string }
   /** Nothing that can be checked. */
@@ -63,7 +73,8 @@ export async function readCommunityReply(
       return { kind: 'error', message: text(reply.payload.message) }
     }
     if (reply.type !== sent.replyType) return UNKNOWN
-    return { kind: 'response', payload: reply.payload }
+    const issuedAt = Date.parse(text(reply.issuedAt) ?? '')
+    return { kind: 'response', payload: reply.payload, ...(Number.isFinite(issuedAt) ? { issuedAt } : {}) }
   } catch {
     return UNKNOWN
   }
