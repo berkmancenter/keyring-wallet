@@ -12,6 +12,7 @@ import { ROOMS_LEFT_EVENT } from '../../rooms/useMyRooms'
 import { COMMUNITY_CHANGED_EVENT } from '../../trust-tasks/module/communityChanged'
 
 import {
+  POLLS_CHECK_FLOOR_MS,
   POLLS_CHECK_MS,
   dropVotedPolls,
   findPollsWaiting,
@@ -462,6 +463,67 @@ describe('when the check asks', () => {
     })
     expect(asked()).toContain(D)
     expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB', 'inC', 'inD'])
+  })
+
+  // Just joined C, whose read fails in the very check the join started: the polls of A and B show, C's don't.
+  const joinWithReadFailing = async (failing: { current: boolean }) => {
+    mockService.readPolls.mockImplementation(async (community: string) => {
+      if (community === C && failing.current) throw new Error('unreachable')
+      return byCommunity(community)
+    })
+    const { result } = renderHook(() => usePollsWaiting())
+    mount()
+    await act(flush)
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C)
+    mockService.readPolls.mockClear()
+    return result
+  }
+  const pass = (ms: number) => act(async () => void jest.advanceTimersByTime(ms))
+
+  test('a community that could not be read is asked again at the next membership written, the communities unchanged', async () => {
+    const failing = { current: true }
+    const result = await joinWithReadFailing(failing)
+    expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB'])
+    failing.current = false
+    await pass(POLLS_CHECK_FLOOR_MS)
+    await membershipSaved(C)
+    expect(asked()).toContain(C)
+    expect(result.current.map((p) => p.electionId)).toEqual(['inA', 'inB', 'inC'])
+    // It has answered now, so the next membership written asks no one.
+    mockService.readPolls.mockClear()
+    await pass(POLLS_CHECK_FLOOR_MS)
+    await membershipSaved(C)
+    expect(mockService.readPolls).not.toHaveBeenCalled()
+  })
+
+  test('with every community read, the next membership written asks no one, past the floor too (control)', async () => {
+    await joinWithReadFailing({ current: false })
+    await pass(POLLS_CHECK_FLOOR_MS)
+    await membershipSaved(C)
+    expect(mockService.readPolls).not.toHaveBeenCalled()
+  })
+
+  test('a community that stays unreachable costs one check a minute at most, however many memberships are written', async () => {
+    await joinWithReadFailing({ current: true })
+    for (let i = 0; i < 5; i++) await membershipSaved(C)
+    expect(checksAsked()).toBe(0)
+    await pass(POLLS_CHECK_FLOOR_MS)
+    for (let i = 0; i < 5; i++) await membershipSaved(C)
+    expect(checksAsked()).toBe(1)
+  })
+
+  test("a check that could not read this phone's own records asked no one, so the next membership written asks", async () => {
+    mount()
+    await act(flush)
+    mockService.readPolls.mockClear()
+    const findById = mockAgent.current?.genericRecords.findById as unknown as jest.Mock
+    findById.mockRejectedValueOnce(new Error('store closed'))
+    mockMemberships.current = [...mockMemberships.current, { communityDid: C }]
+    await membershipSaved(C)
+    expect(mockService.readPolls).not.toHaveBeenCalled()
+    await membershipSaved(C)
+    expect(asked()).toContain(C)
   })
 
   // A phone with several agents: two identities members of A. Leaving as one drops A's cards at once (the leave);

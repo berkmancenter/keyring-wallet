@@ -211,13 +211,16 @@ export async function hidePollCard(
  * With `POLLS_CHECK_PARALLEL` on, every community is asked at once (each on its own identity's session; listings on the
  * shared one take turns there), and `onEach` hears the list so far as each one answers, in the communities' order.
  * Off: one community after another, as before.
+ *
+ * `onUnread` hears each community that couldn't be read: the list alone can't tell it from one with no poll waiting.
  */
 export async function findPollsWaiting(
   service: Pick<PollService, 'readPolls' | 'record'>,
   communityDids: readonly string[],
   hidden: HiddenPolls,
   now: number,
-  onEach?: (answered: ReadonlyMap<string, PollWaiting[]>) => void
+  onEach?: (answered: ReadonlyMap<string, PollWaiting[]>) => void,
+  onUnread?: (communityDid: string) => void
 ): Promise<PollWaiting[]> {
   const communities = [...new Set(communityDids)]
   const answered = new Map<string, PollWaiting[]>()
@@ -226,6 +229,7 @@ export async function findPollsWaiting(
     try {
       polls = await service.readPolls(communityDid, { state: 'voting' })
     } catch {
+      onUnread?.(communityDid)
       answered.set(communityDid, [])
       onEach?.(answered)
       return
@@ -298,6 +302,10 @@ const sameCommunities = (a: readonly string[], b: readonly string[]): boolean =>
  * One check at a time. A change heard while a check is asking is asked once more right after it, however many
  * memberships were written meanwhile: a sweep that brings cards for several communities, each written on its own and
  * each heard on its own, costs one check after the one under way, not one each.
+ *
+ * A community that couldn't be read was asked but hasn't answered, so the next membership written asks again even with
+ * the communities unchanged. That one keeps to the floor: a community that stays unreachable costs at most one check
+ * a minute, and only while memberships are being written.
  */
 export function usePollsWaitingCheck(): void {
   const { agent } = useAgent()
@@ -332,12 +340,25 @@ export function usePollsWaitingCheck(): void {
         if (live) knownCommunities = communities
         // Each community's cards as it answers (POLLS_CHECK_PARALLEL): the others keep what the stack shows until theirs do.
         const stillIn = () => communities.filter((c) => !left.has(c))
-        const found = await findPollsWaiting(service, communities, hidden, Date.now(), (answered) => {
-          if (live && isPollsCheckParallelOn()) publish(mergeAnswered(waiting.items ?? NONE, stillIn(), answered))
-        })
-        if (live) publish(found.filter((p) => !left.has(p.communityDid)))
+        const unread = new Set<string>()
+        const found = await findPollsWaiting(
+          service,
+          communities,
+          hidden,
+          Date.now(),
+          (answered) => {
+            if (live && isPollsCheckParallelOn()) publish(mergeAnswered(waiting.items ?? NONE, stillIn(), answered))
+          },
+          (communityDid) => unread.add(communityDid)
+        )
+        if (live) {
+          unreadCommunities = unread
+          publish(found.filter((p) => !left.has(p.communityDid)))
+        }
       } catch {
-        // The stack keeps what the last check found: publish is never called, so nothing leaves the screen.
+        // The stack keeps what the last check found: publish is never called, so nothing leaves the screen. This phone's
+        // own records couldn't be read, so no community was asked: the next membership written asks them all.
+        if (live) knownCommunities = undefined
       } finally {
         leftDuringChecks.delete(left)
         checking = false
@@ -352,7 +373,11 @@ export function usePollsWaitingCheck(): void {
         if (event?.what !== 'membership') return
         void memberCommunities(agent as Agent)
           .then((now) => {
-            if (!live || (knownCommunities && sameCommunities(now, knownCommunities))) return
+            if (!live) return
+            if (knownCommunities && sameCommunities(now, knownCommunities)) {
+              // Nothing new to ask, unless one of them couldn't be read last time: inside the floor, that waits.
+              return now.some((c) => unreadCommunities.has(c)) ? check() : undefined
+            }
             // Decided now, before any asking: the rest of a burst compares equal and asks no one.
             knownCommunities = now
             askAgain = true
@@ -377,9 +402,12 @@ let lastCheck = 0
  * them as they are asks no one.
  */
 let knownCommunities: readonly string[] | undefined
+/** Those of them the last check couldn't read: asked, with no answer yet. */
+let unreadCommunities: ReadonlySet<string> = new Set()
 
 /** Forget when the last check ran, and what it asked (tests). */
 export function resetPollsCheckFloor(): void {
   lastCheck = 0
   knownCommunities = undefined
+  unreadCommunities = new Set()
 }
