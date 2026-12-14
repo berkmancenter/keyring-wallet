@@ -60,3 +60,18 @@ by the link reader), with the sender's cases marked pending.
 | **Path**   | `tests/fixtures/agent-connect/hcp-fetch.json`                                |
 | **Commit** | `57438f74e006015437b2a1bbf0396e5f1b93002c` (the integration tip, after #124) |
 | **Copied** | 2026-12-05                                                                   |
+
+## `room-read-grant-1.0.json`
+
+The room read grant `keyring/agent/room-read-grant/1.0` (`docs/plans/agent-connect-plan/2026-12-07-bam.md` §3, step
+R3): a grant the plugin takes, with its window capped at D69's bounds, and each refusal (unknown scope, another room,
+another agent, ended, and each malformed member). Keyring reads it in `../rooms/__tests__/readGrant.test.ts`: its copy
+of the plugin's reading (`readRoomReadGrant`) must give each case, and `buildRoomReadGrant` must write the vector's grant
+exactly. Nothing sends a grant yet (steps R4 and R5).
+
+|            |                                                                                                                       |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Source** | https://github.com/albertoleon7794/vta-agent-memory, PR #144 (draft)                                                  |
+| **Path**   | `tests/fixtures/agent-connect/room-read-grant-1.0.json`                                                               |
+| **Commit** | `c713705294ff6998b9a816b2270dea385891dff7` on `feat/room-read-grant`; blob `e627b93f668cb9940859ae5057c69b67648ca5f2` |
+| **Copied** | 2026-12-07                                                                                                            |
