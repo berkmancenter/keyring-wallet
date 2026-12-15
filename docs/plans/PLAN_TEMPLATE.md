@@ -14,7 +14,7 @@ and the reason in its place once, so the omission is a decision.
 **Status:** Draft | Proposed | Accepted, building | Implemented. <one line on where it stands>   <!-- Implemented only when the last stacked PR has merged and a companion records the deviations (CLAUDE.md, "When the plan is done") -->
 <!-- opt-in marker, alone on its line in the header block: the checker then enforces tiers, lanes, owners and upstream asks (CLAUDE.md, "Tiers, lanes and upstream asks"). Every new plan carries it -->
 <!-- plan-format: tiers -->
-<!-- only when the plan has a user-facing flow but no mockups and no §6 UX section yet: the checker then asks for flow walkthroughs (CLAUDE.md, "Flow walkthroughs") -->
+<!-- only when the plan has a user-facing flow but no mockups and no §6 UX section yet: the checker then asks for user stories and flow walkthroughs (CLAUDE.md, "User stories", "Flow walkthroughs") -->
 <!-- plan-ui: yes -->
 **Roadmap epic:** <link, if any>
 **Scope:** <one sentence>
@@ -30,6 +30,12 @@ and the reason in its place once, so the omission is a decision.
 > precision part wins and this part is the bug.
 
 <2–4 plain sentences: what a person does and sees, and why. No protocol terms. (§n)>
+
+**Who this is for** (§1.1)
+
+- <Persona>: <who they are and what they want, in the words of §1.1's personas line>
+- <Persona>: <…>
+- Stories: <n> in P0, <n> in P1, <n> in P2<, and <n> dropped>. Or "No user-facing flow (§1.1)."
 
 ```mermaid
 flowchart LR
@@ -87,6 +93,25 @@ or expires. Or the video link and its length. Or "No user-facing flow (§6.1)." 
 > plan's section n.
 
 ## 1. Scope, non-goals and baseline
+
+<Scope, non-goals and what the plan does not claim; the baseline commits.>
+
+### 1.1 User stories
+
+<!-- Required when the plan adds or changes a user-facing flow (CLAUDE.md, "User stories"). Written before the design, the mockups and the flow walkthroughs: each flow in §6.1 walks through one or more of these stories. With none, replace this subsection's body with the one line:
+User stories: not applicable, because <one-line reason>. -->
+
+**Personas:** <persona>: <one line, who they are and what they want> · <persona>: <…>   <!-- each persona named once, then used by that name in the table. Say "group", never "circle" -->
+
+| Story id | Persona | Story | Tier | Acceptance | Flow | Step / test |
+|---|---|---|---|---|---|---|
+| US-1 | <persona> | As a <persona>, I want <goal>, so that <reason> | P0 | <one observable sentence: what the person sees or can do> | A | 7.1, <test file or e2e name> |
+| US-2 | <persona> | As a <persona>, I want <to be told when access is revoked while I am using it>, so that <…> | P0 | <…> | A2e | 7.2, <test> |
+| US-3 | <persona> | As a <persona>, I want <to open the app for the first time and see where to start>, so that <…> | P1 | <…> | A1 | 7.3, <test> |
+| US-4 | <persona> | As a <persona>, I want <…>, so that <…> | P2 | <…> | B | not claimed, because <reason: e.g. P2 is not built in this plan> |
+| US-5 | <persona> | <the story as it was> | dropped | <why and when it was dropped> | — | — |
+
+<!-- Story ids are stable: never renumber; a dropped story keeps its row with the tier "dropped". Flow names a §6.1 flow id (A) or frame id (A2e); Step / test names the §7 step and the §8 test, or "not claimed, because …". Include stories for failure and edge states, not only the happy path: access revoked during an action, a lost connection, a second client or device, the empty state, first run. -->
 ## 2. Current state
 ## 3. Design
 ## 4. Constraints (cited)
@@ -95,7 +120,7 @@ or expires. Or the video link and its length. Or "No user-facing flow (§6.1)." 
 
 ### 6.1 Flow walkthroughs
 
-<!-- Required when the plan adds or changes a user-facing flow (CLAUDE.md, "Flow walkthroughs"). With none, replace this subsection's body with the one line:
+<!-- Required when the plan adds or changes a user-facing flow (CLAUDE.md, "Flow walkthroughs"). Each flow walks through the §1.1 stories it names on its **Stories:** line, and every live story is walked through by some flow or frame. With none, replace this subsection's body with the one line:
 Flow walkthroughs: not applicable, because <one-line reason>. -->
 
 #### Flow A: <what the person does, e.g. Connect an agent>
@@ -103,6 +128,7 @@ Flow walkthroughs: not applicable, because <one-line reason>. -->
 **Who:** <the role doing it: holder, room owner, witness operator>
 **Entry:** <where it starts: the screen and control, a scanned code, a notification>
 **Preconditions:** <what is true before frame A1: onboarded, online, has a contact>
+**Stories:** <the §1.1 story ids this flow walks through: US-1, US-2>
 
 | Frame | Screen | Sees | Does | System does | Next | Step, test |
 |---|---|---|---|---|---|---|

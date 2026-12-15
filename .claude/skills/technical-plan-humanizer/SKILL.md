@@ -32,6 +32,12 @@ parts apart"); copy them from `PLAN_TEMPLATE.md`.
    can follow: what someone taps, sees and gets. No protocol or architecture terms
    in the first screenful (no message names, transports, key types, module
    names); a term that cannot be avoided gets a plain gloss.
+   Then **"Who this is for"**, when the plan has user stories (§1.1): a short
+   list with each persona and its one line from the personas list, and one line
+   counting the stories per tier ("Stories: 6 in P0, 3 in P1, 2 in P2, 1
+   dropped"). Copy the personas' words and count the table's rows; add no
+   persona, need or story the precision section lacks. A plan with no
+   user-facing flow says so in a line.
 2. **The journey diagram**, before any other picture: a `flowchart LR` of what
    each person does and sees, screen by screen, in the plan's own copy. It is the
    simplest true picture of the feature. Caption it.
@@ -258,13 +264,24 @@ the flow and the words in something that looks like Keyring.
 - An interactive prototype is an extra self-contained `.html` in the same folder,
   linked from the overview. The SVGs stay the reviewed record.
 
+## User stories (when the plan has a user-facing flow)
+
+The stories are precision content (`docs/plans/CLAUDE.md`, "User stories"):
+`### 1.1 User stories`, a personas list and a table that traces each story to a
+flow and to a step and test. They are written before the flows, by whoever drafts
+the precision section, not by this skill. The overview's "Who this is for" only
+summarises them. If, while writing it, you find a person the flows serve who has
+no story, or no story for a failure the mockups show, that is a gap in the
+precision section: fix it there first.
+
 ## Flow walkthroughs (when the plan has a user-facing flow)
 
 The walkthrough itself is precision content (`docs/plans/CLAUDE.md`, "Flow
 walkthroughs"): `### 6.1 Flow walkthroughs`, a frames table per flow with the
 exact copy, the action, what the system does, the next frame and the step and test
-behind each frame, and an `**Alternate states:**` line. Write it after the
-mockups, from them and from §6's copy, before the overview's "Walk through it".
+behind each frame, a `**Stories:**` line, and an `**Alternate states:**` line.
+Write it after the mockups, from them, from §6's copy and from §1.1's stories,
+before the overview's "Walk through it".
 
 - Read the flow as the person would, from the entry point, and write a frame for
   every screen they meet, in order. A frame you cannot fill (no copy for it, no
@@ -357,6 +374,9 @@ whom. It does not re-summarise the plan.
       assumptions are listed under the sheet; you have opened `sheet.png` itself
       (not the SVGs in an editor) and, next to a real screenshot, it reads as
       Keyring.
+- [ ] "Who this is for" lists the personas of §1.1 in their own words and the
+      story counts per tier match the table; or the plan says it has no
+      user-facing flow.
 - [ ] Each user-facing flow has a walkthrough whose frames use §6's copy and the
       mockups' screens, account for empty, error, waiting, expired, cancel and
       permission denied, and each name a step and a test; the overview's "Walk
@@ -369,8 +389,9 @@ whom. It does not re-summarise the plan.
 - [ ] No AI, Claude or tool attribution anywhere.
 - [ ] `node --experimental-strip-types scripts/plans/check-plans.ts <file>`
       passes: headings, markers, `§` references, Mermaid headers, mockup paths
-      and fingerprints, a contact sheet that is embedded and current, and flow
-      walkthroughs where the plan has UI (`docs/plans/CLAUDE.md`, "Checking a plan's structure").
+      and fingerprints, a contact sheet that is embedded and current, and user
+      stories and flow walkthroughs that trace to each other where the plan has
+      UI (`docs/plans/CLAUDE.md`, "Checking a plan's structure").
 
 If an item fails because the precision section is missing something, fix the
 precision section first, then come back.

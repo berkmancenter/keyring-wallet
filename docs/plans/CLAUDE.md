@@ -110,6 +110,10 @@ order. Do not start a later step on a precision section that has not passed step
 
 1. **Draft the precision section.** Precision first: the overview is a summary of
    something, and summarising a draft just produces a confident summary of gaps.
+   When the plan has a user-facing flow, write the user stories (§1.1, below,
+   "User stories") before the design, the mockups and the flows: they say who the
+   plan is for and what each person needs, including when things go wrong, and
+   the flows are then written to carry them.
 2. **Check it for completeness and correctness.** Run the checklist below.
    The check scales with the plan (below, "How much checking a plan
    needs"). Correctness means checking claims against their sources, not re-reading
@@ -125,9 +129,10 @@ order. Do not start a later step on a precision section that has not passed step
    `technical-plan-humanizer` skill.
 4. **Diagrams, mockups and flow walkthroughs.** Draw the flows and architecture,
    and the mockups if the plan has UI, per the convention below. Then write the
-   flow walkthroughs (below, "Flow walkthroughs") from the mockups and the copy:
-   each user-facing flow frame by frame, with its waiting, error, empty, expired,
-   cancel and permission-denied frames. They are part of the overview but a
+   flow walkthroughs (below, "Flow walkthroughs") from the stories, the mockups and
+   the copy: each user-facing flow frame by frame, with its waiting, error, empty,
+   expired, cancel and permission-denied frames, naming the stories it walks
+   through. A story no flow carries is a missing flow or a story to drop. They are part of the overview but a
    separate step because they need their own check against the precision section
    (every arrow, every string and every frame must exist there).
 5. **Review.** A human reviews the overview, mockups and walkthroughs; an agent
@@ -161,6 +166,16 @@ Each item is either present or explicitly marked "not applicable" with a reason.
 - [ ] **Baseline.** The commits the plan was measured at (Keyring, bifold, and any
       upstream pins), so "current state" can be re-checked.
 - [ ] **Scope and non-goals**, including what the plan does *not* claim.
+- [ ] **User stories, when a user-facing flow is added or changed** (§1.1): the
+      personas, each named once; a story per thing a person needs, as "As a …,
+      I want …, so that …", each with a stable `US-n` id, a tier, one observable
+      acceptance sentence, the flow that walks it through and the step and test
+      that prove it (or "not claimed, because …"). **Not only the happy path:**
+      stories for failure and edge states, at least access revoked during an
+      action, a lost connection, a second client or device, the empty state and
+      first run, each present or stated as not applying. Written before the
+      flows; or the line "User stories: not applicable, because <reason>"
+      (below, "User stories").
 - [ ] **Current state**, with file paths and symbols at the baseline.
 - [ ] **Design**, including data formats, message shapes, state, and error
       behaviour, specific enough to implement without asking.
@@ -184,9 +199,9 @@ Each item is either present or explicitly marked "not applicable" with a reason.
       frames in order (screen, exact copy, action, what the system does, next
       frame, and the step and test behind it), including the empty, error,
       waiting, expired, cancel and permission-denied frames; as a screen
-      sequence, or a linked video with a timestamped transcript; or the line
-      "Flow walkthroughs: not applicable, because <reason>" (below, "Flow
-      walkthroughs").
+      sequence, or a linked video with a timestamped transcript; each flow
+      naming the stories it walks through; or the line "Flow walkthroughs: not
+      applicable, because <reason>" (below, "Flow walkthroughs").
 - [ ] **Steps with acceptance criteria**, each checkable, each in a tier and
       with an owner (next item).
 - [ ] **Tiers, lanes and order** (§7.0): P0, P1 and P2 are iterative MVPs, each
@@ -378,6 +393,53 @@ Cross-link them explicitly in the headers — parent → subtask and subtask →
 parent. A plan that does not name its companions gets read alone and acted on
 alone.
 
+## User stories
+
+A plan or subtask plan that adds or changes a user-facing flow says who it is
+for and what each person needs, in `### 1.1 User stories` of the precision
+section, right after scope and non-goals (a migrated plan that cannot renumber
+puts it as the next free subsection of its scope section; the checker finds it
+by its title). The stories come first and guide everything after them: the
+design serves them, the mockups draw them and the flow walkthroughs carry them.
+A plan that starts from screens tends to build a whole feature for one person on
+one good day; a story list makes the other people and the bad days visible
+before anything is drawn.
+
+**What the section holds.**
+
+- `**Personas:**` a short list, each persona named once with a line on who they
+  are and what they want, then used by that name in the table. The product word
+  is "group", never "circle".
+- The table `| Story id | Persona | Story | Tier | Acceptance | Flow | Step / test |`,
+  one row per story:
+  - **Story id**: `US-1`, `US-2`, …, unique and stable. Ids are never renumbered;
+    a dropped story keeps its row with the tier `dropped` and, in Acceptance, why
+    and when, like a step id.
+  - **Story**: "As a <persona>, I want <goal>, so that <reason>".
+  - **Tier**: P0, P1 or P2, the tier that delivers it (below, "Tiers, lanes and
+    upstream asks"), or `dropped`.
+  - **Acceptance**: one observable sentence, what the person sees or can do.
+  - **Flow**: the §6.1 flow id (`A`) or frame id (`A2e`) that walks the story
+    through; several separated by commas.
+  - **Step / test**: the §7 step that builds it and the §8 test that proves it,
+    or "not claimed, because <reason>" (a P2 story this plan does not build, say).
+
+**Stories for the bad days, not only the happy path.** Include a story for each
+failure and edge state a person can meet: access revoked while they are using
+it, a lost or slow connection, a second client or device, the empty state, and
+first run, plus any the feature adds (an expired invitation, a declined request).
+A state that cannot occur is left out with a reason in the section's text. These
+stories are what the walkthrough's alternate frames carry.
+
+**Traceability, both ways.** Every live story names a flow or frame that exists
+in §6.1 and a step and test (or "not claimed"); every flow in §6.1 names the
+stories it walks through on a `**Stories:**` line. A story no flow carries is a
+missing flow; a flow that carries no story is a flow nobody asked for.
+
+**Exemption.** A plan with no user-facing flow says so in one line, where the
+section would be: `User stories: not applicable, because <one-line reason>.` A
+plan whose flow walkthroughs are not applicable needs no stories either.
+
 ## Flow walkthroughs
 
 A plan or subtask plan that adds or changes a user-facing flow walks through each
@@ -393,7 +455,7 @@ plan time is where they are found.
 
 - `**Who:**` the role doing it, `**Entry:**` where it starts (screen and control,
   a scanned code, a notification) and `**Preconditions:**` what is true before
-  the first frame.
+  the first frame, then `**Stories:**` the §1.1 story ids the flow walks through.
 - A frames table, one row per frame, alternate frames included:
   `| Frame | Screen | Sees | Does | System does | Next | Step, test |`. **Screen**
   links the frame's mockup SVG when one is drawn (or names the screen and says it
@@ -442,6 +504,9 @@ frames.
 The reviewer reads the walkthrough one frame at a time against the acceptance
 criteria in §7, and checks that:
 
+- every story in §1.1 is carried by the frames its Flow cell names, failure and
+  edge stories included, and each flow's `**Stories:**` line is the stories it
+  actually carries;
 - every frame's copy is §6's copy, and every frame with a mockup matches it;
 - every frame maps to a stack-table step and a test in its "Step, test" cell, and
   every acceptance criterion that a person sees is reached by some frame;
@@ -804,6 +869,25 @@ format, so a reviewer can spend their time on the content:
   before the rule (2026-12-15) that have UI and no walkthrough yet are listed in
   `FLOW_WALKTHROUGH_ALLOW` in the checker, each a follow-up removed in the PR that
   adds its walkthroughs; the checker prints the list on every run.
+
+- **User stories:** the same plans have a numbered "User stories" section
+  ("User stories" above) with a `**Personas:**` line or list and the table
+  `| Story id | Persona | Story | Tier | Acceptance | Flow | Step / test |`. Story
+  ids read `US-n` and are unique; each live story reads "As a …, I want …, so
+  that …", has a tier P0, P1 or P2 (or `dropped`, which keeps the row and skips
+  the rest), an acceptance sentence, flow or frame ids that exist in the
+  walkthrough, and a step id with its test or "not claimed, because …". At
+  least one live story names a failure or edge state in its Story or Acceptance
+  (a broad word list: revoked, lost, offline, connection, expired, cancel,
+  empty, first run, second device, denied, declined, error, and the like; the
+  checker cannot judge whether the set of such stories is complete, which is
+  the checklist's and the reviewer's job). Every `Flow …` in the walkthrough
+  cites at least one live story id, and only ids in the table. The line "User
+  stories: not applicable, because <reason>", or a walkthrough that is not
+  applicable, replaces the section. Plans written before the rule (2026-12-15)
+  that have UI and no stories yet are listed in `USER_STORIES_ALLOW`, each a
+  follow-up removed in the PR that adds its stories; the checker prints the list
+  on every run.
 
 - **Plans with `<!-- plan-format: tiers -->`:** the extra rules in "Tiers, lanes
   and upstream asks" above, and a person's name, not a role, in each Who cell of

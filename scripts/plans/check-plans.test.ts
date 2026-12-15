@@ -7,7 +7,7 @@ import path from 'node:path'
 
 import { sha256, sheetManifest } from './mockup-kit/kit.ts'
 import { fingerprint } from './mockup-kit/tokens.ts'
-import { ALTERNATE_STATES, ASKS_COLUMNS, checkText, FLOW_WALKTHROUGH_ALLOW, UI_MARKER, classify, ROLE_CHECK_START, ROLE_CREDIT_ALLOW, ROLE_HINT, TIERS_MARKER, mockupProblem, FORMAT_START, HUMAN_MARKER, isExternalRef, namedDocuments, PRECISION_MARKER, run, sectionRefs } from './check-plans.ts'
+import { ALTERNATE_STATES, ASKS_COLUMNS, checkText, FLOW_WALKTHROUGH_ALLOW, NON_HAPPY, STORY_COLUMNS, USER_STORIES_ALLOW, UI_MARKER, classify, ROLE_CHECK_START, ROLE_CREDIT_ALLOW, ROLE_HINT, TIERS_MARKER, mockupProblem, FORMAT_START, HUMAN_MARKER, isExternalRef, namedDocuments, PRECISION_MARKER, run, sectionRefs } from './check-plans.ts'
 
 const HUMAN = `${HUMAN_MARKER}\n\n> **Human part: for people deciding and reviewing.** The precision part wins.\n`
 const PRECISION = `${PRECISION_MARKER}\n\n> **Precision part: for implementers and agents.** Implement from this.\n`
@@ -566,7 +566,7 @@ const TRANSCRIPT =
   '| 0:07 | A2 | Face ID prompt | looks at the phone | unlocks the key | 7.2, devices run |\n'
 const walk = (flow: string): string => `## 3. Flow walkthroughs\n\n${flow}`
 const wmsgs = (body: string, walkthrough = '', file = 'docs/plans/x-plan.md'): string[] =>
-  checkText(file, 'plan', plan(body, undefined, walkthrough), () => true, () => KIT_SVG).map((p) => p.message).filter((m) => /walkthrough|flow|frame|transcript|alternate|video/i.test(m))
+  checkText(file, 'plan', plan(body, undefined, walkthrough), () => true, () => KIT_SVG).map((p) => p.message).filter((m) => !m.startsWith('user stories:') && /walkthrough|flow|frame|transcript|alternate|video/i.test(m))
 
 test('walkthroughs: a UI plan with a frames table, its fields and its alternate states passes', () => {
   assert.deepEqual(wmsgs(UX + walk(FLOW_HEAD + FRAMES + '\n' + ALT)), [])
@@ -631,4 +631,101 @@ test('walkthroughs: a video with a timestamped transcript passes; without the tr
 
 test('walkthroughs: a flow whose screens are unchanged links the walkthrough it reuses', () => {
   assert.deepEqual(wmsgs(UX + walk('#### Flow B: Revoke an agent\n\n**Unchanged from:** [agent-connect-plan Flow C](./agent-connect-plan.md#flow-c-revoke)\n')), [])
+})
+
+// User stories (docs/plans/CLAUDE.md, "User stories").
+
+const STORIES =
+  '### 1.1 User stories\n\n**Personas:** holder: a person with the app who connects their own agent.\n\n' +
+  `| ${STORY_COLUMNS.join(' | ')} |\n|---|---|---|---|---|---|---|\n` +
+  '| US-1 | holder | As a holder, I want to connect my agent, so that it can act for me | P0 | The agent shows as connected | A | 7.1, ConnectAgent.test.tsx |\n' +
+  '| US-2 | holder | As a holder, I want to know when the connection is lost mid-scan, so that I can retry | P0 | An error with Try again | A2e | 7.2, e2e connect |\n' +
+  '| US-3 | holder | As a holder, I want to connect a second agent, so that each device has one | P2 | Two agents listed | A | not claimed, because P2 is not built yet |\n'
+const STORY_UX = UX.replace('## 1. Scope\n\nText.\n\n', `## 1. Scope\n\nText.\n\n${STORIES}\n`)
+const STORY_FLOW = FLOW_HEAD.replace('**Preconditions:** onboarded, online\n', '**Preconditions:** onboarded, online\n**Stories:** US-1, US-2, US-3\n')
+const FRAMES_E = FRAMES + '| A2e | scanner, error | "Connection lost" | taps Try again | retries | A2 | 7.2, e2e connect |\n'
+const storyText = (body: string): string => plan(body, undefined, '')
+const smsgs = (body: string, file = 'docs/plans/x-plan.md'): string[] =>
+  checkText(file, 'plan', storyText(body), () => true, () => KIT_SVG).map((p) => p.message).filter((m) => m.startsWith('user stories:'))
+const GOOD_STORIES = STORY_UX + walk(STORY_FLOW + FRAMES_E + '\n' + ALT)
+
+test('user stories: a UI plan whose stories and flows trace both ways passes, with the walkthrough rules too', () => {
+  // The contact-sheet rules (tested above) are left out: the fixture's frame links a mockup without a sheet.
+  const all = checkText('docs/plans/x-plan.md', 'plan', storyText(GOOD_STORIES), () => true, () => KIT_SVG).map((p) => p.message)
+  assert.deepEqual(all.filter((m) => !/sheet/.test(m)), [])
+})
+
+test('user stories: a UI plan without a stories section fails; with no UI signal it is not asked for one', () => {
+  const m = smsgs(UX + walk(STORY_FLOW.replace('**Stories:** US-1, US-2, US-3\n', '') + FRAMES_E + '\n' + ALT))
+  assert.equal(m.length, 1)
+  assert.match(m[0], /user-facing flow .* but no stories: add a numbered "User stories" section/)
+  assert.deepEqual(smsgs('## 1. Scope\n\nText.\n'), [])
+})
+
+test('user stories: "User stories: not applicable, because …" exempts a plan, but only with a reason; so does a walkthrough not applicable', () => {
+  const noStories = UX + walk(STORY_FLOW + FRAMES_E + '\n' + ALT)
+  assert.deepEqual(smsgs(noStories + '\nUser stories: not applicable, because the flow is unchanged for every person.\n'), [])
+  assert.ok(smsgs(noStories + '\nUser stories: not applicable.\n').some((m) => m.includes('no stories')))
+  assert.deepEqual(smsgs(UX + '\n' + NOT_APPLICABLE), [])
+})
+
+test('user stories: allowlisted plans are exempt, and the list is not empty', () => {
+  assert.ok(USER_STORIES_ALLOW.size > 0)
+  assert.deepEqual(smsgs(UX, [...USER_STORIES_ALLOW][0]), [])
+})
+
+test('user stories: a story without a flow, or naming a flow or frame the walkthrough lacks, fails', () => {
+  const none = smsgs(GOOD_STORIES.replace('| P0 | The agent shows as connected | A |', '| P0 | The agent shows as connected | |'))
+  assert.ok(none.some((m) => m.includes('US-1 names no flow')))
+  const unknown = smsgs(GOOD_STORIES.replace('| An error with Try again | A2e |', '| An error with Try again | C, A9 |'))
+  assert.ok(unknown.some((m) => m.includes('US-2 names flow "C", which is not a flow or frame')))
+  assert.ok(unknown.some((m) => m.includes('US-2 names flow "A9"')))
+  // "Flow A" and a parenthetical note are read as the id A.
+  assert.deepEqual(smsgs(GOOD_STORIES.replace('| The agent shows as connected | A |', '| The agent shows as connected | Flow A (main path) |')), [])
+})
+
+test('user stories: a flow that cites no story, or a story not in the table, fails', () => {
+  const m = smsgs(GOOD_STORIES.replace('**Stories:** US-1, US-2, US-3\n', ''))
+  assert.ok(m.some((x) => x.includes('flow "Flow A: Connect an agent" cites no story')))
+  const ghost = smsgs(GOOD_STORIES.replace('**Stories:** US-1, US-2, US-3', '**Stories:** US-1, US-9'))
+  assert.ok(ghost.some((x) => x.includes('cites US-9, not in the stories table')))
+})
+
+test('user stories: ids are US-n and unique; a dropped story keeps its row and is not traced', () => {
+  const dup = smsgs(GOOD_STORIES.replace('| US-3 |', '| US-2 |'))
+  assert.ok(dup.some((m) => m.includes('US-2 is used twice')))
+  assert.ok(smsgs(GOOD_STORIES.replace('| US-3 |', '| S3 |')).some((m) => m.includes('story id "S3" must read US-<n>')))
+  const dropped = GOOD_STORIES.replace(
+    '| US-3 | holder | As a holder, I want to connect a second agent, so that each device has one | P2 | Two agents listed | A | not claimed, because P2 is not built yet |',
+    '| US-3 | holder | Connect a second agent | dropped | Dropped 2026-12-15: one agent per holder | — | — |',
+  )
+  assert.deepEqual(smsgs(dropped), [])
+  // A flow that cites only a dropped story cites no live story.
+  assert.ok(smsgs(dropped.replace('**Stories:** US-1, US-2, US-3', '**Stories:** US-3')).some((m) => m.includes('cites no story')))
+})
+
+test('user stories: each live story has the As a / I want / so that form, a tier, an acceptance and a step or "not claimed" with a reason', () => {
+  const row = (cells: string): string[] =>
+    smsgs(GOOD_STORIES.replace('| US-1 | holder | As a holder, I want to connect my agent, so that it can act for me | P0 | The agent shows as connected | A | 7.1, ConnectAgent.test.tsx |', `| US-1 | ${cells} |`))
+  assert.ok(row('holder | Connect my agent | P0 | Connected | A | 7.1, t').some((m) => m.includes('"As a <persona>, I want <goal>, so that <reason>"')))
+  assert.ok(row('holder | As a holder, I want x, so that y | P3 | Connected | A | 7.1, t').some((m) => m.includes('tier "P3"')))
+  assert.ok(row('holder | As a holder, I want x, so that y | P0 | | A | 7.1, t').some((m) => m.includes('acceptance sentence')))
+  assert.ok(row(' | As a holder, I want x, so that y | P0 | Connected | A | 7.1, t').some((m) => m.includes('name the persona')))
+  assert.ok(row('holder | As a holder, I want x, so that y | P0 | Connected | A | TBD').some((m) => m.includes('"Step / test"')))
+  assert.ok(row('holder | As a holder, I want x, so that y | P0 | Connected | A | not claimed').some((m) => m.includes('needs its reason')))
+  assert.ok(row('holder | As a holder, I want x, so that y | P0 | Connected | A | an e2e test').some((m) => m.includes('names no step id')))
+})
+
+test('user stories: a personas line and the table are required', () => {
+  assert.ok(smsgs(GOOD_STORIES.replace('**Personas:** holder', 'holder')).some((m) => m.includes('**Personas:**')))
+  assert.ok(smsgs(GOOD_STORIES.replace('| Step / test |', '| Step |')).some((m) => m.includes('add the table')))
+})
+
+test('user stories: at least one story names a failure or edge state', () => {
+  const happy = GOOD_STORIES.replace('I want to know when the connection is lost mid-scan, so that I can retry | P0 | An error with Try again', 'I want to see my agent, so that I trust it | P0 | The agent is listed')
+  assert.ok(smsgs(happy).some((m) => m.includes('every story is a happy path')))
+  for (const s of ['access revoked mid-action', 'the connection is lost', 'a second device joins', 'the list is empty', 'on first run', 'the camera is denied']) {
+    assert.ok(NON_HAPPY.test(s), s)
+  }
+  assert.ok(!NON_HAPPY.test('As a holder, I want to connect my agent, so that it can act for me'))
 })

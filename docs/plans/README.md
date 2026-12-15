@@ -104,6 +104,15 @@ invisible to an agent reading the codebase. So:
    sequence from the mockup kit; a linked video with a timestamped transcript
    is accepted where motion or device behaviour matters. A plan with no such
    flow says so in one line ([`CLAUDE.md`](./CLAUDE.md), "Flow walkthroughs").
+10. **User stories come before the flows.** The same plans open with who they
+    are for: a short list of personas and a table of user stories ("As a …, I
+    want …, so that …"), each with a stable id, a tier, one observable
+    acceptance sentence, the flow that walks it through and the step and test
+    that prove it, or "not claimed" with a reason. Stories cover the bad days
+    as well as the good: access revoked mid-action, a lost connection, a second
+    device, the empty state, first run. Every flow names the stories it carries,
+    so nothing is drawn that nobody needs and nothing needed goes undrawn
+    ([`CLAUDE.md`](./CLAUDE.md), "User stories").
 
 ## Working on this workstream
 

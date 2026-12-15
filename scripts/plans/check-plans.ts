@@ -46,6 +46,14 @@
 //               `**Alternate states:**` line covering empty, error, waiting, expired, cancel and permission; or it says
 //               "Flow walkthroughs: not applicable, because <reason>". Plans in FLOW_WALKTHROUGH_ALLOW are exempt.
 //
+//   user stories: the same plans have a numbered "User stories" section with a `**Personas:**` line and the table
+//               `Story id | Persona | Story | Tier | Acceptance | Flow | Step / test`: ids `US-n`, unique; each live story
+//               "As a …, I want …, so that …", tier P0–P2 (or `dropped`, which keeps the row), an acceptance sentence,
+//               flow ids or frame ids that exist in the walkthrough, and a step id with its test or "not claimed, because …";
+//               at least one story names a failure or edge state; every walkthrough flow cites a live story id. The line
+//               "User stories: not applicable, because <reason>", or walkthroughs not applicable, exempts a plan. Plans in
+//               USER_STORIES_ALLOW are exempt.
+//
 //   node --experimental-strip-types scripts/plans/check-plans.ts            → every plan under docs/plans/
 //   node --experimental-strip-types scripts/plans/check-plans.ts <file…>    → only these files
 //   (Node 22.6 or later; `bun scripts/plans/check-plans.ts` also works.) Exit 1 on any error.
@@ -906,6 +914,9 @@ export const uiSignal = (lines: Line[], hs: Heading[]): string | null => {
   return null
 }
 
+/** A table cell left empty or as a placeholder. */
+const blank = (c: string | undefined): boolean => /^(|-|—|–|\?|tbd|todo|n\/a)$/i.test((c ?? '').replace(/[*_`]/g, '').trim())
+
 const checkWalkthroughs = (lines: Line[], hs: Heading[], problem: (n: number, m: string) => void): void => {
   const signal = uiSignal(lines, hs)
   if (!signal) return
@@ -928,7 +939,6 @@ const checkWalkthroughs = (lines: Line[], hs: Heading[], problem: (n: number, m:
     return
   }
   const field = (ls: Line[], name: string): boolean => ls.some((l) => !l.inFence && new RegExp(`^\\s*[-*]?\\s*\\*\\*${name}:\\*\\*\\s*\\S`).test(l.text))
-  const blank = (c: string | undefined): boolean => /^(|-|—|–|\?|tbd|todo|n\/a)$/i.test((c ?? '').replace(/[*_`]/g, '').trim())
   for (const f of flows) {
     const body = within(f.n, end(f))
     const name = `"${f.title}"`
@@ -975,6 +985,129 @@ const checkWalkthroughs = (lines: Line[], hs: Heading[], problem: (n: number, m:
   }
 }
 
+// User stories (docs/plans/CLAUDE.md, "User stories"): a plan with a user-facing flow says who it is for and what
+// each person wants, in a stories table that traces both ways to the flow walkthroughs and on to the steps and tests.
+
+/** One row per story; dropped stories keep their row with the tier `dropped`. */
+export const STORY_COLUMNS = ['Story id', 'Persona', 'Story', 'Tier', 'Acceptance', 'Flow', 'Step / test']
+/** The one-line exemption for a plan with no user-facing flow. */
+export const STORIES_NA = /^\s*[-*]?\s*(?:\*\*)?User stories:?(?:\*\*)?:?\s+not applicable,?\s+because\s+\S/i
+const STORIES_HEADING = /^\d+(?:\.\d+)*\.?\s+User stories\b/i
+const STORY_ID = /\bUS-\d+\b/g
+/**
+ * Words that mark a story about a failure or edge state rather than the happy path. At least one live story must use
+ * one, in its Story or Acceptance cell. The list is broad on purpose: it only asks that some story names such a state.
+ */
+export const NON_HAPPY =
+  /\b(?:fail\w*|error\w*|revok\w*|lost|loses?|offline|disconnect\w*|connection|expir\w*|cancel\w*|empty|first (?:run|time|launch|use)|second (?:client|device|phone)|another (?:client|device|phone)|denie[sd]|deny|declin\w*|refus\w*|reject\w*|time[sd]? out|timeout|retry|undo|wrong|invalid|missing|no longer|interrupt\w*|removed|unavailable|slow|nothing yet)\b/i
+
+/**
+ * Plans that predate the user-stories rule and have a user-facing flow but no stories yet; listed so the rule can ship
+ * without editing other people's plans. Paths are relative to the repository root. Each entry is a follow-up: remove
+ * it in the PR that adds the plan's stories. The checker prints how many plans this list exempts.
+ */
+export const USER_STORIES_ALLOW = new Set<string>([
+  // Mockups and §6 UX written before this rule (2026-12-15), with no stories or walkthroughs yet.
+  'docs/plans/agent-connect-plan.md',
+  // Mockups for §6.1, §6.2 and §6.5 written before this rule (2026-12-15), with no stories or walkthroughs yet.
+  'docs/plans/privacy-compliance-plan.md',
+])
+
+const checkStories = (lines: Line[], hs: Heading[], problem: (n: number, m: string) => void): void => {
+  const signal = uiSignal(lines, hs)
+  if (!signal) return
+  const say = (n: number, m: string): void => problem(n, `user stories: ${m}`)
+  // "User stories: not applicable, because …", or no user-facing flow to walk through: nothing to trace.
+  if (lines.some((l) => !l.inFence && (STORIES_NA.test(l.text) || WALKTHROUGH_NA.test(l.text)))) return
+  const end = (h: Heading): number => hs.find((x) => x.n > h.n && x.level <= h.level)?.n ?? Infinity
+  const within = (from: number, to: number): Line[] => lines.filter((l) => l.n > from && l.n < to)
+  const section = hs.find((h) => h.level >= 2 && h.number !== null && STORIES_HEADING.test(h.title))
+  if (!section) {
+    const scope = hs.find((h) => h.level === 2 && h.number === '1')
+    say(
+      scope?.n ?? hs.find((h) => h.level === 2)?.n ?? 1,
+      `this plan has a user-facing flow (${signal}) but no stories: add a numbered "User stories" section ` +
+        '(`### 1.1 User stories` in the template), or the line "User stories: not applicable, because <reason>"',
+    )
+    return
+  }
+  const body = within(section.n, end(section))
+  if (!body.some((l) => !l.inFence && /^\s*[-*]?\s*\*\*Personas:\*\*/.test(l.text))) {
+    say(section.n, 'name each persona once, on a `**Personas:**` line or list before the table')
+  }
+  const table = tablesIn(body).find((t) => headerIs(t, STORY_COLUMNS))
+  if (!table) {
+    say(section.n, `add the table \`| ${STORY_COLUMNS.join(' | ')} |\``)
+    return
+  }
+  if (table.rows.length === 0) say(table.n, 'the stories table has no stories')
+
+  // The walkthrough's flow ids (`#### Flow A: …` → A) and frame ids (A1, A2e), which a story's Flow cell may name.
+  const walkthrough = hs.find((h) => h.level >= 2 && h.number !== null && WALKTHROUGH_HEADING.test(h.title))
+  const flows = walkthrough ? hs.filter((h) => h.n > walkthrough.n && h.n < end(walkthrough) && h.level > walkthrough.level && /^Flow\b/i.test(h.title)) : []
+  const flowIds = new Set(flows.map((f) => /^Flow\s+([A-Za-z0-9]+)/i.exec(f.title)?.[1]).filter((x): x is string => !!x))
+  const frameIds = new Set<string>()
+  for (const f of flows) {
+    for (const t of tablesIn(within(f.n, end(f)))) {
+      const col = headerIs(t, FRAME_COLUMNS) ? 0 : headerIs(t, TRANSCRIPT_COLUMNS) ? 1 : -1
+      if (col >= 0) for (const r of t.rows) frameIds.add((r.cells[col] ?? '').replace(/[*_`]/g, '').trim())
+    }
+  }
+
+  const stories = new Map<string, boolean>() // id -> live (not dropped)
+  const live: { story: string; acceptance: string }[] = []
+  for (const r of table.rows) {
+    const c = r.cells.map((x) => x ?? '')
+    const id = c[0].replace(/[*_`]/g, '').trim()
+    if (!/^US-\d+$/.test(id)) say(r.n, `story id "${id}" must read US-<n>`)
+    else if (stories.has(id)) say(r.n, `${id} is used twice: story ids are unique and never renumbered (a dropped story keeps its row, tier "dropped")`)
+    const tier = c[3].replace(/[*_`]/g, '').trim()
+    const dropped = /^dropped\b/i.test(tier)
+    if (!stories.has(id)) stories.set(id, !dropped)
+    if (dropped) continue
+    live.push({ story: c[2], acceptance: c[4] })
+    if (!/^P[012]$/.test(tier)) say(r.n, `${id}: tier "${tier}" must be P0, P1, P2 or "dropped"`)
+    if (blank(c[1])) say(r.n, `${id}: name the persona`)
+    if (!/\bas an?\b/i.test(c[2]) || !/\bI want\b/i.test(c[2]) || !/\bso that\b/i.test(c[2])) {
+      say(r.n, `${id}: write the story as "As a <persona>, I want <goal>, so that <reason>"`)
+    }
+    if (blank(c[4])) say(r.n, `${id}: give one observable acceptance sentence`)
+    const named = blank(c[5])
+      ? []
+      : c[5]
+          .replace(/[*_`]/g, '')
+          .replace(/\([^)]*\)/g, ' ')
+          .replace(/\b(?:flows?|frames?|and)\b/gi, ' ')
+          .split(/[\s,;/·]+/)
+          .filter((t) => t !== '')
+    if (named.length === 0) say(r.n, `${id} names no flow: give the flow id (A) or frame id (A2e) in the flow walkthroughs that walks it through`)
+    else if (walkthrough) {
+      for (const t of named) if (!flowIds.has(t) && !frameIds.has(t)) say(r.n, `${id} names flow "${t}", which is not a flow or frame in "${walkthrough.title}"`)
+    }
+    const step = c[6].replace(/[*_`]/g, '').trim()
+    if (blank(step)) say(r.n, `${id}: name the step and the test that prove it in "Step / test", or "not claimed, because <reason>"`)
+    else if (/\bnot claimed\b/i.test(step)) {
+      if (!/\bnot claimed\W+\w/i.test(step)) say(r.n, `${id}: "not claimed" needs its reason ("not claimed, because …")`)
+    } else if (!/\b\d+\.\d+\b/.test(step)) say(r.n, `${id}: "Step / test" names no step id (e.g. 7.2); give the step and its test, or "not claimed, because <reason>"`)
+  }
+  if (live.length > 0 && !live.some((s) => NON_HAPPY.test(`${s.story} ${s.acceptance}`))) {
+    say(
+      table.n,
+      'every story is a happy path: add stories for failure and edge states (access revoked mid-action, a lost connection, ' +
+        'a second client, the empty state, first run), each naming the state in its Story or Acceptance',
+    )
+  }
+
+  // Every flow in the walkthrough walks through at least one live story, and cites only stories in the table.
+  for (const f of flows) {
+    const text = [f.title, ...within(f.n, end(f)).filter((l) => !l.inFence).map((l) => l.text)].join('\n')
+    const cited = [...new Set(text.match(STORY_ID) ?? [])]
+    const unknown = cited.filter((id) => !stories.has(id))
+    if (unknown.length > 0) say(f.n, `flow "${f.title}" cites ${unknown.join(', ')}, not in the stories table`)
+    if (!cited.some((id) => stories.get(id) === true)) say(f.n, `flow "${f.title}" cites no story: add a \`**Stories:**\` line with the US- ids it walks through`)
+  }
+}
+
 /** Every problem in one file. `file` is the path used for messages and for resolving links. */
 export const checkText = (
   file: string,
@@ -999,6 +1132,7 @@ export const checkText = (
     const firstH2 = h2[0]?.n ?? Infinity
     if (lines.some((l) => !l.inFence && l.n < firstH2 && l.text.trim() === TIERS_MARKER)) checkTiers(lines, hs, exists, read, problem)
     if (!FLOW_WALKTHROUGH_ALLOW.has(file)) checkWalkthroughs(lines, hs, problem)
+    if (!USER_STORIES_ALLOW.has(file)) checkStories(lines, hs, problem)
   } else {
     if (h2.length === 0 || h2[0].title !== 'Summary') {
       problem(h2[0]?.n ?? 1, `a dated companion from ${FORMAT_START} on opens with \`## Summary\` as its first \`##\` heading`)
@@ -1067,5 +1201,7 @@ if (isMain) {
   console.log(`${checked.length} plan file(s) in the two-part format checked, ${problems.length} problem(s)`)
   const exempt = checked.map((f) => path.relative(repoRoot, f).split(path.sep).join('/')).filter((f) => FLOW_WALKTHROUGH_ALLOW.has(f))
   if (exempt.length > 0) console.log(`flow walkthroughs not yet required (FLOW_WALKTHROUGH_ALLOW, follow-ups): ${exempt.join(', ')}`)
+  const noStories = checked.map((f) => path.relative(repoRoot, f).split(path.sep).join('/')).filter((f) => USER_STORIES_ALLOW.has(f))
+  if (noStories.length > 0) console.log(`user stories not yet required (USER_STORIES_ALLOW, follow-ups): ${noStories.join(', ')}`)
   process.exit(problems.length > 0 ? 1 : 0)
 }
