@@ -7,13 +7,16 @@ import path from 'node:path'
 
 import { sha256, sheetManifest } from './mockup-kit/kit.ts'
 import { fingerprint } from './mockup-kit/tokens.ts'
-import { ASKS_COLUMNS, checkText, classify, ROLE_CHECK_START, ROLE_CREDIT_ALLOW, ROLE_HINT, TIERS_MARKER, mockupProblem, FORMAT_START, HUMAN_MARKER, isExternalRef, namedDocuments, PRECISION_MARKER, run, sectionRefs } from './check-plans.ts'
+import { ALTERNATE_STATES, ASKS_COLUMNS, checkText, FLOW_WALKTHROUGH_ALLOW, UI_MARKER, classify, ROLE_CHECK_START, ROLE_CREDIT_ALLOW, ROLE_HINT, TIERS_MARKER, mockupProblem, FORMAT_START, HUMAN_MARKER, isExternalRef, namedDocuments, PRECISION_MARKER, run, sectionRefs } from './check-plans.ts'
 
 const HUMAN = `${HUMAN_MARKER}\n\n> **Human part: for people deciding and reviewing.** The precision part wins.\n`
 const PRECISION = `${PRECISION_MARKER}\n\n> **Precision part: for implementers and agents.** Implement from this.\n`
 
-const plan = (body: string, overview = 'A short overview (§1).\n'): string =>
-  `# Thing — does a thing\n\n**Status:** Draft.\n\n## Overview\n${HUMAN}\n${overview}\n---\n\n${PRECISION}\n${body}`
+/** A plan with the given precision body. Fixtures that link mockups for other rules carry the walkthrough exemption line. */
+const plan = (body: string, overview = 'A short overview (§1).\n', walkthrough = NOT_APPLICABLE): string =>
+  `# Thing — does a thing\n\n**Status:** Draft.\n\n## Overview\n${HUMAN}\n${overview}\n---\n\n${PRECISION}\n${body}\n${walkthrough}`
+
+const NOT_APPLICABLE = 'Flow walkthroughs: not applicable, because this fixture tests another rule.\n'
 
 const companion = (summary: string, findings = '## Findings\n\n### 1. A finding\n'): string =>
   `# 2026 — t\n\n## Summary\n${HUMAN}\n${summary}\n\n${PRECISION}\n${findings}`
@@ -545,4 +548,87 @@ test('roles: a tiers Who cell that names a role is reported once', () => {
   const m = tmsgs(tiered(STEPS, ASKS, row)).filter((x) => x.includes(ROLE_HINT))
   assert.equal(m.length, 1)
   assert.ok(m[0].includes('name the person who decided'))
+})
+
+// Flow walkthroughs (docs/plans/CLAUDE.md, "Flow walkthroughs").
+
+const UX = '## 1. Scope\n\nText.\n\n## 2. UX: screens, states, copy, accessibility\n\nThe connect screen.\n\n'
+const ALT = '**Alternate states:** empty none, because the list is never empty · error A2e · waiting A1w · expired A2x · cancel A1c · permission denied A1p\n'
+const FLOW_HEAD = '#### Flow A: Connect an agent\n\n**Who:** the holder\n**Entry:** My Agent, "Connect an agent"\n**Preconditions:** onboarded, online\n\n'
+const FRAMES =
+  '| Frame | Screen | Sees | Does | System does | Next | Step, test |\n|---|---|---|---|---|---|---|\n' +
+  '| A1 | [01 connect](./x-plan/mockups/01-a.svg) | "Connect an agent" | taps Scan | opens the camera | A2 | 7.1, ConnectAgent.test.tsx |\n' +
+  '| A2 | scanner | "Point at the code" | scans | sends the request | end | 7.2, e2e connect |\n'
+const VIDEO = '**Video:** [connect prototype](https://example.org/v/1), kept by the project\'s plans folder, recorded 2026-12-10\n\n'
+const TRANSCRIPT =
+  '| Time | Frame | Sees | Does | System does | Step, test |\n|---|---|---|---|---|---|\n' +
+  '| 0:00 | A1 | "Connect an agent" | taps Scan | opens the camera | 7.1, ConnectAgent.test.tsx |\n' +
+  '| 0:07 | A2 | Face ID prompt | looks at the phone | unlocks the key | 7.2, devices run |\n'
+const walk = (flow: string): string => `## 3. Flow walkthroughs\n\n${flow}`
+const wmsgs = (body: string, walkthrough = '', file = 'docs/plans/x-plan.md'): string[] =>
+  checkText(file, 'plan', plan(body, undefined, walkthrough), () => true, () => KIT_SVG).map((p) => p.message).filter((m) => /walkthrough|flow|frame|transcript|alternate|video/i.test(m))
+
+test('walkthroughs: a UI plan with a frames table, its fields and its alternate states passes', () => {
+  assert.deepEqual(wmsgs(UX + walk(FLOW_HEAD + FRAMES + '\n' + ALT)), [])
+})
+
+test('walkthroughs: a UI plan without a walkthrough fails, whichever signal says it has UI', () => {
+  for (const [why, body] of [
+    ['UX section', UX],
+    ['mockups link', '## 1. Scope\n\nSee [01](./x-plan/mockups/01-a.svg).\n'],
+    ['marker', '## 1. Scope\n\nText.\n'],
+  ]) {
+    const text = why === 'marker' ? plan(body, undefined, '').replace('**Status:** Draft.', `**Status:** Draft.\n${UI_MARKER}`) : plan(body, undefined, '')
+    const m = checkText('docs/plans/x-plan.md', 'plan', text, () => true, () => KIT_SVG).map((p) => p.message)
+    assert.ok(m.some((x) => x.includes('no walkthrough')), why)
+  }
+})
+
+test('walkthroughs: a plan with no UI signal, or a UX section marked not applicable, is not asked for one', () => {
+  assert.deepEqual(wmsgs('## 1. Scope\n\nText.\n'), [])
+  assert.deepEqual(wmsgs('## 1. Scope\n\nText.\n\n## 2. UX: screens\n\nNot applicable: no screens change.\n'), [])
+})
+
+test('walkthroughs: "Flow walkthroughs: not applicable, because …" exempts a plan, but only with a reason', () => {
+  assert.deepEqual(wmsgs(UX, 'Flow walkthroughs: not applicable, because the screens only change colour.\n'), [])
+  assert.deepEqual(wmsgs(UX, '**Flow walkthroughs:** not applicable, because nothing a person does changes.\n'), [])
+  assert.ok(wmsgs(UX, 'Flow walkthroughs: not applicable.\n').some((m) => m.includes('no walkthrough')))
+})
+
+test('walkthroughs: allowlisted plans are exempt, and the list is not empty', () => {
+  assert.ok(FLOW_WALKTHROUGH_ALLOW.size > 0)
+  assert.deepEqual(wmsgs(UX, '', [...FLOW_WALKTHROUGH_ALLOW][0]), [])
+})
+
+test('walkthroughs: a section with no flow, a flow with no frames, and missing fields fail', () => {
+  assert.ok(wmsgs(UX + walk('Text only.\n')).some((m) => m.includes('names no flow')))
+  const m = wmsgs(UX + walk('#### Flow A: Connect\n\nThe person connects an agent.\n'))
+  assert.ok(m.some((x) => x.includes('needs `**Who:**`, `**Entry:**`, `**Preconditions:**`')))
+  assert.ok(m.some((x) => x.includes('has no frames')))
+  assert.ok(m.some((x) => x.includes('**Alternate states:**')))
+})
+
+test('walkthroughs: every frame names what is seen, done and next, and the step and test behind it', () => {
+  const bad = FRAMES.replace('| 7.2, e2e connect |', '| TBD |').replace('| "Connect an agent" | taps Scan |', '| | taps Scan |')
+  const m = wmsgs(UX + walk(FLOW_HEAD + bad + '\n' + ALT))
+  assert.ok(m.some((x) => x.startsWith('frame A1: say what the person sees')))
+  assert.ok(m.some((x) => x.startsWith('frame A2: name the step')))
+})
+
+test('walkthroughs: the alternate states line accounts for each state', () => {
+  assert.deepEqual(ALTERNATE_STATES, ['empty', 'error', 'waiting', 'expired', 'cancel', 'permission'])
+  const m = wmsgs(UX + walk(FLOW_HEAD + FRAMES + '\n**Alternate states:** error A2e · cancel A1c\n'))
+  assert.ok(m.some((x) => x.includes('does not account for empty, waiting, expired, permission')))
+})
+
+test('walkthroughs: a video with a timestamped transcript passes; without the transcript, the keeper or m:ss times it fails', () => {
+  assert.deepEqual(wmsgs(UX + walk(FLOW_HEAD + VIDEO + TRANSCRIPT + '\n' + ALT)), [])
+  assert.ok(wmsgs(UX + walk(FLOW_HEAD + VIDEO + ALT)).some((m) => m.includes('a video needs a transcript')))
+  assert.ok(wmsgs(UX + walk(FLOW_HEAD + TRANSCRIPT + '\n' + ALT)).some((m) => m.includes('needs a `**Video:**` line')))
+  assert.ok(wmsgs(UX + walk(FLOW_HEAD + '**Video:** [v](https://example.org/v)\n\n' + TRANSCRIPT + '\n' + ALT)).some((m) => m.includes('kept by')))
+  assert.ok(wmsgs(UX + walk(FLOW_HEAD + VIDEO + TRANSCRIPT.replace('| 0:07 |', '| 7s |') + '\n' + ALT)).some((m) => m.includes('must read m:ss')))
+})
+
+test('walkthroughs: a flow whose screens are unchanged links the walkthrough it reuses', () => {
+  assert.deepEqual(wmsgs(UX + walk('#### Flow B: Revoke an agent\n\n**Unchanged from:** [agent-connect-plan Flow C](./agent-connect-plan.md#flow-c-revoke)\n')), [])
 })

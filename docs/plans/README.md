@@ -96,6 +96,14 @@ invisible to an agent reading the codebase. So:
    what can run in parallel, and upstream asks are recorded with the step and
    tier they block and a fallback, not filed ([`CLAUDE.md`](./CLAUDE.md), "Tiers,
    lanes and upstream asks").
+9. **Flows are walked through, not only described.** A plan that adds or changes
+   a user-facing flow walks through each one frame by frame: who does it, where
+   it starts, what the person sees (the exact copy), does and is told next,
+   including the empty, error, waiting, expired, cancel and permission-denied
+   frames, and the step and test behind each frame. The default is a screen
+   sequence from the mockup kit; a linked video with a timestamped transcript
+   is accepted where motion or device behaviour matters. A plan with no such
+   flow says so in one line ([`CLAUDE.md`](./CLAUDE.md), "Flow walkthroughs").
 
 ## Working on this workstream
 

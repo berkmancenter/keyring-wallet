@@ -14,6 +14,8 @@ and the reason in its place once, so the omission is a decision.
 **Status:** Draft | Proposed | Accepted, building | Implemented. <one line on where it stands>   <!-- Implemented only when the last stacked PR has merged and a companion records the deviations (CLAUDE.md, "When the plan is done") -->
 <!-- opt-in marker, alone on its line in the header block: the checker then enforces tiers, lanes, owners and upstream asks (CLAUDE.md, "Tiers, lanes and upstream asks"). Every new plan carries it -->
 <!-- plan-format: tiers -->
+<!-- only when the plan has a user-facing flow but no mockups and no §6 UX section yet: the checker then asks for flow walkthroughs (CLAUDE.md, "Flow walkthroughs") -->
+<!-- plan-ui: yes -->
 **Roadmap epic:** <link, if any>
 **Scope:** <one sentence>
 **Companions:** [`<plan-name>/`](./<plan-name>/) — review index in §<n>
@@ -45,6 +47,11 @@ Sources (SVG, generated from [`mockups.ts`](./<plan-name>/mockups/mockups.ts)):
 <Assumed in these mockups, when any: each `<…>` stand-in and why. Or delete.>
 
 <Not drawn, because their copy is not defined yet: <screens> (§n). Or delete when every screen is drawn.>
+
+**Walk through it.** <For each flow in §6.1, one line per main frame, in order, naming
+the screen number on the sheet: "1. <who> opens <entry> and sees <screen 1>; 2. taps
+<action> and sees <screen 2>; …", then one line for what happens when it fails, waits
+or expires. Or the video link and its length. Or "No user-facing flow (§6.1)." (§6.1)>
 
 <What it does not claim, and what it adds. (§n)>
 
@@ -84,7 +91,41 @@ Sources (SVG, generated from [`mockups.ts`](./<plan-name>/mockups/mockups.ts)):
 ## 3. Design
 ## 4. Constraints (cited)
 ## 5. Decisions and rejected alternatives
-## 6. UX: screens, states, copy, accessibility   <!-- when there is UI; mockups: <plan-name>/mockups/mockups.ts, drawn with scripts/plans/mockup-kit -->
+## 6. UX: screens, states, copy, accessibility   <!-- when there is UI; mockups: <plan-name>/mockups/mockups.ts, drawn with scripts/plans/mockup-kit. With no UI, the body opens "Not applicable" and the reason -->
+
+### 6.1 Flow walkthroughs
+
+<!-- Required when the plan adds or changes a user-facing flow (CLAUDE.md, "Flow walkthroughs"). With none, replace this subsection's body with the one line:
+Flow walkthroughs: not applicable, because <one-line reason>. -->
+
+#### Flow A: <what the person does, e.g. Connect an agent>
+
+**Who:** <the role doing it: holder, room owner, witness operator>
+**Entry:** <where it starts: the screen and control, a scanned code, a notification>
+**Preconditions:** <what is true before frame A1: onboarded, online, has a contact>
+
+| Frame | Screen | Sees | Does | System does | Next | Step, test |
+|---|---|---|---|---|---|---|
+| A1 | [01 <screen>](./<plan-name>/mockups/01-<screen>.svg) | "<exact header title>", "<exact body copy>", "<button label>" | taps "<button label>" | <what the app and any server do> | A2 | <7.n>, <test file or e2e name> |
+| A2 | [02 <screen>](./<plan-name>/mockups/02-<screen>-<state>.svg) | "<exact copy>" | <action> | <…> | end | <7.n>, <test> |
+| A2w | <screen>, waiting | "<exact waiting copy>" | waits | <what it waits for, and for how long> | A2 or A2x | <7.n>, <test> |
+| A2e | <screen>, error | "<exact error copy>" | taps "<Try again>" | <…> | A1 | <7.n>, <test> |
+
+**Alternate states:** empty <frame, or "none, because …"> · error <A2e> · waiting <A2w> · expired <frame, or "none, because …"> · cancel <frame where back or Cancel leads> · permission denied <frame, or "none, because no permission is asked">
+
+<!-- A video instead of, or as well as, the frames table, when motion, timing, haptics, a biometric prompt or device-only behaviour matters. The recording is linked, never committed:
+**Video:** [<title>](<organisation-owned link>), kept by <who keeps it>, recorded <YYYY-MM-DD>, sha256 <hash of the file>
+
+| Time | Frame | Sees | Does | System does | Step, test |
+|---|---|---|---|---|---|
+| 0:00 | A1 | "<exact copy>" | <action> | <…> | <7.n>, <test> |
+-->
+
+<!-- A flow whose screens are unchanged from a walkthrough already written:
+#### Flow B: <name>
+**Unchanged from:** [<plan> Flow <x>](./<plan>.md#flow-<x>) -->
+
+### 6.2 <Screen, state, copy and accessibility detail, one subsection per screen or group>
 ## 7. Steps and acceptance criteria   <!-- one step = one PR in the stack (CLAUDE.md, "Implementing a plan: stacked PRs"); P0, P1, P2 are iterative MVPs (CLAUDE.md, "Tiers, lanes and upstream asks") -->
 
 ### 7.0 Tiers, lanes and order

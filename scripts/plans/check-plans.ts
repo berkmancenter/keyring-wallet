@@ -39,6 +39,13 @@
 //               and a Who / Owner / Decided by / By table cell is never just a role; text in backticks or double quotes
 //               is not read. Plans in ROLE_CREDIT_ALLOW are exempt.
 //
+//   walkthroughs: a plan with a user-facing flow (it carries `<!-- plan-ui: yes -->`, links mockups, or has a numbered
+//               `UX` section not marked "Not applicable") has a numbered "Flow walkthroughs" section in which each
+//               `Flow …` heading gives Who, Entry and Preconditions, a frames table or a linked video with a timestamped
+//               transcript (or `**Unchanged from:**` a link), a "Step, test" cell for every frame, and an
+//               `**Alternate states:**` line covering empty, error, waiting, expired, cancel and permission; or it says
+//               "Flow walkthroughs: not applicable, because <reason>". Plans in FLOW_WALKTHROUGH_ALLOW are exempt.
+//
 //   node --experimental-strip-types scripts/plans/check-plans.ts            → every plan under docs/plans/
 //   node --experimental-strip-types scripts/plans/check-plans.ts <file…>    → only these files
 //   (Node 22.6 or later; `bun scripts/plans/check-plans.ts` also works.) Exit 1 on any error.
@@ -850,6 +857,124 @@ const checkTiers = (
   }
 }
 
+// Flow walkthroughs (docs/plans/CLAUDE.md, "Flow walkthroughs"): a plan with a user-facing flow walks through each
+// flow frame by frame, as a screen sequence or as a linked video with a timestamped transcript, or says in one line
+// why it has none.
+
+/** Opt-in marker (header block, before `## Overview`): the plan has a user-facing flow even without mockups or a UX section. */
+export const UI_MARKER = '<!-- plan-ui: yes -->'
+/** A screen-sequence walkthrough: one row per frame, alternate frames included. */
+export const FRAME_COLUMNS = ['Frame', 'Screen', 'Sees', 'Does', 'System does', 'Next', 'Step, test']
+/** A video walkthrough's transcript: one row per timestamped step. */
+export const TRANSCRIPT_COLUMNS = ['Time', 'Frame', 'Sees', 'Does', 'System does', 'Step, test']
+/** The alternate states every flow accounts for, as a frame or as "none, because …", on its `**Alternate states:**` line. */
+export const ALTERNATE_STATES = ['empty', 'error', 'waiting', 'expired', 'cancel', 'permission']
+/** The one-line exemption for a plan with no user-facing flow. */
+export const WALKTHROUGH_NA = /^\s*[-*]?\s*(?:\*\*)?Flow walkthroughs:?(?:\*\*)?:?\s+not applicable,?\s+because\s+\S/i
+const WALKTHROUGH_HEADING = /^\d+(?:\.\d+)*\.?\s+Flow walkthroughs\b/i
+
+/**
+ * Plans that predate the flow-walkthrough rule and have a user-facing flow but no walkthrough yet; listed so the rule
+ * can ship without editing other people's plans. Paths are relative to the repository root. Each entry is a follow-up:
+ * remove it in the PR that adds the plan's walkthroughs. The checker prints how many plans this list exempts.
+ */
+export const FLOW_WALKTHROUGH_ALLOW = new Set<string>([
+  // Mockups and §6 UX written before this rule (2026-12-15); its flows are described in §6 prose.
+  'docs/plans/agent-connect-plan.md',
+  // Mockups for §6.1, §6.2 and §6.5 written before this rule (2026-12-15); its flows are described in §6 prose.
+  'docs/plans/privacy-compliance-plan.md',
+])
+
+/**
+ * Why a plan is taken to have a user-facing flow, or null. The signals, in order: the `<!-- plan-ui: yes -->` marker
+ * in the header block; a link into a `mockups/` folder (drawing a screen means the plan designs one); a numbered
+ * `UX` section (the template's §6) whose body does not open with "Not applicable".
+ */
+export const uiSignal = (lines: Line[], hs: Heading[]): string | null => {
+  const firstH2 = hs.find((h) => h.level === 2)?.n ?? Infinity
+  if (lines.some((l) => !l.inFence && l.n < firstH2 && l.text.trim() === UI_MARKER)) return `it carries \`${UI_MARKER}\``
+  for (const l of lines) {
+    if (l.inFence) continue
+    for (const m of withoutCode(l.text).matchAll(LINK)) if (/(^|\/)mockups\//.test(m[2]) && !/^[a-z][a-z0-9+.-]*:/i.test(m[2])) return 'it links mockups'
+  }
+  const ux = hs.find((h) => h.level === 2 && h.number !== null && /^\d+\.?\s+UX\b/.test(h.title))
+  if (ux) {
+    const first = lines.find((l) => l.n > ux.n && l.text.trim() !== '')
+    if (first && !HEADING.test(first.text) && /^not applicable\b/i.test(first.text.trim())) return null
+    return `its "## ${ux.title}" section is not marked not applicable`
+  }
+  return null
+}
+
+const checkWalkthroughs = (lines: Line[], hs: Heading[], problem: (n: number, m: string) => void): void => {
+  const signal = uiSignal(lines, hs)
+  if (!signal) return
+  if (lines.some((l) => !l.inFence && WALKTHROUGH_NA.test(l.text))) return
+  const section = hs.find((h) => h.level >= 2 && h.number !== null && WALKTHROUGH_HEADING.test(h.title))
+  if (!section) {
+    const ux = hs.find((h) => h.level === 2 && h.number !== null && /^\d+\.?\s+UX\b/.test(h.title))
+    problem(
+      ux?.n ?? hs.find((h) => h.level === 2)?.n ?? 1,
+      `this plan has a user-facing flow (${signal}) but no walkthrough: add a numbered "Flow walkthroughs" section ` +
+        '(`### 6.1 Flow walkthroughs` in the template), or the line "Flow walkthroughs: not applicable, because <reason>"',
+    )
+    return
+  }
+  const end = (h: Heading): number => hs.find((x) => x.n > h.n && x.level <= h.level)?.n ?? Infinity
+  const within = (from: number, to: number): Line[] => lines.filter((l) => l.n > from && l.n < to)
+  const flows = hs.filter((h) => h.n > section.n && h.n < end(section) && h.level > section.level && /^Flow\b/i.test(h.title))
+  if (flows.length === 0) {
+    problem(section.n, 'the walkthrough names no flow: add a `#### Flow A: <name>` heading for each flow, with its frames or video transcript')
+    return
+  }
+  const field = (ls: Line[], name: string): boolean => ls.some((l) => !l.inFence && new RegExp(`^\\s*[-*]?\\s*\\*\\*${name}:\\*\\*\\s*\\S`).test(l.text))
+  const blank = (c: string | undefined): boolean => /^(|-|—|–|\?|tbd|todo|n\/a)$/i.test((c ?? '').replace(/[*_`]/g, '').trim())
+  for (const f of flows) {
+    const body = within(f.n, end(f))
+    const name = `"${f.title}"`
+    if (body.some((l) => !l.inFence && /^\s*[-*]?\s*\*\*Unchanged from:\*\*.*\]\([^)]+\)/.test(l.text))) continue
+    const missing = ['Who', 'Entry', 'Preconditions'].filter((k) => !field(body, k))
+    if (missing.length > 0) problem(f.n, `flow ${name} needs ${missing.map((k) => `\`**${k}:**\``).join(', ')} (role, entry point, preconditions)`)
+    const tables = tablesIn(body)
+    const frames = tables.find((t) => headerIs(t, FRAME_COLUMNS))
+    const transcript = tables.find((t) => headerIs(t, TRANSCRIPT_COLUMNS))
+    const video = body.find((l) => !l.inFence && /^\s*[-*]?\s*\*\*Video:\*\*/.test(l.text))
+    if (!frames && !transcript) {
+      problem(
+        f.n,
+        `flow ${name} has no frames: add the table \`| ${FRAME_COLUMNS.join(' | ')} |\`, or a \`**Video:**\` link with the transcript ` +
+          `\`| ${TRANSCRIPT_COLUMNS.join(' | ')} |\`, or \`**Unchanged from:**\` with a link to the walkthrough it reuses`,
+      )
+    }
+    if (frames) {
+      if (frames.rows.length === 0) problem(frames.n, `flow ${name}: the frames table has no frames`)
+      for (const r of frames.rows) {
+        if (blank(r.cells[2]) || blank(r.cells[3]) || blank(r.cells[5])) problem(r.n, `frame ${r.cells[0]}: say what the person sees, what they do and the next frame (or "end")`)
+        if (blank(r.cells[6])) problem(r.n, `frame ${r.cells[0]}: name the step that builds it and the test that covers it in "Step, test"`)
+      }
+    }
+    if (transcript) {
+      if (!video || !/\]\([^)]+\)/.test(video.text)) problem(transcript.n, `flow ${name}: a transcript needs a \`**Video:**\` line linking the recording`)
+      else if (!/kept by/i.test(video.text) || !/\b\d{4}-\d{2}-\d{2}\b|sha256/i.test(video.text)) {
+        problem(video.n, `flow ${name}: the \`**Video:**\` line says who keeps the recording ("kept by …") and pins it with the date recorded or its sha256`)
+      }
+      if (transcript.rows.length === 0) problem(transcript.n, `flow ${name}: the transcript has no steps`)
+      for (const r of transcript.rows) {
+        if (!/^\d{1,2}:\d{2}(?:\.\d+)?$/.test(r.cells[0] ?? '')) problem(r.n, `transcript time "${r.cells[0]}" must read m:ss`)
+        if (blank(r.cells[5])) problem(r.n, `transcript step ${r.cells[0]}: name the step that builds it and the test that covers it in "Step, test"`)
+      }
+    } else if (video && !frames) {
+      problem(video.n, `flow ${name}: a video needs a transcript in the plan: \`| ${TRANSCRIPT_COLUMNS.join(' | ')} |\``)
+    }
+    const alt = body.find((l) => !l.inFence && /^\s*[-*]?\s*\*\*Alternate states:\*\*/.test(l.text))
+    if (!alt) problem(f.n, `flow ${name} needs an \`**Alternate states:**\` line naming a frame, or "none, because …", for each of: ${ALTERNATE_STATES.join(', ')}`)
+    else {
+      const gone = ALTERNATE_STATES.filter((s) => !alt.text.toLowerCase().includes(s))
+      if (gone.length > 0) problem(alt.n, `flow ${name}: the alternate states line does not account for ${gone.join(', ')} (a frame, or "none, because …")`)
+    }
+  }
+}
+
 /** Every problem in one file. `file` is the path used for messages and for resolving links. */
 export const checkText = (
   file: string,
@@ -873,6 +998,7 @@ export const checkText = (
     checkSectionRefs(file, text, hs, problem)
     const firstH2 = h2[0]?.n ?? Infinity
     if (lines.some((l) => !l.inFence && l.n < firstH2 && l.text.trim() === TIERS_MARKER)) checkTiers(lines, hs, exists, read, problem)
+    if (!FLOW_WALKTHROUGH_ALLOW.has(file)) checkWalkthroughs(lines, hs, problem)
   } else {
     if (h2.length === 0 || h2[0].title !== 'Summary') {
       problem(h2[0]?.n ?? 1, `a dated companion from ${FORMAT_START} on opens with \`## Summary\` as its first \`##\` heading`)
@@ -939,5 +1065,7 @@ if (isMain) {
     if (process.env.GITHUB_ACTIONS === 'true') console.log(`::error file=${p.file},line=${p.line}::${p.message}`)
   }
   console.log(`${checked.length} plan file(s) in the two-part format checked, ${problems.length} problem(s)`)
+  const exempt = checked.map((f) => path.relative(repoRoot, f).split(path.sep).join('/')).filter((f) => FLOW_WALKTHROUGH_ALLOW.has(f))
+  if (exempt.length > 0) console.log(`flow walkthroughs not yet required (FLOW_WALKTHROUGH_ALLOW, follow-ups): ${exempt.join(', ')}`)
   process.exit(problems.length > 0 ? 1 : 0)
 }

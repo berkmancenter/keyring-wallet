@@ -123,13 +123,18 @@ order. Do not start a later step on a precision section that has not passed step
    template has the checkbox), so a reviewer can see the check was run.
 3. **Humanize.** Write or update the overview with the
    `technical-plan-humanizer` skill.
-4. **Diagrams and mockups.** Draw the flows and architecture, and the mockups if
-   the plan has UI, per the convention below. They are part of the overview but a
+4. **Diagrams, mockups and flow walkthroughs.** Draw the flows and architecture,
+   and the mockups if the plan has UI, per the convention below. Then write the
+   flow walkthroughs (below, "Flow walkthroughs") from the mockups and the copy:
+   each user-facing flow frame by frame, with its waiting, error, empty, expired,
+   cancel and permission-denied frames. They are part of the overview but a
    separate step because they need their own check against the precision section
-   (every arrow and every string must exist there).
-5. **Review.** A human reviews the overview and mockups; an agent or a second
-   person reviews the precision section. Findings go in a dated companion, and
-   changes they cause start again at step 1 for the sections they touch.
+   (every arrow, every string and every frame must exist there).
+5. **Review.** A human reviews the overview, mockups and walkthroughs; an agent
+   or a second person reviews the precision section. The walkthrough is read
+   step by step against the acceptance criteria (below, "Reviewing a
+   walkthrough"). Findings go in a dated companion, and changes they cause start
+   again at step 1 for the sections they touch.
 
 For a revision, steps 3–4 can be limited to the parts of the overview that
 summarise the sections changed, but they are not skipped: a stale overview is the
@@ -174,6 +179,14 @@ Each item is either present or explicitly marked "not applicable" with a reason.
       main action, or that it has none), where each screen sits in the
       navigation (in a tab or above the tabs), and accessibility. The mockups
       are drawn from this, not the other way round.
+- [ ] **Flow walkthroughs, when a user-facing flow is added or changed**: each
+      flow named, with who does it, its entry point and preconditions, and its
+      frames in order (screen, exact copy, action, what the system does, next
+      frame, and the step and test behind it), including the empty, error,
+      waiting, expired, cancel and permission-denied frames; as a screen
+      sequence, or a linked video with a timestamped transcript; or the line
+      "Flow walkthroughs: not applicable, because <reason>" (below, "Flow
+      walkthroughs").
 - [ ] **Steps with acceptance criteria**, each checkable, each in a tier and
       with an owner (next item).
 - [ ] **Tiers, lanes and order** (§7.0): P0, P1 and P2 are iterative MVPs, each
@@ -364,6 +377,79 @@ why instead.
 Cross-link them explicitly in the headers — parent → subtask and subtask →
 parent. A plan that does not name its companions gets read alone and acted on
 alone.
+
+## Flow walkthroughs
+
+A plan or subtask plan that adds or changes a user-facing flow walks through each
+flow step by step, in `### 6.1 Flow walkthroughs` of the precision section (a
+migrated plan that cannot renumber puts it under its existing UX section, or as a
+new last numbered section; the checker finds it by its title). Mockups show
+screens and §6 lists states, but neither says in what order a person meets them,
+what they do on each, or where a failure, a wait or an expiry takes them; those
+gaps tend to surface only once the screens are built. Writing the walkthrough at
+plan time is where they are found.
+
+**What a walkthrough holds.** One `#### Flow <id>: <name>` per flow, then:
+
+- `**Who:**` the role doing it, `**Entry:**` where it starts (screen and control,
+  a scanned code, a notification) and `**Preconditions:**` what is true before
+  the first frame.
+- A frames table, one row per frame, alternate frames included:
+  `| Frame | Screen | Sees | Does | System does | Next | Step, test |`. **Screen**
+  links the frame's mockup SVG when one is drawn (or names the screen and says it
+  is not drawn); **Sees** quotes the exact copy, as §6 defines it; **Does** is the
+  person's action; **System does** is what the app and any server do; **Next** is
+  the next frame's id or "end"; **Step, test** names the stack-table step that
+  builds the frame and the test that covers it, so no frame is untested. Frame ids
+  are the flow's letter and a number (`A1`, `A2`), with a suffix for an alternate
+  frame (`A2w` waiting, `A2e` error, `A2x` expired).
+- `**Alternate states:**`, one line accounting for each of **empty, error,
+  waiting, expired** (or timed out), **cancel** (and back), and **permission
+  denied**: the frame that shows it, or "none, because …".
+
+**The default medium is the screen sequence**, built from the mockup kit: the
+frames link the SVGs, and the contact sheet (`sheet.png`, with its manifest) is
+the strip a reviewer reads in order. It is text and SVG, so it diffs and reviews
+in git like the rest of the plan. Draw a mockup for each main frame; an alternate
+frame that only changes a line of copy may share its main frame's mockup.
+
+**A video is accepted instead of, or as well as, the frames table** where motion,
+timing, haptics, a biometric prompt or device-only behaviour matters (a scan, an
+attestation prompt, a BLE exchange): a recording of a prototype or of the running
+app. The recording is **linked, never committed**, to keep the repository small,
+and the plan carries what a reviewer comments on and the checker reads:
+
+- `**Video:** [<title>](<link>), kept by <who keeps it>, recorded <YYYY-MM-DD>,
+  sha256 <hash of the file>` (the date or the hash at least; both pin the
+  recording, so a replaced file is noticed).
+- A transcript of timestamped steps:
+  `| Time | Frame | Sees | Does | System does | Step, test |`, times as `m:ss`.
+
+**Assumption:** recordings live in an organisation-owned location (the project's shared
+plans folder, `plans/<plan-name>/`), never a personal account, so a plan's
+evidence outlives whoever recorded it; the "kept by" names that location. If the
+organisation settles on another store, the link and "kept by" change and nothing
+else does.
+
+**Exemptions.** A plan with no user-facing flow says so in one line, where the
+section would be: `Flow walkthroughs: not applicable, because <one-line reason>.`
+A flow whose screens are unchanged from a walkthrough already written gives its
+`#### Flow` heading and `**Unchanged from:** [<plan> Flow <x>](<link>)` instead of
+frames.
+
+### Reviewing a walkthrough
+
+The reviewer reads the walkthrough one frame at a time against the acceptance
+criteria in §7, and checks that:
+
+- every frame's copy is §6's copy, and every frame with a mockup matches it;
+- every frame maps to a stack-table step and a test in its "Step, test" cell, and
+  every acceptance criterion that a person sees is reached by some frame;
+- every alternate state is a frame or a stated "none, because …", and each one
+  leads somewhere (no frame without a Next);
+- a video's transcript matches the recording at the timestamps given.
+
+What the review finds goes in the dated companion, like any other finding.
 
 ## Every substantive change writes a companion
 
@@ -703,6 +789,21 @@ format, so a reviewer can spend their time on the content:
   `sheet.manifest.json` matches the SVGs' hashes, the token fingerprint and the
   sheet layout; otherwise it fails with the regeneration command. This is a
   hash compare: the check needs no browser, and regenerating is a local step.
+
+- **Flow walkthroughs:** a plan or subtask plan with a user-facing flow has a
+  numbered "Flow walkthroughs" section ("Flow walkthroughs" above) in which each
+  `Flow …` heading gives `**Who:**`, `**Entry:**` and `**Preconditions:**`; a
+  frames table, or a `**Video:**` line (a link, "kept by", and a date or sha256)
+  with a transcript in `m:ss`; a filled "Step, test" cell on every frame; and an
+  `**Alternate states:**` line naming empty, error, waiting, expired, cancel and
+  permission. `**Unchanged from:**` with a link replaces the frames, and the line
+  "Flow walkthroughs: not applicable, because <reason>" replaces the section. A
+  plan is taken to have a user-facing flow when it carries `<!-- plan-ui: yes -->`
+  in its header block, links anything in a `mockups/` folder, or has a numbered
+  `UX` section whose body does not open with "Not applicable". Plans written
+  before the rule (2026-12-15) that have UI and no walkthrough yet are listed in
+  `FLOW_WALKTHROUGH_ALLOW` in the checker, each a follow-up removed in the PR that
+  adds its walkthroughs; the checker prints the list on every run.
 
 - **Plans with `<!-- plan-format: tiers -->`:** the extra rules in "Tiers, lanes
   and upstream asks" above, and a person's name, not a role, in each Who cell of
