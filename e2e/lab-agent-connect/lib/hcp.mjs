@@ -264,6 +264,20 @@ export function hcpSeedEntry(text, categories = ["general_preferences"]) {
   };
 }
 
+/** The VTA context the seed's entry lives in: the person's HCP context (Keyring's design note, "general"). */
+export const SEED_CONTEXT = "general";
+export const SEED_CATEGORY = "general_preferences";
+
+/**
+ * `hcp/context-sources/set/0.1`'s payload (VTA 0.98 and later): which VTA context is the person's HCP context. With no
+ * context source set, every entry write is refused as a bare `permissionDenied` (NoContextSource). `prefixes: []`
+ * (every key in the default category) is the setting; `mapped: true` is the fallback, the same through one
+ * `preference/` prefix, for a VTA that refuses an empty prefix map.
+ */
+export function contextSourcesSetPayload({ mapped = false } = {}) {
+  return { sources: [{ contextId: SEED_CONTEXT, prefixes: mapped ? [{ prefix: "preference/", category: SEED_CATEGORY }] : [], defaultCategory: SEED_CATEGORY }] };
+}
+
 const PLAIN_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%=-]+$/;
 
 /** The shell script that makes `did` the VTA config's [hcp] management_client (run in the VTA's container). */

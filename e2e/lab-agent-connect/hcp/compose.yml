@@ -19,6 +19,10 @@ services:
       HCP_MANAGEMENT_CLIENT: "${HCP_MANAGEMENT_CLIENT:?}"
       HCP_CLIENT_OPERATOR_ID: "${HCP_CLIENT_OPERATOR_ID:?}"
       HCP_CLIENT_OPERATOR_NAME: "${HCP_CLIENT_OPERATOR_NAME:?}"
+      # DEV ONLY. From VTA 0.100 the VTA starts hardened, which refuses a plaintext seed file; this stack's seed IS a
+      # plaintext file in the vta-data volume (a throwaway lab, no secret store). The flag lets it start anyway (the store
+      # is encrypted from the first write). Never set it for a VTA that holds anything real.
+      VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND: "1"
     ports:
       - "127.0.0.1:${VTA_PORT}:${VTA_PORT}"
     volumes:

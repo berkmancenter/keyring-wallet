@@ -642,6 +642,7 @@
       "kit": "20-change-memories.svg",
       "words": [
         "ConnectedAgents.MemoryItCanUse",
+        "ConnectedAgents.ChangeMemoriesOwn",
         "ConnectedAgents.ContainsOtherMemories",
         "ConnectedAgents.NewMemory",
         "ConnectedAgents.WidenTitle",
@@ -657,6 +658,12 @@
         {
           "what": "the new memory ticked while the question is open",
           "why": "the view ticks it only once the change is made; a difference to dispose of at the walk"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "ConnectedAgents.ChangeMemoriesOwn",
+          "why": "Alberto (12-08): the agent's own memory is not in the list; not drawn in the canvas"
         }
       ]
     },
@@ -674,6 +681,7 @@
       "kit": "20-change-memories.svg",
       "words": [
         "ConnectedAgents.MemoryItCanUse",
+        "ConnectedAgents.ChangeMemoriesOwn",
         "ConnectedAgents.ContainsOtherMemories",
         "ConnectedAgents.NewMemory",
         "ConnectedAgents.NarrowTitle",
@@ -685,6 +693,12 @@
         {
           "what": "the memory unticked while the question is open",
           "why": "the view unticks it only once the change is made; a difference to dispose of at the walk"
+        }
+      ],
+      "appOnly": [
+        {
+          "what": "ConnectedAgents.ChangeMemoriesOwn",
+          "why": "Alberto (12-08): the agent's own memory is not in the list; not drawn in the canvas"
         }
       ]
     },

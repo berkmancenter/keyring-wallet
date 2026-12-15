@@ -30,7 +30,7 @@ import { serviceEndpointOfType } from '../module/triggerLink'
 import type { ApproverKeys } from './approverKey'
 import { signEnrolStatement, type Enrolment } from './approverStatement'
 import { sendToTheCommunity, type CommunityReader } from './communityPost'
-import { isObject, readCommunityReply, type SentDocument } from './communityReply'
+import { isObject, readCommunityReply, sentDocument } from './communityReply'
 import { ENROL_TYPE, redeemFinishRequest, redeemStartRequest } from './enrolRequest'
 import { withIdentityAgent } from './identitySignature'
 import { readHolds } from './linkReads'
@@ -118,15 +118,6 @@ function enrolmentOf(
   return { subject: identityDid, communityDid, challenge, enrollmentId, expiresAt: expires }
 }
 
-const sentOf = (type: string, signed: Readonly<Record<string, unknown>>): SentDocument | undefined =>
-  typeof signed.id === 'string'
-    ? {
-        replyType: `${type}#response`,
-        id: signed.id,
-        ...(typeof signed.threadId === 'string' ? { threadId: signed.threadId } : {}),
-      }
-    : undefined
-
 /**
  * Set up this phone as an approver for the identity at the community, from the invite link and its claim code. Face
  * ID asks with the words in `prompt`.
@@ -145,7 +136,7 @@ export async function enrolApprover(
   const place = { communityDid, identityDid: identity.did }
   return withIdentityAgent(agent, communityDid, identity, { keys, clock }, async (signOne) => {
     const startSigned = await signOne(redeemStartRequest(place, { token, claimCode }, clock()))
-    const startSent = sentOf(ENROL_TYPE.redeemStart, startSigned)
+    const startSent = sentDocument(ENROL_TYPE.redeemStart, startSigned)
     const startReply = await readCommunityReply(
       await sendToTheCommunity(startSigned, { communities, keys, clock }),
       startSent ?? { replyType: '', id: '' },
@@ -160,12 +151,12 @@ export async function enrolApprover(
 
     const approverDid = await keys.toEnrol({ ...place, vtaDid: identity.vtaDid })
     // From here the community may have bound it: the key is kept until it is known.
-    await keys.markSent(approverDid)
+    await keys.markSent(approverDid, clock())
     const approver = await keys.signer(place, approverDid, 'enrol', prompt)
     const statement = await signEnrolStatement(enrolment, approver, clock)
 
     const finishSigned = await signOne(redeemFinishRequest(statement, undefined, clock()))
-    const finishSent = sentOf(ENROL_TYPE.redeemFinish, finishSigned)
+    const finishSent = sentDocument(ENROL_TYPE.redeemFinish, finishSigned)
     const finishReply = await readCommunityReply(
       await sendToTheCommunity(finishSigned, { communities, keys, clock }),
       finishSent ?? { replyType: '', id: '' },

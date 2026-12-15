@@ -28,6 +28,7 @@ import { AppState, DeviceEventEmitter } from 'react-native'
 import { createKeyLock } from '../../utils/keyLock'
 import { ROOMS_LEFT_EVENT } from '../rooms/useMyRooms'
 import { GenericRecordsCommunityStore, isCurrentMembership } from '../trust-tasks/module/VtiCommunityStore'
+import { COMMUNITY_CHANGED_EVENT, type CommunityChangedEvent } from '../trust-tasks/module/communityChanged'
 import { vtaAgent } from '../trust-tasks/module/vtaAgent'
 
 import type { PollService } from './pollService'
@@ -210,13 +211,16 @@ export async function hidePollCard(
  * With `POLLS_CHECK_PARALLEL` on, every community is asked at once (each on its own identity's session; listings on the
  * shared one take turns there), and `onEach` hears the list so far as each one answers, in the communities' order.
  * Off: one community after another, as before.
+ *
+ * `onUnread` hears each community that couldn't be read: the list alone can't tell it from one with no poll waiting.
  */
 export async function findPollsWaiting(
   service: Pick<PollService, 'readPolls' | 'record'>,
   communityDids: readonly string[],
   hidden: HiddenPolls,
   now: number,
-  onEach?: (answered: ReadonlyMap<string, PollWaiting[]>) => void
+  onEach?: (answered: ReadonlyMap<string, PollWaiting[]>) => void,
+  onUnread?: (communityDid: string) => void
 ): Promise<PollWaiting[]> {
   const communities = [...new Set(communityDids)]
   const answered = new Map<string, PollWaiting[]>()
@@ -225,6 +229,7 @@ export async function findPollsWaiting(
     try {
       polls = await service.readPolls(communityDid, { state: 'voting' })
     } catch {
+      onUnread?.(communityDid)
       answered.set(communityDid, [])
       onEach?.(answered)
       return
@@ -281,9 +286,29 @@ export async function dropVotedPolls(service: Pick<PollService, 'record'>): Prom
   if (keep.length !== items.length) publish(keep)
 }
 
+/** Whether two lists name the same communities, whatever the order. */
+const sameCommunities = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((c) => b.includes(c))
+
 /**
  * The check, run from the tab navigator: when the app opens, when it comes back to the foreground, and once an hour
  * while it stays there; never in the background. Nothing is asked without a linked agent.
+ *
+ * Also when the communities this phone is a member of change (a join, a rejoin, a removal), past the floor, so a
+ * community just joined shows its polls without waiting for the next hour. A membership written again with no
+ * community added or gone (a card refreshed, say) asks no one: the memberships are read on the phone and compared with
+ * what was last asked, or is about to be.
+ *
+ * One check at a time. A change heard while a check is asking is asked once more right after it, however many
+ * memberships were written meanwhile: a sweep that brings cards for several communities, each written on its own and
+ * each heard on its own, costs one check after the one under way, not one each.
+ *
+ * A community that couldn't be read was asked but hasn't answered, so the next membership written asks again even with
+ * the communities unchanged. That one keeps to the floor: a community that stays unreachable costs at most one check
+ * a minute, and only while memberships are being written.
+ *
+ * A check cut off by the app going to the background shows nothing of what it is told after that, so it is run again on
+ * coming back, inside the floor too: a community joined just before switching apps doesn't wait for the hour.
  */
 export function usePollsWaitingCheck(): void {
   const { agent } = useAgent()
@@ -299,8 +324,14 @@ export function usePollsWaitingCheck(): void {
   useEffect(() => {
     if (!agent || !service || !linked || !active) return
     let live = true
+    // A check is asking; a membership change was heard that it may not have read, so ask again past the floor.
+    let checking = false
+    let askAgain = false
     const check = async () => {
-      if (Date.now() - lastCheck < POLLS_CHECK_FLOOR_MS) return
+      if (checking) return
+      if (!askAgain && Date.now() - lastCheck < POLLS_CHECK_FLOOR_MS) return
+      askAgain = false
+      checking = true
       lastCheck = Date.now()
       const left = new Set<string>()
       leftDuringChecks.add(left)
@@ -309,30 +340,79 @@ export function usePollsWaitingCheck(): void {
           memberCommunities(agent as Agent),
           loadHiddenPolls(agent as Agent),
         ])
+        if (live) knownCommunities = communities
         // Each community's cards as it answers (POLLS_CHECK_PARALLEL): the others keep what the stack shows until theirs do.
         const stillIn = () => communities.filter((c) => !left.has(c))
-        const found = await findPollsWaiting(service, communities, hidden, Date.now(), (answered) => {
-          if (live && isPollsCheckParallelOn()) publish(mergeAnswered(waiting.items ?? NONE, stillIn(), answered))
-        })
-        if (live) publish(found.filter((p) => !left.has(p.communityDid)))
+        const unread = new Set<string>()
+        const found = await findPollsWaiting(
+          service,
+          communities,
+          hidden,
+          Date.now(),
+          (answered) => {
+            if (live && isPollsCheckParallelOn()) publish(mergeAnswered(waiting.items ?? NONE, stillIn(), answered))
+          },
+          (communityDid) => unread.add(communityDid)
+        )
+        if (live) {
+          unreadCommunities = unread
+          publish(found.filter((p) => !left.has(p.communityDid)))
+        }
       } catch {
-        // The stack keeps what the last check found.
+        // The stack keeps what it shows. This is for this phone's own records failing to read, before any community is
+        // asked (one that can't be read is caught on its own), so the next membership written asks. Anything else that
+        // threw here, a listener of the stack say, would cost one more check then.
+        if (live) knownCommunities = undefined
       } finally {
         leftDuringChecks.delete(left)
+        checking = false
+        if (askAgain && live) void check()
       }
     }
     void check()
     const timer = setInterval(() => void check(), POLLS_CHECK_MS)
+    const membershipChanged = DeviceEventEmitter.addListener(
+      COMMUNITY_CHANGED_EVENT,
+      (event?: CommunityChangedEvent) => {
+        if (event?.what !== 'membership') return
+        void memberCommunities(agent as Agent)
+          .then((now) => {
+            if (!live) return
+            if (knownCommunities && sameCommunities(now, knownCommunities)) {
+              // Nothing new to ask, unless one of them couldn't be read last time: inside the floor, that waits.
+              return now.some((c) => unreadCommunities.has(c)) ? check() : undefined
+            }
+            // Decided now, before any asking: the rest of a burst compares equal and asks no one.
+            knownCommunities = now
+            askAgain = true
+            return check()
+          })
+          .catch(() => undefined)
+      }
+    )
     return () => {
       live = false
       clearInterval(timer)
+      membershipChanged.remove()
+      // Cut off mid-check (the app went to the background): what it is told from here on is not shown, so the next start
+      // asks past the floor, for the change that started it or one still waiting. A check that finished keeps the floor.
+      if (checking) lastCheck = 0
     }
   }, [agent, service, linked, active])
 }
 
 let lastCheck = 0
+/**
+ * The communities a check last asked, or is about to ask because a membership change was heard: a change that leaves
+ * them as they are asks no one.
+ */
+let knownCommunities: readonly string[] | undefined
+/** Those of them the last check couldn't read: asked, with no answer yet. */
+let unreadCommunities: ReadonlySet<string> = new Set()
 
-/** Forget when the last check ran (tests). */
+/** Forget when the last check ran, and what it asked (tests). */
 export function resetPollsCheckFloor(): void {
   lastCheck = 0
+  knownCommunities = undefined
+  unreadCommunities = new Set()
 }

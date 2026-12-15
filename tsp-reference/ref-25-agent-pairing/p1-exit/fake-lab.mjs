@@ -84,7 +84,7 @@ export function fakeLab(faults = {}) {
       }
       case "rooms/keys/act/0.12": {
         lab.calls.push({ by: who, path, payload: clone(payload) });
-        if (isDelegate(who) && !faults.actServedToDelegate) return denied();
+        if (isDelegate(who) && !faults.actServedToDelegate) return faults.actRefusal ? answerOf(faults.actRefusal) : denied();
         const persona = personaOf(who) ?? (faults.actServedToDelegate ? room.ownerPersonaDid : undefined);
         if (!persona) return denied();
         if (faults.actGivesNoDocument) return ok({});

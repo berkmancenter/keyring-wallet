@@ -11,7 +11,7 @@
  */
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons'
 
 import { ThemedText } from '../../../components/texts/ThemedText'
@@ -264,6 +264,76 @@ const AgentRoomSection: React.FC<AgentRoomSectionProps> = ({
             importantForAccessibility="no"
           />
           <ThemedText style={styles.noteText}>{t('ConnectedAgents.AgentsUseEveryRoom', { persona })}</ThemedText>
+        </View>
+      )}
+    </View>
+  )
+}
+
+/**
+ * The section's place while `useRoomAgents` has no answer to draw: its header with one line, "Checking agents…" while
+ * the first read runs, or "Couldn't check agents. Try again." when it could not be read (a press reads again). The line
+ * is a row's height, so the section's first row takes its place without moving what is under it. Drawn only where the
+ * section may show (room info with both switches on); an answer that says it does not apply then draws nothing.
+ */
+export const AgentRoomSectionWaiting: React.FC<{ failed: boolean; onRetry: () => void }> = ({ failed, onRetry }) => {
+  const { t } = useTranslation()
+  const { ColorPalette } = useTheme()
+  // The section's own caption and row (above), so the line reads as the row that replaces it.
+  const styles = StyleSheet.create({
+    caption: {
+      paddingHorizontal: 16,
+      paddingTop: 18,
+      paddingBottom: 6,
+      fontSize: 13,
+      fontWeight: '700',
+      letterSpacing: 0.5,
+      textTransform: 'uppercase',
+      color: ColorPalette.grayscale.mediumGrey,
+    },
+    item: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+      minHeight: 56,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      backgroundColor: ColorPalette.brand.secondaryBackground,
+    },
+    mark: { width: 36, alignItems: 'center' },
+    label: { flex: 1, minWidth: 0, fontSize: 17, color: ColorPalette.grayscale.mediumGrey },
+  })
+  return (
+    <View>
+      <ThemedText style={styles.caption} accessibilityRole="header">
+        {t('ConnectedAgents.AgentsInThisRoom')}
+      </ThemedText>
+      {failed ? (
+        <Pressable
+          style={styles.item}
+          onPress={onRetry}
+          accessibilityRole="button"
+          accessibilityLabel={t('ConnectedAgents.AgentsCheckFailed')}
+          testID={testIdWithKey('AgentRoomLoadFailed')}
+        >
+          <View style={styles.mark}>
+            <Icon name="refresh" size={24} color={ColorPalette.brand.primary} />
+          </View>
+          <ThemedText style={styles.label}>{t('ConnectedAgents.AgentsCheckFailed')}</ThemedText>
+        </Pressable>
+      ) : (
+        <View
+          style={styles.item}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={t('ConnectedAgents.AgentsChecking')}
+          accessibilityState={{ busy: true }}
+          testID={testIdWithKey('AgentRoomLoading')}
+        >
+          <View style={styles.mark}>
+            <ActivityIndicator size="small" color={ColorPalette.brand.primary} />
+          </View>
+          <ThemedText style={styles.label}>{t('ConnectedAgents.AgentsChecking')}</ThemedText>
         </View>
       )}
     </View>

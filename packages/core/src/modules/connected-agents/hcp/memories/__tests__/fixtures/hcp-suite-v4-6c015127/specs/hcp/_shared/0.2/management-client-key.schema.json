@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trusttasks.org/spec/hcp/_shared/0.2/management-client-key",
+  "title": "Management Client keys — shared definitions for hcp/management-client/*",
+  "description": "The keys (DIDs) that make up the person's Management Client, and the record of keys that were once part of it. Shared by hcp/management-client/set, which changes the list, and hcp/management-client/get, which reads it. HCP defines no such object; this is a carriage rule of the hcp/* family (questions 74, 82 and 83). Every maxLength here is a Trust Tasks framework bound (SPEC §7.3 item 19), not an HCP requirement.",
+  "$defs": {
+    "Did": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 2048,
+      "pattern": "^did:[a-z0-9]+:\\S+$",
+      "description": "A DID (W3C DID Core). The maxLength is a framework bound."
+    },
+    "ManagementClientKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["did", "addedAt", "addedBy"],
+      "description": "One key on the person's Management Client list.",
+      "properties": {
+        "did": {
+          "$ref": "#/$defs/Did",
+          "description": "The key's DID. Any key on the list answers for the person; grant requests are put to the primary."
+        },
+        "addedAt": {
+          "description": "When the key joined the list, or null where it is in effect from the provider's configuration or as its only candidate, not from the list.",
+          "anyOf": [{ "$ref": "../0.1/common.schema.json#/$defs/Instant" }, { "type": "null" }]
+        },
+        "addedBy": {
+          "description": "The DID of the request's issuer that put the key on the list: a key already on it, or, for the first key, the administrator that set it. null where addedAt is null.",
+          "anyOf": [{ "$ref": "#/$defs/Did" }, { "type": "null" }]
+        }
+      }
+    },
+    "PendingRemoval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["did", "requestedBy", "requestedAt", "effectiveAt", "compromised"],
+      "description": "A removal of a key, or a compromise mark on a key no longer listed, that waits out the provider's removal delay. Until effectiveAt the target stays as it is, and any listed key may cancel it.",
+      "properties": {
+        "did": {
+          "$ref": "#/$defs/Did",
+          "description": "The key to be removed, or the former key to be marked."
+        },
+        "requestedBy": {
+          "$ref": "#/$defs/Did",
+          "description": "The listed key that requested it. It lapses where that key is no longer listed at effectiveAt."
+        },
+        "requestedAt": {
+          "$ref": "../0.1/common.schema.json#/$defs/Instant",
+          "description": "When the provider received the request."
+        },
+        "effectiveAt": {
+          "$ref": "../0.1/common.schema.json#/$defs/Instant",
+          "description": "requestedAt plus the provider's removal delay: when it takes effect unless cancelled or lapsed."
+        },
+        "compromised": {
+          "type": "boolean",
+          "description": "true where it carries a compromise mark, which applies only when it takes effect."
+        },
+        "compromisedSince": {
+          "$ref": "../0.1/common.schema.json#/$defs/Instant",
+          "description": "Present only where compromised is true: the instant from which the mark will apply."
+        }
+      }
+    },
+    "FormerManagementClientKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["did", "from", "until", "removedBy", "compromised"],
+      "description": "A period during which a key was on the list and is no longer. A key that left and rejoined has one record per period.",
+      "properties": {
+        "did": { "$ref": "#/$defs/Did" },
+        "from": {
+          "$ref": "../0.1/common.schema.json#/$defs/Instant",
+          "description": "When the key joined the list."
+        },
+        "until": {
+          "$ref": "../0.1/common.schema.json#/$defs/Instant",
+          "description": "When the key left the list."
+        },
+        "removedBy": {
+          "description": "The DID of the key that removed it, or null where the provider dropped it because it stopped being a candidate, or a replacement set took it off.",
+          "anyOf": [{ "$ref": "#/$defs/Did" }, { "type": "null" }]
+        },
+        "compromised": {
+          "type": "boolean",
+          "description": "true where a key on the list marked this key compromised: its writes from compromisedSince on no longer count as the person's."
+        },
+        "compromisedSince": {
+          "$ref": "../0.1/common.schema.json#/$defs/Instant",
+          "description": "Present only where compromised is true: the instant from which the key's writes stop counting as the person's. Never earlier than from."
+        }
+      }
+    }
+  }
+}

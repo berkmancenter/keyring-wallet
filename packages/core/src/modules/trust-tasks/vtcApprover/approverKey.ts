@@ -106,6 +106,13 @@ type Place = { communityDid: string; identityDid: string }
 const isAt = (record: ApproverRecord, place: Place) =>
   record.communityDid === place.communityDid && record.identityDid === place.identityDid
 
+/** A record moved to a state. Only a sent one keeps when it was sent. */
+function inState(record: ApproverRecord, state: ApproverRecord['state'], sentAt?: number): ApproverRecord {
+  const moved = { ...record, state }
+  delete moved.sentAt
+  return sentAt === undefined ? moved : { ...moved, sentAt }
+}
+
 /** One change of the records at a time, whichever instance makes it. */
 let changes: Promise<unknown> = Promise.resolve()
 function oneAtATime<T>(change: () => Promise<T>): Promise<T> {
@@ -207,16 +214,41 @@ export class ApproverKeys {
     if (isHeld(record.vtaDid)) throw new ApproverKeyError('held')
   }
 
-  private move(did: string, from: ApproverRecord['state'][], to: ApproverRecord['state']): Promise<void> {
+  private move(
+    did: string,
+    from: ApproverRecord['state'][],
+    to: ApproverRecord['state'],
+    sentAt?: number
+  ): Promise<void> {
     return oneAtATime(async () => {
       const record = await this.find(did)
       if (!from.includes(record.state)) throw new ApproverKeyError('notUsable')
-      await this.store.put({ ...record, state: to })
+      await this.store.put(inState(record, to, sentAt))
     })
   }
 
-  /** Said before the enrolment is signed: from here the community may have bound it. */
-  markSent = (did: string) => this.move(did, ['made', 'sent'], 'sent')
+  /** The keys at a place that the community's list of approvers can settle: sent, or enrolled. */
+  async unsettledAt(place: Place): Promise<ApproverRecord[]> {
+    return (await this.store.list()).filter((r) => isAt(r, place) && (r.state === 'sent' || r.state === 'enrolled'))
+  }
+
+  /**
+   * Settle a key by what the community's list says: bound there (`enrolled`), or not (`gone`: ended, then deleted).
+   * Only while its record is still as `seen` was before the list was asked for. If it changed, nothing happens: the
+   * list may be older than the change.
+   */
+  async settleAs(seen: ApproverRecord, as: 'enrolled' | 'gone'): Promise<void> {
+    await oneAtATime(async () => {
+      const record = (await this.store.list()).find((r) => r.did === seen.did)
+      if (!record || record.state !== seen.state || record.sentAt !== seen.sentAt) return
+      if (as === 'enrolled') return this.store.put(inState(record, 'enrolled'))
+      await this.store.put({ ...inState(record, 'ended'), endedBy: 'revoked' })
+      await this.delete(record.did)
+    })
+  }
+
+  /** Said before the enrolment is signed, and when: from here the community may have bound it. */
+  markSent = (did: string, at: number = Date.now()) => this.move(did, ['made', 'sent'], 'sent', at)
 
   /** Said when the community has answered that it is bound. */
   markEnrolled = (did: string) => this.move(did, ['sent'], 'enrolled')

@@ -2,7 +2,7 @@
  * fb-P1c's hooks (backlog 3, "The seam with eb"): `useRoomAgents` and `useAddAgentToRoom`. Each answers empty with
  * `isAgentRoomsEnabled()` false, or outside a provider; control: the switch on.
  */
-import { renderHook, waitFor } from '@testing-library/react-native'
+import { act, renderHook, waitFor } from '@testing-library/react-native'
 import React from 'react'
 
 import type { Room } from '../../../rooms/types'
@@ -19,7 +19,7 @@ import {
   type RoomAgentsPort,
 } from '../addToRoom'
 import type { CommunityAgentsSetting } from '../communitySetting'
-import { addRoomOutcomeOf, NO_ROOM_AGENTS, useAddAgentToRoom, useRoomAgents } from '../hooks'
+import { addRoomOutcomeOf, NO_ROOM_AGENTS, roomAgentsChanged, useAddAgentToRoom, useRoomAgents } from '../hooks'
 
 const mockRoom: { current: Room | Error } = { current: new Error('unset') }
 // One service object, as the real hook memoizes it.
@@ -198,8 +198,9 @@ describe('useRoomAgents', () => {
   })
 
   it('says whether the owner can post here: a member with write; a removed member, or one without write, cannot', async () => {
-    const { services } = fakeServices({ records: [otherPersona] })
     const canPost = async (over: Partial<Room>) => {
+      // Services of its own each time: the hook draws the last answer kept for the room at once, from the same ones.
+      const { services } = fakeServices({ records: [otherPersona] })
       mockRoom.current = room(over)
       const { result, unmount } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
       await waitFor(() => expect(result.current.offered).toBe(true))
@@ -250,7 +251,9 @@ describe('useRoomAgents', () => {
     mockRoom.current = room({ tier })
     const { services } = fakeServices({ records: [fresh] })
     const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
-    await waitFor(() => expect(result.current).toEqual({ ...NO_ROOM_AGENTS, refresh: expect.any(Function) }))
+    await waitFor(() =>
+      expect(result.current).toEqual({ ...NO_ROOM_AGENTS, refresh: expect.any(Function), status: 'loaded' })
+    )
   })
 
   it("a room with no community reads 'notStated'; a community's no reads 'no'", async () => {
@@ -297,6 +300,152 @@ describe('useRoomAgents', () => {
     const { result } = renderHook(() => useRoomAgents('room-book-club'))
     await new Promise((r) => setTimeout(r, 10))
     expect(result.current.offered).toBe(false)
+  })
+})
+
+// Room info's wait (12-06): the section was absent until the answer came, and a read that failed looked like no agents.
+describe('useRoomAgents: its status, the answer kept per room, and the room the caller holds', () => {
+  /** A promise and its settle functions, so a test can see what the hook answers before a read comes back. */
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void
+    let reject!: (error: unknown) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  it("is 'loading' until its first answer, then 'loaded' with the agents", async () => {
+    const records = deferred<AgentConnection[]>()
+    const { services: base } = fakeServices({ records: [] })
+    const services = { ...base, listConnections: () => records.promise } as ConnectedAgentsServices
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    expect(result.current.status).toBe('loading')
+    expect(result.current.offered).toBe(false)
+    await act(async () => records.resolve([here]))
+    await waitFor(() => expect(result.current.status).toBe('loaded'))
+    expect(result.current.inRoom.map((a) => a.agentId)).toEqual([here.id])
+  })
+
+  it("CONTROL: an empty answer is 'loaded', not 'failed'", async () => {
+    const { services } = fakeServices({ records: [] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.status).toBe('loaded'))
+    expect(result.current.offered).toBe(true)
+    expect(result.current.inRoom).toEqual([])
+    expect(result.current.addable).toEqual([])
+  })
+
+  it("a read that fails is 'failed' with nothing in it; refresh reads again", async () => {
+    const { services: base } = fakeServices({ records: [here] })
+    let fail = true
+    const services = {
+      ...base,
+      listConnections: async () => {
+        if (fail) throw new Error('store not readable')
+        return [here]
+      },
+    } as ConnectedAgentsServices
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.status).toBe('failed'))
+    expect(result.current.offered).toBe(false)
+    fail = false
+    await act(() => result.current.refresh())
+    expect(result.current.status).toBe('loaded')
+    expect(result.current.inRoom.map((a) => a.agentId)).toEqual([here.id])
+  })
+
+  it('a read that fails after an answer keeps the answer', async () => {
+    const { services: base } = fakeServices({ records: [here] })
+    let fail = false
+    const services = {
+      ...base,
+      listConnections: async () => {
+        if (fail) throw new Error('store not readable')
+        return [here]
+      },
+    } as ConnectedAgentsServices
+    const { result } = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.status).toBe('loaded'))
+    fail = true
+    await act(() => result.current.refresh())
+    expect(result.current.status).toBe('loaded')
+    expect(result.current.inRoom.map((a) => a.agentId)).toEqual([here.id])
+  })
+
+  it('opened again, it answers the last answer for the room at once, and reads again behind it', async () => {
+    const { services: base } = fakeServices({ records: [here] })
+    const reads: ReturnType<typeof deferred<AgentConnection[]>>[] = []
+    const services = {
+      ...base,
+      listConnections: () => {
+        const read = deferred<AgentConnection[]>()
+        reads.push(read)
+        return read.promise
+      },
+    } as ConnectedAgentsServices
+    const first = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(reads).toHaveLength(1))
+    await act(async () => reads[0].resolve([here]))
+    await waitFor(() => expect(first.result.current.status).toBe('loaded'))
+    first.unmount()
+
+    const again = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    // Before the new read comes back: the last answer, not the wait.
+    expect(again.result.current.status).toBe('loaded')
+    expect(again.result.current.inRoom.map((a) => a.agentId)).toEqual([here.id])
+    await waitFor(() => expect(reads).toHaveLength(2))
+    // The read behind it lands: an agent added elsewhere since shows.
+    await act(async () => reads[1].resolve([here, fresh]))
+    await waitFor(() => expect(again.result.current.addable.map((a) => a.agentId)).toEqual([fresh.id]))
+
+    // CONTROL: another room has no answer kept, so it waits.
+    const other = renderHook(() => useRoomAgents('room-other'), { wrapper: wrap(services) })
+    expect(other.result.current.status).toBe('loading')
+    other.unmount()
+    again.unmount()
+  })
+
+  it('an add ends the kept answers: opened again after one, the room waits for its read', async () => {
+    const records = { current: Promise.resolve([here]) as Promise<AgentConnection[]> }
+    const { services: base } = fakeServices({ records: [here] })
+    const services = { ...base, listConnections: () => records.current } as ConnectedAgentsServices
+    const first = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    await waitFor(() => expect(first.result.current.status).toBe('loaded'))
+    first.unmount()
+    roomAgentsChanged()
+    records.current = new Promise(() => undefined)
+    const again = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(services) })
+    expect(again.result.current.status).toBe('loading')
+    again.unmount()
+  })
+
+  it('given the room the caller holds, it does not ask the rooms service for it (no listing of every room)', async () => {
+    const { services } = fakeServices({ records: [here] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club', room()), { wrapper: wrap(services) })
+    await waitFor(() => expect(result.current.status).toBe('loaded'))
+    expect(result.current.inRoom.map((a) => a.agentId)).toEqual([here.id])
+    expect(mockRoomReads).toEqual([])
+    // CONTROL: without it, the room is asked for.
+    const { services: again } = fakeServices({ records: [here] })
+    const asked = renderHook(() => useRoomAgents('room-book-club'), { wrapper: wrap(again) })
+    await waitFor(() => expect(asked.result.current.status).toBe('loaded'))
+    expect(mockRoomReads).toEqual(['room-book-club'])
+  })
+
+  it('given a room no agent can be in, it answers nothing at once, with no wait drawn', async () => {
+    const { services } = fakeServices({ records: [here] })
+    const { result } = renderHook(() => useRoomAgents('room-book-club', room({ tier: 'unknown' })), {
+      wrapper: wrap(services),
+    })
+    expect(result.current.status).toBe('loaded')
+    expect(result.current.offered).toBe(false)
+    // CONTROL: an open room held waits for its read.
+    const { services: again } = fakeServices({ records: [here] })
+    const open = renderHook(() => useRoomAgents('room-book-club', room()), { wrapper: wrap(again) })
+    expect(open.result.current.status).toBe('loading')
+    await waitFor(() => expect(open.result.current.status).toBe('loaded'))
   })
 })
 

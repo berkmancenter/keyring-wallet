@@ -28,6 +28,7 @@ import {
   type RoomAgentAddable,
   type RoomAgentInRoom,
   type RoomAgents,
+  type RoomAgentsRoom,
   useAddAgentToRoom,
   useRoomAgents,
 } from '../../connected-agents/rooms/hooks'
@@ -36,7 +37,7 @@ import { useRoomAgentsNamed } from './roomAgentsNamed'
 import WhatItRemembersSheet from '../../connected-agents/screens/WhatItRemembersSheet'
 import { releaseWarn } from '../../trust-tasks/module/releaseLog'
 import AgentPickerSheet from './AgentPickerSheet'
-import AgentRoomSection, { agentRoomSection } from './AgentRoomSection'
+import AgentRoomSection, { agentRoomSection, AgentRoomSectionWaiting } from './AgentRoomSection'
 import AgentRoomSheet, { type AddRoomOutcome } from './AgentRoomSheet'
 
 type Navigates = { navigate: (name: string, params?: object) => void }
@@ -247,24 +248,33 @@ export default AddAgentFlow
 /**
  * Room info's "Agents in this room", fed by `useRoomAgents(roomId)`. Draws nothing when the section is absent (not
  * offered, or no agent in the room and none to add). Mounted by RoomInfo only when `isAgentRoomsEnabled()`.
+ *
+ * Until the hook's first answer, the section's header with "Checking agents…" holds its place; a read that failed
+ * says so with a retry, rather than drawing nothing as if there were no agents. `held` is the room room info already
+ * read, so the hook does not ask the rooms service for it again.
  */
-export const RoomInfoAgents: React.FC<{ roomId: string }> = ({ roomId }) => {
+export const RoomInfoAgents: React.FC<{ roomId: string; held?: RoomAgentsRoom }> = ({ roomId, held }) => {
   const navigation = useNavigation()
-  const room = useRoomAgentsNamed(roomId)
+  const room = useRoomAgentsNamed(roomId, held)
+  const status = room.status ?? 'loaded'
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<RoomAgentInRoom>()
   const section = agentRoomSection(room)
-  // What the section is drawn from, said once per change (283.11: every room was silent, and nothing said why).
-  const line = roomAgentsLine(room)
+  // What the section is drawn from, said once per change (283.11: every room was silent, and nothing said why). Nothing
+  // while the first read runs, and a read that failed says so: neither is "not offered".
+  const line =
+    status === 'loading' ? undefined : status === 'failed' ? `${ROOM_AGENTS_LOG_PREFIX} not read` : roomAgentsLine(room)
   const said = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (said.current === line) return
+    if (line === undefined || said.current === line) return
     said.current = line
     releaseWarn(line)
   }, [line])
   return (
     <>
-      {section ? (
+      {status !== 'loaded' ? (
+        <AgentRoomSectionWaiting failed={status === 'failed'} onRetry={() => void room.refresh()} />
+      ) : section ? (
         <AgentRoomSection
           {...section}
           onOpenAgent={(agentId) => setOpen(room.inRoom.find((a) => a.agentId === agentId))}

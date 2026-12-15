@@ -1,0 +1,247 @@
+[
+  {
+    "note": "Missing `did` — a set always names the Management Client to put in effect.",
+    "payload": {
+      "replace": true
+    }
+  },
+  {
+    "note": "A `did` that is not a DID — the provider puts grant requests to a DID it can resolve.",
+    "payload": {
+      "did": "https://wallet.person.example"
+    }
+  },
+  {
+    "note": "A `person` member — this version names no person; it is for a provider that serves one (question 74).",
+    "payload": {
+      "did": "did:web:wallet.person.example",
+      "person": "acct:alex@context.provider.example"
+    }
+  },
+  {
+    "note": "A `replace` that is not a boolean.",
+    "payload": {
+      "did": "did:web:wallet.person.example",
+      "replace": "yes"
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A `source` other than `store` — a successful set always records the value; a configured one refuses the set.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "source": "config",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "changed": true
+    }
+  },
+  {
+    "variant": "response",
+    "note": "Missing `source`.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "changed": true
+    }
+  },
+  {
+    "note": "An `action` that is not defined — a key is set, added, removed or made primary.",
+    "payload": {
+      "action": "rotate",
+      "did": "did:web:wallet.person.example"
+    }
+  },
+  {
+    "note": "A `compromised` that is not a boolean.",
+    "payload": {
+      "action": "remove",
+      "did": "did:web:wallet.person.example",
+      "compromised": "yes"
+    }
+  },
+  {
+    "note": "A `compromisedSince` that is not an instant.",
+    "payload": {
+      "action": "remove",
+      "did": "did:web:wallet.person.example",
+      "compromised": true,
+      "compromisedSince": "last week"
+    }
+  },
+  {
+    "variant": "response",
+    "note": "Missing `keys` — the response always gives the whole list.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "source": "store",
+      "changed": true
+    }
+  },
+  {
+    "variant": "response",
+    "note": "An empty `keys` — the list is never empty.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [],
+      "source": "store",
+      "changed": true
+    }
+  },
+  {
+    "variant": "response",
+    "note": "More than 8 keys — no provider accepts more.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:device0.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:web:device1.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:web:device2.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:web:device3.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:web:device4.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:web:device5.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:web:device6.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:web:device7.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:web:device8.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "source": "store",
+      "changed": true
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A key without `addedBy` — the response says who added each key.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z"
+        }
+      ],
+      "source": "store",
+      "changed": true
+    }
+  },
+  {
+    "variant": "response",
+    "note": "Missing `changed`.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "source": "store"
+    }
+  },
+  {
+    "note": "A `cancelRemoval` without `did` — it names the key whose pending removal is cancelled.",
+    "payload": {
+      "action": "cancelRemoval"
+    }
+  },
+  {
+    "variant": "response",
+    "note": "An empty `pendingRemovals` — the member is absent where none is pending.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "addedAt": "2026-12-05T08:30:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "source": "store",
+      "changed": true,
+      "pendingRemovals": []
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A pending removal with an unknown member — a pending removal cannot be applied early.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "addedAt": "2026-12-05T08:30:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "source": "store",
+      "changed": true,
+      "pendingRemovals": [
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "requestedBy": "did:web:wallet.person.example",
+          "requestedAt": "2026-12-05T10:00:00Z",
+          "effectiveAt": "2026-12-06T10:00:00Z",
+          "compromised": false,
+          "applyNow": true
+        }
+      ]
+    }
+  }
+]

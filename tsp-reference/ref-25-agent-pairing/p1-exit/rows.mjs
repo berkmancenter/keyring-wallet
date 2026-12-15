@@ -41,6 +41,20 @@ export const code = (answer) => {
   return message && !word.includes(message) ? `${word} (${message.length > 240 ? `${message.slice(0, 239)}…` : message})` : word;
 };
 
+/**
+ * The refusals of `rooms/keys/act` by an agent that holds a delegate's session, not the persona's: VTA 0.100 answers
+ * `issuerNotPrincipal` (the persona is not a member the delegate may act as) where 0.95 answered `permissionDenied`.
+ * Both say the agent cannot act; no other code does.
+ */
+export const ACT_BY_THE_AGENT_REFUSED_CODES = ["permissionDenied", "issuerNotPrincipal"];
+
+/**
+ * After a revoke by deviceId the VTA (0.100) ends the agent's session, so its next present and memory read answer
+ * http 401 with no Trust Task error document. That is the revoke working, and counts only here, where the row also
+ * requires the entry and the device to be gone and a new sign-in to be refused. A session that still works is not one.
+ */
+export const sessionEnded = (answer) => answer?.ok === false && answer.status === 401;
+
 const FOUR_HOURS_MS = 4 * 3600e3;
 /** Slack for the clocks and the calls, as the P0 run allows for its 4-hour expiry. */
 export const CLOCK_SLACK_MS = 120e3;
@@ -307,7 +321,7 @@ export async function runRows(ctx) {
       nothingElseChanged: Boolean(before && after) && same(unchanged(after), unchanged(before)),
       theAgentSignsInAgain: Boolean(again.ok),
       roomsKeysActByTheAgent: code(actByTheAgent),
-      refusalsAccepted: { roomsKeysActByTheAgent: "permissionDenied (a delegate presents under its own identifier)" },
+      refusalsAccepted: { roomsKeysActByTheAgent: `${ACT_BY_THE_AGENT_REFUSED_CODES.join(" or ")} (a delegate presents under its own identifier)` },
     };
     const ok =
       room.tier === "open" &&
@@ -319,7 +333,7 @@ export async function runRows(ctx) {
       same(after?.keys, keys) &&
       evidence.nothingElseChanged &&
       again.ok &&
-      refusedWith(actByTheAgent, "permissionDenied");
+      refusedWith(actByTheAgent, ...ACT_BY_THE_AGENT_REFUSED_CODES);
     added = update.ok && grants.includes(ROOM_PRESENT);
     return put("add", ok ? PASS : FAIL, evidence);
   });
@@ -487,8 +501,8 @@ export async function runRows(ctx) {
       theAgentsNextMemoryRead: code(after.memory),
       signInAgain: signInWord(after.signIn),
       refusalsAccepted: {
-        theAgentsNextPresent: ACCESS_REFUSAL_WORDS,
-        theAgentsNextMemoryRead: REVOKED_READ_CODES.join(" or "),
+        theAgentsNextPresent: `${ACCESS_REFUSAL_WORDS}, or http 401 (the session the revoke ended)`,
+        theAgentsNextMemoryRead: `${REVOKED_READ_CODES.join(" or ")}, or http 401 (the session the revoke ended)`,
         signInAgain: `${SIGN_IN_REFUSED_CODE}, or ${ACCESS_REFUSAL_WORDS}`,
       },
     };
@@ -500,8 +514,8 @@ export async function runRows(ctx) {
       revoke.ok &&
       !deviceStillListed &&
       !entryStillListed &&
-      refusedAccess(after.present) &&
-      refusedWith(after.memory, ...REVOKED_READ_CODES) &&
+      (refusedAccess(after.present) || sessionEnded(after.present)) &&
+      (refusedWith(after.memory, ...REVOKED_READ_CODES) || sessionEnded(after.memory)) &&
       signInRefused(after.signIn);
     return put("revoke", ok ? PASS : FAIL, evidence);
   });

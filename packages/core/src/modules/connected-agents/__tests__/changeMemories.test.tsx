@@ -295,4 +295,50 @@ describe('ChangeMemoriesView', () => {
     fireEvent.press(tree.getByTestId(id('ChangeMemoriesYes')))
     await waitFor(() => expect(props.onWiden).toHaveBeenCalledWith('keyring-memory-dddd'))
   })
+
+  describe("the agent's own memory, and an owner with no other", () => {
+    const OWN = 'ConnectedAgents.ChangeMemoriesOwn'
+    const NONE = 'ConnectedAgents.ChangeMemoriesNoneYet'
+
+    it('says the agent always keeps its own memory, which the list never shows', () => {
+      const { tree } = view()
+      expect(tree.getByText(OWN)).toBeTruthy()
+    })
+
+    it('says the owner has no other memory yet when the list is empty, above "New memory"', () => {
+      const { tree } = view({ memories: [], current: [] })
+      expect(tree.getByText(OWN)).toBeTruthy()
+      expect(tree.getByText(NONE)).toBeTruthy()
+      expect(tree.getByTestId(id('MemoryPickerNew'))).toBeTruthy()
+    })
+
+    it('CONTROL: with memories listed, it does not say there are none', () => {
+      const { tree } = view()
+      expect(tree.queryByText(NONE)).toBeNull()
+    })
+
+    it.each([
+      ['still being listed', { loading: true }],
+      ['could not be listed', { failed: true }],
+    ])('CONTROL: an empty list that is %s is not called empty', (_, over) => {
+      const { tree } = view({ memories: [], current: [], ...over })
+      expect(tree.queryByText(NONE)).toBeNull()
+      expect(tree.getByText(OWN)).toBeTruthy()
+    })
+
+    it('stops saying there are none once a memory is made here', async () => {
+      const made = { id: 'keyring-memory-dddd', name: 'School', containsOthers: false }
+      const { tree } = view({
+        memories: [],
+        current: [],
+        onCreateMemory: jest.fn(async () => ({ ok: true as const, memory: made })),
+      })
+      expect(tree.getByText(NONE)).toBeTruthy()
+      fireEvent.press(tree.getByTestId(id('MemoryPickerNew')))
+      fireEvent.changeText(tree.getByTestId(id('MemoryPickerName')), 'School')
+      fireEvent.press(tree.getByTestId(id('MemoryPickerCreate')))
+      await waitFor(() => expect(tree.getByText('ConnectedAgents.WidenTitle')).toBeTruthy())
+      expect(tree.queryByText(NONE, { includeHiddenElements: true })).toBeNull()
+    })
+  })
 })

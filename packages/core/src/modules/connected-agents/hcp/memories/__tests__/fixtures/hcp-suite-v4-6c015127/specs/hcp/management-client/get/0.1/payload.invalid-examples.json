@@ -1,0 +1,377 @@
+[
+  {
+    "note": "A `did` member — the request names nothing; the provider answers about itself.",
+    "payload": {
+      "did": "did:web:wallet.person.example"
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A `source` outside the four the provider chooses by.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [],
+      "source": "oldestAdmin",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "ready"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "Missing `readiness` — the response always says whether a grant request could be put now.",
+    "payload": {
+      "managementClient": null,
+      "keys": [],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [],
+      "source": "none",
+      "hcpServed": true,
+      "reachable": []
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A sighting without `lastSeenAt`.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [
+        {
+          "transport": "tsp"
+        }
+      ],
+      "readiness": {
+        "ready": true,
+        "reason": "ready"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A readiness `reason` that is not defined.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": false,
+        "reason": "offline"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "Missing `keys` — the response always gives the list in effect.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "Missing `formerKeys` — the response always gives the keys that left, so a write's provenance can be explained.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "`maxKeys` above 8.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 9,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A former key without `compromised`.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [
+        {
+          "did": "did:key:z6MkOldPhone",
+          "from": "2026-11-01T10:00:00Z",
+          "until": "2026-12-05T08:00:00Z",
+          "removedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "Missing `pendingRemovals` — the response always says which removals are pending, so the person can cancel one.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "addedAt": "2026-12-05T08:30:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A `removalDelaySeconds` under one hour — too short for the person to notice a removal on another device.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "addedAt": "2026-12-05T08:30:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 60,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A `removalDelaySeconds` over seven days.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "addedAt": "2026-12-05T08:30:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 1209600,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [],
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A pending removal without `requestedBy` — the person must see which device asked.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "addedAt": "2026-12-05T08:30:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "requestedAt": "2026-12-05T10:00:00Z",
+          "effectiveAt": "2026-12-06T10:00:00Z",
+          "compromised": false
+        }
+      ],
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A pending removal without `effectiveAt`.",
+    "payload": {
+      "managementClient": "did:web:wallet.person.example",
+      "keys": [
+        {
+          "did": "did:web:wallet.person.example",
+          "addedAt": "2026-12-04T09:00:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        },
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "addedAt": "2026-12-05T08:30:01Z",
+          "addedBy": "did:web:wallet.person.example"
+        }
+      ],
+      "maxKeys": 8,
+      "removalDelaySeconds": 86400,
+      "maxPendingRemovals": 4,
+      "pendingRemovals": [
+        {
+          "did": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+          "requestedBy": "did:web:wallet.person.example",
+          "requestedAt": "2026-12-05T10:00:00Z",
+          "compromised": false
+        }
+      ],
+      "formerKeys": [],
+      "source": "store",
+      "hcpServed": true,
+      "reachable": [],
+      "readiness": {
+        "ready": true,
+        "reason": "notSeen"
+      }
+    }
+  }
+]

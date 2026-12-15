@@ -50,7 +50,7 @@
  *
  * @module connected-agents/rooms/hooks
  */
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useMemberWords } from '../../rooms/components/memberWords'
@@ -58,7 +58,12 @@ import { memberText } from '../../rooms/components/roomWords'
 import { useRoomsService } from '../../rooms/useRoomsService'
 import type { Room } from '../../rooms/types'
 import { isAgentRoomsEnabled } from '../agentRoomsFlag'
-import { type ConnectedAgentsServices, useLoaded, useOptionalConnectedAgentsServices } from '../ConnectedAgentsProvider'
+import {
+  type ConnectedAgentsServices,
+  KEEP_LOADED,
+  useLoaded,
+  useOptionalConnectedAgentsServices,
+} from '../ConnectedAgentsProvider'
 import { deriveHandle } from '../handle'
 import { displayMemoryNames } from '../memoryName'
 import { statusOf } from '../status'
@@ -148,11 +153,32 @@ export const NO_ROOM_AGENTS: RoomAgents = {
 /** The states whose agent is shown as in a room: it may still have access (a `revoking` agent may). */
 export const IN_ROOM_STATES: readonly AgentConnectionState[] = ['active', 'expired', 'revoking']
 
+/**
+ * The last answer per room, per services (a wallet and its VTA), so a room info opened again draws it at once while
+ * the read runs behind it. In memory only. An add ends every kept answer (`roomAgentsChanged`), since one add changes
+ * what other rooms of the persona can add.
+ */
+const lastRoomAgents = new WeakMap<ConnectedAgentsServices, Map<string, { agents: RoomAgents; epoch: number }>>()
+let roomAgentsEpoch = 0
+
+const keptRoomAgents = (services: ConnectedAgentsServices | undefined, roomId: string): RoomAgents | undefined => {
+  const kept = services ? lastRoomAgents.get(services)?.get(roomId) : undefined
+  return kept && kept.epoch === roomAgentsEpoch ? kept.agents : undefined
+}
+
+const keepRoomAgents = (services: ConnectedAgentsServices, roomId: string, agents: RoomAgents): void => {
+  let byRoom = lastRoomAgents.get(services)
+  if (!byRoom) lastRoomAgents.set(services, (byRoom = new Map()))
+  byRoom.set(roomId, { agents, epoch: roomAgentsEpoch })
+}
+
 /** The room hooks loaded on screen, told when an add has changed a record's rooms (fb-P1d review). */
 const roomAgentsListeners = new Set<() => void>()
 
 /** An add recorded a room: every room hook on screen loads again, so a mention just after it finds the agent. */
 export function roomAgentsChanged(): void {
+  // Every room's kept answer ends with it (`useRoomAgents`): one add changes what other rooms of the persona can add.
+  roomAgentsEpoch += 1
   for (const listener of [...roomAgentsListeners]) listener()
 }
 
@@ -313,22 +339,78 @@ export function addRoomOutcomeOf(result: AddToRoomResult): AddRoomOutcome {
   }
 }
 
-/** The agents in a room and those that can be added (T1, step 7.13). {@link NO_ROOM_AGENTS} with any gate shut. */
-export function useRoomAgents(roomId: string): RoomAgents & { refresh: () => Promise<void> } {
+/**
+ * Whether `useRoomAgents` has an answer yet: `'loading'` until its first answer (or while a retry after a failure
+ * runs), `'failed'` when no answer could be read and none was shown before, `'loaded'` otherwise (also with any gate
+ * shut, which is an answer). A caller that builds the result by hand may leave it out: absent reads as `'loaded'`.
+ */
+export type RoomAgentsStatus = 'loading' | 'loaded' | 'failed'
+
+/** The room as `roomAgentsFor` reads it: what a caller already holding the room (room info) may hand the hook. */
+export type RoomAgentsRoom = Parameters<typeof roomAgentsFor>[2]
+
+/** A room no agent can be in (neither open nor attributed): `roomAgentsFor` answers {@link NO_ROOM_AGENTS} for it. */
+const agentsNeverIn = (room: Pick<Room, 'tier'>): boolean => room.tier !== 'open' && room.tier !== 'attributed'
+
+interface RoomAgentsRead {
+  agents: RoomAgents
+  status: RoomAgentsStatus
+}
+
+/**
+ * The agents in a room and those that can be added (T1, step 7.13). {@link NO_ROOM_AGENTS} with any gate shut.
+ *
+ * `room`, when the caller already holds it (room info's own `getRoom`), is read instead of asking the rooms service
+ * again: that ask lists every room when the room is not in memory, which took seconds on a cold start. Only its
+ * fields `roomAgentsFor` reads count, so a new object with the same fields does not load again.
+ *
+ * The answer last read for the room, if any, is drawn at once while this read runs. A read that fails keeps an answer
+ * already drawn; with none drawn, `status` is `'failed'` and `refresh` reads again.
+ */
+export function useRoomAgents(
+  roomId: string,
+  room?: RoomAgentsRoom
+): RoomAgents & { refresh: () => Promise<void>; status?: RoomAgentsStatus } {
   const services = useP1Services()
   const roomsService = useRoomsService()
-  const load = useCallback(async () => {
-    if (!services || !roomsService) return NO_ROOM_AGENTS
+  // The room held, by the fields `roomAgentsFor` reads: a new object with the same fields is the same room here.
+  const heldKey =
+    room && room.roomId === roomId
+      ? JSON.stringify({
+          roomId: room.roomId,
+          tier: room.tier,
+          communityDid: room.communityDid,
+          actingAs: { did: room.actingAs.did },
+          standing: room.standing,
+          verbs: room.verbs,
+        })
+      : undefined
+  const held = useMemo(() => (heldKey ? (JSON.parse(heldKey) as RoomAgentsRoom) : undefined), [heldKey])
+  // Whether an answer is drawn now: a failed read then keeps it rather than drawing the failure.
+  const shown = useRef<RoomAgentsStatus>('loading')
+  const load = useCallback(async (): Promise<RoomAgentsRead | typeof KEEP_LOADED> => {
+    if (!services || !roomsService) return { agents: NO_ROOM_AGENTS, status: 'loaded' }
     try {
-      return await roomAgentsFor(services, services.rooms, await roomsService.getRoom(roomId))
+      const agents = await roomAgentsFor(services, services.rooms, held ?? (await roomsService.getRoom(roomId)))
+      keepRoomAgents(services, roomId, agents)
+      return { agents, status: 'loaded' }
     } catch {
-      return NO_ROOM_AGENTS
+      return shown.current === 'loaded' ? KEEP_LOADED : { agents: NO_ROOM_AGENTS, status: 'failed' }
     }
-  }, [services, roomsService, roomId])
-  const { value, refresh } = useLoaded(load, NO_ROOM_AGENTS)
+  }, [services, roomsService, roomId, held])
+  const kept = keptRoomAgents(services, roomId)
+  const first: RoomAgentsRead = kept
+    ? { agents: kept, status: 'loaded' }
+    : held && agentsNeverIn(held)
+      ? // Known from the room held: nothing to wait for, and nothing to draw.
+        { agents: NO_ROOM_AGENTS, status: 'loaded' }
+      : { agents: NO_ROOM_AGENTS, status: 'loading' }
+  const { value, loading, refresh } = useLoaded(load, first)
+  shown.current = value.status
   useReloadOnRoomAgentsChanged(refresh)
   // A gate shut since the last load answers empty at once, not the last load's answer.
-  return { ...(services && roomsService ? value : NO_ROOM_AGENTS), refresh }
+  if (!services || !roomsService) return { ...NO_ROOM_AGENTS, refresh, status: 'loaded' }
+  return { ...value.agents, refresh, status: value.status === 'failed' && loading ? 'loading' : value.status }
 }
 
 /**

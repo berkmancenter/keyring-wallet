@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trusttasks.org/spec/hcp/management-client/removal-notice/0.1",
+  "title": "HCP — Management Client Removal Notice — payload",
+  "description": "An HCP Provider tells one of the person's Management Client keys, or the target of a removal, that a removal of a key (or a compromise mark on a former key) was requested, held, resumed, cancelled, applied or has lapsed (hcp/management-client/set, Removal delay). The notice reports what the provider already recorded; it changes nothing. HCP defines no such event (question 84). The outer document members (id, type, issuer, recipient, issuedAt, expiresAt, proof) are owned by the framework — SPEC §6.3.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["noticeId", "event", "occurredAt", "removal"],
+  "properties": {
+    "noticeId": {
+      "$ref": "../../../_shared/0.1/common.schema.json#/$defs/Urn",
+      "description": "Identifies the event. The provider mints it fresh for each event, sends the same value to every recipient of that event, and keeps it the same on every delivery attempt, while each attempt is a new document with its own `id`, `issuedAt` and `proof`. A recipient deduplicates on it: an attempt whose `noticeId` it has already processed from this provider is acknowledged and not acted on again."
+    },
+    "event": {
+      "type": "string",
+      "enum": ["requested", "held", "resumed", "cancelled", "applied", "lapsed"],
+      "description": "What happened to the removal. `requested`: a listed key asked to remove another key, or to mark a former key compromised, and the removal is now pending until `removal.effectiveAt`. `held`: the provider's configuration names the Management Client, so the pending removal will not take effect while it does. `resumed`: the configuration no longer names one, and the held removal is pending again with a fresh `removal.effectiveAt`. `cancelled`: a listed key cancelled it, or a replacement of the list ended it. `applied`: it took effect: the key left the list, and any compromise mark applied. `lapsed`: it ended with nothing changed (see `lapseReason`)."
+    },
+    "occurredAt": {
+      "$ref": "../../../_shared/0.1/common.schema.json#/$defs/Instant",
+      "description": "When the provider recorded the event. Lets a recipient order notices about one removal that arrive out of order: a notice with an earlier `occurredAt` than one it already processed for the same removal is stale."
+    },
+    "removal": {
+      "$ref": "../../../_shared/0.2/management-client-key.schema.json#/$defs/PendingRemoval",
+      "description": "The removal the event concerns, as the provider recorded it at `occurredAt`, in the shape hcp/management-client/get reports in `pendingRemovals`. The removal is named by its `did`, `requestedBy` and `requestedAt`. For `requested` and `resumed`, `effectiveAt` is when it will take effect unless cancelled; for `held`, it is as stored and not final; for `applied`, it is when it took effect; for `cancelled` and `lapsed`, it is when it would have."
+    },
+    "cancelledBy": {
+      "$ref": "../../../_shared/0.2/management-client-key.schema.json#/$defs/Did",
+      "description": "Present with `event` `cancelled`, and only then: the listed key whose `cancelRemoval`, or whose replacement of the list, ended the removal. That it is given with no other event is not checked by the schema."
+    },
+    "lapseReason": {
+      "type": "string",
+      "enum": ["requesterNotListed", "lastKey", "targetLeft"],
+      "description": "Present with `event` `lapsed`, and only then: why the removal ended with nothing changed. `requesterNotListed`: at `effectiveAt` its requester was no longer listed, or the requester removed itself. `lastKey`: applying it would have left the list empty. `targetLeft`: the target left the list first and the removal carried no compromise mark. That it is given with no other event is not checked by the schema."
+    }
+  },
+  "$defs": {
+    "Response": {
+      "$anchor": "response",
+      "title": "HCP — Management Client Removal Notice — response payload",
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The recipient accepted the notice. The payload is the empty object; the acknowledgement ends delivery to that recipient. A refusal is a trust-task-error, not this shape.",
+      "properties": {}
+    }
+  }
+}

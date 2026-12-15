@@ -74,6 +74,9 @@ const FAULTS = [
   [{ updateAddsRoomOpen: true }, ["add"]],
   [{ updateRenamesTheEntry: true }, ["add"]],
   [{ actServedToDelegate: true }, ["add"]],
+  // A refusal by another code, or one that is not about this at all, is not the add row's refusal.
+  [{ actRefusal: { status: 403, code: "rooms/keys/act:notFound" } }, ["add"]],
+  [{ actRefusal: { status: 429, code: "rateLimited" } }, ["add"]],
   [{ tier: "attributed" }, ["add"]],
   [{ updateIgnoresCapabilities: true }, ["add", "member-list"]],
   [{ updateIgnoresAct: true }, ["add", "read", "write", "member-list", "revoke"]],
@@ -95,6 +98,11 @@ const FAULTS = [
   [{ hostListFails: true }, ["read", "mention-owner", "mention-member", "member-list"]],
   [{ actGivesNoDocument: true }, ["read", "write", "member-list"]],
   [{ presentAfterRevoke: true }, ["revoke"]],
+  // http 401 is the ended session only when the agent cannot act at all: a present that still works, or a memory read
+  // that still works, with the other answering 401, fails.
+  [{ presentAfterRevoke: true, readsAfterRevokeAnswer: { status: 401, typed: false } }, ["revoke"]],
+  [{ presentAfterRevokeAnswers: { status: 401, typed: false }, revokeLeavesTheEntryListed: true }, ["revoke"]],
+  [{ presentAfterRevokeAnswers: { status: 401, typed: false }, signInAfterRevokeAccepted: true }, ["revoke"]],
   // A rate limit, a 404 or a 5xx is not the refusal of a revoked agent.
   [{ presentAfterRevokeAnswers: { status: 429, code: "rateLimited" } }, ["revoke"]],
   [{ presentAfterRevokeAnswers: { status: 404, code: "notFound" } }, ["revoke"]],
@@ -120,6 +128,14 @@ for (const [faults, rows] of FAULTS) {
     for (const id of HCP_ROWS) assert.equal(r.row(id).status, NOT_RUN);
   });
 }
+
+test("VTA 0.100: add is refused as issuerNotPrincipal, and a revoke ends the session (http 401), and both pass", async () => {
+  const r = await rowsOf({ actRefusal: { status: 403, code: "rooms/keys/act:issuerNotPrincipal" }, presentAfterRevokeAnswers: { status: 401, typed: false }, readsAfterRevokeAnswer: { status: 401, typed: false } });
+  for (const id of ["add", "revoke"]) assert.equal(r.row(id).status, PASS, `${id}: ${JSON.stringify(r.row(id).evidence)}`);
+  assert.match(r.row("add").evidence.roomsKeysActByTheAgent, /^rooms\/keys\/act:issuerNotPrincipal/);
+  assert.equal(r.row("revoke").evidence.theAgentsNextPresent, "error: http 401");
+  assert.equal(r.row("revoke").evidence.theAgentsNextMemoryRead, "error: http 401");
+});
 
 test("the tail: a leaf the host stops serving before its expiry passes, and the evidence says it stopped early", async () => {
   const r = await rowsOf({ hostRefusesHeldLeavesAfterRevoke: true });

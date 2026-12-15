@@ -12,7 +12,9 @@
  * Never a name, a label or anything the request says of itself: a request has nothing but its key here. The name shown
  * is the one the person gave the agent in Keyring.
  *
- * Read only: the records are listed and nothing is written.
+ * Read only: the records are listed and nothing is written. Requests lists them when it opens and, while a request it
+ * drew in the last minute matches no binding, every few seconds (`awaitsOwnAgentBinding`): the binding can arrive just
+ * after the request it names.
  *
  * @module trust-tasks/screens/ownAgentReaders
  */
@@ -62,14 +64,41 @@ export async function readOwnRecords(services: ConnectedAgentsServices | undefin
 const NONE: readonly AgentConnection[] = []
 
 /**
- * {@link readOwnRecords}, read once when the screen mounts: undefined until that read settles (so nothing is said to
- * match nothing before the records are known), and none outside a provider.
+ * {@link readOwnRecords}, read when the screen mounts and again on `reread`: `records` is undefined until the first
+ * read settles (so nothing is said to match nothing before the records are known), and none outside a provider.
  */
-export function useOwnAgentRecords(): readonly AgentConnection[] | undefined {
+export function useOwnAgentRecords(): { records: readonly AgentConnection[] | undefined; reread: () => Promise<void> } {
   const services = useOptionalConnectedAgentsServices()
   const load = useCallback(() => readOwnRecords(services), [services])
-  const { value } = useLoaded<readonly AgentConnection[] | undefined>(load, undefined)
-  return services ? value : NONE
+  const { value, refresh } = useLoaded<readonly AgentConnection[] | undefined>(load, undefined)
+  return { records: services ? value : NONE, reread: refresh }
+}
+
+/** How often Requests reads the records again while a request may still be waiting for its agent's binding. */
+export const OWN_AGENT_REREAD_MS = 3_000
+/**
+ * How long after a request is first drawn its agent's binding may still arrive. The agent's chat sends the binding
+ * once its HCP identity exists, which is made for the first request it sends, so the binding comes just after that
+ * request: the row can be drawn first and the binding stored moments later, and the row kept "Someone asks".
+ */
+export const OWN_AGENT_REREAD_FOR_MS = 60_000
+
+/**
+ * Whether Requests should read the records again: they have been read, and a waiting request drawn as a reader card
+ * (`firstSeen`: its id and when this screen first drew it) matches no binding yet and was first drawn less than
+ * {@link OWN_AGENT_REREAD_FOR_MS} ago. A request from a site or from someone else's agent never matches, so it stops being a reason after that time.
+ */
+export function awaitsOwnAgentBinding(
+  waiting: readonly { requester: string; firstSeen: number }[],
+  records: readonly AgentConnection[] | undefined,
+  vtaDid: string | undefined,
+  now: number
+): boolean {
+  if (!records || !vtaDid) return false
+  return waiting.some(
+    (w) =>
+      now - w.firstSeen < OWN_AGENT_REREAD_FOR_MS && ownAgentNameOf(w.requester, records, vtaDid, now) === undefined
+  )
 }
 
 /** The log line for one request: matched to an agent by its binding, or not, with how many bindings are held. */

@@ -1,0 +1,115 @@
+[
+  {
+    "note": "Missing `noticeId` — every notice names its event, the same on every delivery attempt and to every recipient, so a recipient can deduplicate.",
+    "payload": {
+      "event": "requested",
+      "occurredAt": "2026-12-05T10:00:00Z",
+      "removal": {
+        "did": "did:web:wallet.person.example",
+        "requestedBy": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "requestedAt": "2026-12-05T10:00:00Z",
+        "effectiveAt": "2026-12-06T10:00:00Z",
+        "compromised": false
+      }
+    }
+  },
+  {
+    "note": "`event` outside the enumeration — only the six removal events are notified; a change of primary or an add is not this task.",
+    "payload": {
+      "noticeId": "urn:uuid:4a7c2e19-8b3d-4f6a-9c1e-5d2b8a0f3e71",
+      "event": "added",
+      "occurredAt": "2026-12-05T10:00:00Z",
+      "removal": {
+        "did": "did:web:wallet.person.example",
+        "requestedBy": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "requestedAt": "2026-12-05T10:00:00Z",
+        "effectiveAt": "2026-12-06T10:00:00Z",
+        "compromised": false
+      }
+    }
+  },
+  {
+    "note": "`removal` without `effectiveAt` — the shared PendingRemoval shape always says when the removal takes, took or would have taken effect.",
+    "payload": {
+      "noticeId": "urn:uuid:4a7c2e19-8b3d-4f6a-9c1e-5d2b8a0f3e71",
+      "event": "requested",
+      "occurredAt": "2026-12-05T10:00:00Z",
+      "removal": {
+        "did": "did:web:wallet.person.example",
+        "requestedBy": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "requestedAt": "2026-12-05T10:00:00Z",
+        "compromised": false
+      }
+    }
+  },
+  {
+    "note": "`occurredAt` as Unix seconds — instants are RFC 3339 strings.",
+    "payload": {
+      "noticeId": "urn:uuid:4a7c2e19-8b3d-4f6a-9c1e-5d2b8a0f3e71",
+      "event": "requested",
+      "occurredAt": 1796464800,
+      "removal": {
+        "did": "did:web:wallet.person.example",
+        "requestedBy": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "requestedAt": "2026-12-05T10:00:00Z",
+        "effectiveAt": "2026-12-06T10:00:00Z",
+        "compromised": false
+      }
+    }
+  },
+  {
+    "note": "The list's keys carried in the notice — the notice names only the removal; a listed key reads the list with hcp/management-client/get.",
+    "payload": {
+      "noticeId": "urn:uuid:4a7c2e19-8b3d-4f6a-9c1e-5d2b8a0f3e71",
+      "event": "requested",
+      "occurredAt": "2026-12-05T10:00:00Z",
+      "removal": {
+        "did": "did:web:wallet.person.example",
+        "requestedBy": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "requestedAt": "2026-12-05T10:00:00Z",
+        "effectiveAt": "2026-12-06T10:00:00Z",
+        "compromised": false
+      },
+      "keys": ["did:web:wallet.person.example"]
+    }
+  },
+  {
+    "note": "`lapseReason` outside the enumeration — the provider says which of its three rules ended the removal, never free text.",
+    "payload": {
+      "noticeId": "urn:uuid:4a7c2e19-8b3d-4f6a-9c1e-5d2b8a0f3e71",
+      "event": "lapsed",
+      "occurredAt": "2026-12-06T10:00:30Z",
+      "removal": {
+        "did": "did:web:wallet.person.example",
+        "requestedBy": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "requestedAt": "2026-12-05T10:00:00Z",
+        "effectiveAt": "2026-12-06T10:00:00Z",
+        "compromised": false
+      },
+      "lapseReason": "the requester's device was lost"
+    }
+  },
+  {
+    "note": "`cancelledBy` not a DID — it names the listed key that cancelled.",
+    "payload": {
+      "noticeId": "urn:uuid:4a7c2e19-8b3d-4f6a-9c1e-5d2b8a0f3e71",
+      "event": "cancelled",
+      "occurredAt": "2026-12-05T10:05:00Z",
+      "removal": {
+        "did": "did:web:wallet.person.example",
+        "requestedBy": "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH",
+        "requestedAt": "2026-12-05T10:00:00Z",
+        "effectiveAt": "2026-12-06T10:00:00Z",
+        "compromised": false
+      },
+      "cancelledBy": "wallet.person.example"
+    }
+  },
+  {
+    "variant": "response",
+    "note": "A member in the acknowledgement — the payload is the empty object.",
+    "payload": {
+      "accepted": true
+    }
+  }
+]

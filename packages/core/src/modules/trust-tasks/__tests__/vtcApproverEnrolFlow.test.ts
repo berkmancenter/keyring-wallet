@@ -273,6 +273,12 @@ describe('setting up', () => {
     await enrolApprover(invite, enrolling(), 'Set up approvals')
     expect(stateAtFaceId).toEqual(['sent'])
   })
+
+  test('a key left sent keeps when it was sent', async () => {
+    answerFinish = () => undefined
+    await enrolApprover(invite, enrolling(), 'x')
+    expect([...records.values()][0]).toMatchObject({ state: 'sent', sentAt: NOW })
+  })
 })
 
 describe('the invite link', () => {
