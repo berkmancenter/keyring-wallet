@@ -1,6 +1,6 @@
 ## How to Contribute
 
-Everyone who takes part in Keyring, in issues, pull requests or the Signal group, follows our [Code of Conduct](./CODE_OF_CONDUCT.md).
+Everyone who takes part in Keyring, in issues and pull requests, follows our [Code of Conduct](./CODE_OF_CONDUCT.md).
 
 Government employees, public and members of the private sector are encouraged to contribute to the repository by **forking and submitting a pull request**. 
 
