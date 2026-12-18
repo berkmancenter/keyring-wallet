@@ -23,9 +23,14 @@ const PREFIX = "com.ariesbifold:id/";
  * `{ serial, finger, pin, usePinAt }`: the emulator and its enrolled finger; with `pin` and `usePinAt`, the system's
  * prompt is answered with the device PIN first (lib/fingerprint.mjs, pinCommands), the finger only if it stays up.
  * The app id is E2E_APP_ID (lib/config.js), a `.dev` id.
+ *
+ * `session`: an Appium session already open on that emulator (e2e/run-classroom.mjs drives the same phone through
+ * rooms too, and one device takes one session); then `prepare()` is not called, and `close()` leaves the session to
+ * its owner. `ownerCheck(done, ms, needTouch)` is the biometric answer Approve uses, for another act that asks for the
+ * owner (joining a room, adding an agent to one).
  */
-export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinAt = null }) {
-  let d;
+export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinAt = null, session = null }) {
+  let d = session ?? undefined;
   const adb = (...args) => execFileSync("adb", ["-s", serial, ...args], { encoding: "utf8", timeout: 30000 });
 
   /** The visible text under the element with testID `key` (its own, else its descendants' joined), or null. */
@@ -174,9 +179,17 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       const label = JSON.stringify(`${name},`);
       const openId = JSON.stringify(`${PREFIX}HcpAgentRowOpen`);
       // Earlier runs' rows show at once; this run's can come a moment later, so look for up to 30 s.
+      // The row can be below the fold: earlier readers (an ended one too) and the notes come first (run 8 of the
+      // classroom leg), so after a plain look it is scrolled into view.
+      const row = `new UiSelector().resourceId(${openId}).descriptionStartsWith(${label})`;
       let open = [];
-      for (const until = Date.now() + 30000; !open.length && Date.now() < until; await sleep(1000))
-        open = await d.$$(`android=new UiSelector().resourceId(${openId}).descriptionStartsWith(${label})`);
+      for (const until = Date.now() + 30000; !open.length && Date.now() < until; await sleep(1000)) {
+        open = await d.$$(`android=${row}`);
+        if (!open.length) {
+          await d.$(`android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(${row})`).catch(() => undefined);
+          open = await d.$$(`android=${row}`);
+        }
+      }
       if (!open.length) throw new Error(`no agent row labelled "${name}, …"`);
       await open[0].click();
       await waitForTestId(d, "HcpAgentDetails", 30000);
@@ -238,7 +251,13 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       // line ('Revoked. Telling "<name>"…', 'Revoked. "<name>" was told at …'), so it is found and read by that label.
       // (UiAutomator2's selector parser does not match an escaped quote, so the quoted name is checked here.)
       const sel = `new UiSelector().resourceId("${PREFIX}HcpNoticeLine").descriptionContains(${JSON.stringify(name)})`;
-      for (const el of await d.$$(`android=${sel}`)) {
+      // Below the fold on Your profile, under the notes and the reader's own row (classroom run 9): scrolled into view.
+      let found = await d.$$(`android=${sel}`);
+      if (!found.length) {
+        await d.$(`android=new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(${sel})`).catch(() => undefined);
+        found = await d.$$(`android=${sel}`);
+      }
+      for (const el of found) {
         const label = ((await el.getAttribute("content-desc").catch(() => "")) ?? "").trim();
         if (label.includes(`"${name}"`)) return label;
       }
@@ -283,7 +302,12 @@ export function createAndroidHcpDriver({ serial, finger = "1", pin = "", usePinA
       }
     },
 
+    ownerCheck(done, ms = 90000, needTouch = true) {
+      return answerBiometric(done, ms, needTouch);
+    },
+
     async close() {
+      if (session) return;
       await d?.deleteSession().catch(() => undefined);
     },
   };

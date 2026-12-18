@@ -2,7 +2,7 @@
 // The HCP test site with a fake CLI (testing/fake-cli.mjs) in a temporary home folder: no network, no real state.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -10,6 +10,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { esc, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
+import { fill, formOf, readTexts, SCHOOL_QUESTIONS, siteSettings, submitForm } from "./school.mjs";
 import { createSite, isVtaAddress } from "./server.mjs";
 import { createSession, DEFAULT_QUESTIONS, EXIT_DECLINED, EXIT_NO_ANSWER, failureFrom } from "./session.mjs";
 
@@ -429,4 +430,241 @@ test("one scan: a drawing that arrives in two parts is shown only whole, and squ
   assert.equal(asking.qr.length, 48, "all 24 lines, two rows each");
   assert.equal(asking.qr[0].length, 48, "as wide as it is tall");
   assert.match(renderPage(asking), /<svg [^>]*width="240" height="240"/);
+});
+
+test("site: a name of its own (HCP_SITE_NAME) is on its page and in /state.json; without one, SITE_NAME", async () => {
+  const visit = { start() {}, stop() {}, snapshot: () => ({ phase: "asking", mode: "one-scan", answers: [], refused: [] }) };
+  const get = async (site, url) => {
+    const res = { status: 0, text: "", writeHead(st) { this.status = st; }, end(b) { this.text = String(b ?? ""); } };
+    await site(Object.assign(Readable.from([]), { method: "GET", url }), res);
+    return res.text;
+  };
+  const named = createSite({ oneScan: true, name: "Test School A", makeSession: () => visit });
+  assert.match(await get(named, "/"), /<h1>Test School A<\/h1>/);
+  assert.match(await get(named, "/"), /<title>Test School A \(test site\)<\/title>/);
+  assert.equal(JSON.parse(await get(named, "/state.json")).site, "Test School A");
+  // CONTROL: no name given, the site is SITE_NAME, as before.
+  const plain = createSite({ makeSession: () => visit });
+  assert.match(await get(plain, "/"), new RegExp(`<h1>${SITE_NAME}</h1>`));
+  assert.equal(JSON.parse(await get(plain, "/state.json")).site, SITE_NAME);
+  assert.match(renderPage({ phase: "idle", answers: [], refused: [] }, "Test School B"), /<h1>Test School B<\/h1>/);
+});
+
+test("a site's own time (HCP_SITE_EXPIRES_IN): the CLI is asked for --expires-in; none given, the flag is left out", () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  try {
+    const seen = [];
+    const capture = (_cmd, args) => {
+      seen.push(args);
+      return { stdin: { write() {} }, stdout: { setEncoding() {}, on() {} }, stderr: { setEncoding() {}, on() {} }, on() {}, kill() {} };
+    };
+    const base = { plugin: "vta-agent-memory", mediatorDid: "did:example:m", label: "Test School B", home, spawn: capture, pollMs: 60000 };
+    const timed = createSession({ ...base, expiresIn: 3600 });
+    timed.start();
+    timed.stop();
+    assert.deepEqual(seen[0].slice(-2), ["--expires-in", "3600"]);
+    assert.ok(seen[0].includes("--await-vta"));
+    // CONTROL: no time of its own, no flag: the VTA's default.
+    const plain = createSession(base);
+    plain.start();
+    plain.stop();
+    assert.ok(!seen[1].includes("--expires-in"));
+    // The CLI's own bounds, refused before anything runs.
+    assert.throws(() => createSession({ ...base, expiresIn: 30 }), /60 to 86400/);
+    assert.throws(() => createSession({ ...base, expiresIn: 1.5 }), /60 to 86400/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// ---- the school form (the demo video's site): school.mjs, the school page, /submit
+
+const NOTES = [
+  "Name: Sam Rivera. Courses: Algebra II (A), Biology (B+).",
+  "Grade: 10th grade. Activities: violin in the school orchestra.",
+  "Awards: first place at the regional science fair.",
+];
+const readSnapshot = (texts = NOTES) => ({
+  phase: "approved",
+  grant: { id: "g-1", until: "2026-12-06T12:00:00Z" },
+  answers: [
+    { question: SCHOOL_QUESTIONS[0], texts, useUntil: null, isError: false },
+    { question: SCHOOL_QUESTIONS[1], texts, useUntil: null, isError: false },
+  ],
+  refused: [],
+  reads: 1,
+});
+
+test("school settings: SCHOOL_* map onto the site's own names (the site's win); unknown fields and times refused", () => {
+  const plain = siteSettings({});
+  assert.equal(plain.school, null, "no SCHOOL_*: the plain test site, as before");
+  assert.equal(plain.name, "Example Travel Helper");
+  const riverside = siteSettings({
+    SCHOOL_NAME: "Riverside STEM Academy",
+    SCHOOL_FIELDS: "name,grade,activities,awards",
+    SCHOOL_PURPOSE_TEXT: "Summer program application: your name, grade, activities and awards",
+    SCHOOL_EXPIRES: "7200",
+    SCHOOL_COLOR: "#1d3c78",
+  });
+  assert.equal(riverside.name, "Riverside STEM Academy");
+  assert.equal(riverside.expiresIn, 7200);
+  assert.deepEqual(riverside.school.fields, ["name", "grade", "activities", "awards"]);
+  assert.equal(riverside.school.color, "#1d3c78");
+  assert.match(riverside.purposeText, /Summer program application/);
+  const lincoln = siteSettings({ SCHOOL_NAME: "Lincoln High School", HCP_SITE_NAME: "Lincoln High School 1206-0930", HCP_SITE_EXPIRES_IN: "3600", SCHOOL_EXPIRES: "7200" });
+  assert.equal(lincoln.name, "Lincoln High School 1206-0930", "HCP_SITE_NAME wins over SCHOOL_NAME");
+  assert.equal(lincoln.expiresIn, 3600, "HCP_SITE_EXPIRES_IN wins over SCHOOL_EXPIRES");
+  assert.deepEqual(lincoln.school.fields, ["name", "grade", "courses"], "the default fields");
+  assert.equal(siteSettings({ SCHOOL_COLOR: "red;}body{display:none" }).school.color, "#0b3d2e", "only a hex colour reaches the style sheet");
+  assert.throws(() => siteSettings({ SCHOOL_FIELDS: "name,shoe size" }), /does not have: shoe size/);
+  assert.throws(() => siteSettings({ SCHOOL_EXPIRES: "30" }), /60 to 86400/);
+});
+
+test("school form: filled from the profile's notes, each field with the note it came from", () => {
+  const texts = readTexts(readSnapshot());
+  assert.deepEqual(texts, NOTES, "each text once, though both answers hold it");
+  const v = fill(texts, ["name", "grade", "courses", "activities", "awards"]);
+  assert.deepEqual(v.name, { value: "Sam Rivera", source: NOTES[0] });
+  assert.deepEqual(v.courses, { value: "Algebra II (A), Biology (B+)", source: NOTES[0] });
+  assert.deepEqual(v.grade, { value: "10th grade", source: NOTES[1] });
+  assert.deepEqual(v.activities, { value: "violin in the school orchestra", source: NOTES[1] });
+  assert.deepEqual(v.awards, { value: "first place at the regional science fair", source: NOTES[2] });
+  // Plain sentences, as an agent writes a note, fill what no labelled note did.
+  const plain = fill(["Maya is a 10th-grade student.", "I currently have grades as A in algebra and B in biology", "Plays violin.", "Interested in robotics and has won awards in it."], ["name", "grade", "courses", "activities", "awards"]);
+  assert.equal(plain.name.value, "Maya");
+  assert.equal(plain.grade.value, "10");
+  assert.equal(plain.courses.value, "Algebra (A), Biology (B)");
+  assert.equal(plain.awards.value, "Robotics awards");
+  assert.equal(plain.name.source, "Maya is a 10th-grade student.");
+  // Only the school's own fields; CONTROL: a sentence that only mentions awards is not an "Awards:" label.
+  assert.deepEqual(Object.keys(fill(NOTES, ["name", "grade"])).sort(), ["grade", "name"]);
+  assert.equal(fill(["Interested in robotics."], ["awards"]).awards, undefined);
+  const form = formOf(readSnapshot(), { fields: ["name", "grade", "activities", "awards"] });
+  assert.deepEqual(form.map((f) => [f.name, Boolean(f.value), Boolean(f.source)]), [
+    ["name", true, true],
+    ["grade", true, true],
+    ["activities", true, true],
+    ["awards", true, true],
+  ]);
+});
+
+test("school form: Submit is accepted when every field is filled while access lasts; refused otherwise", () => {
+  const school = { fields: ["name", "grade", "courses"] };
+  const now = () => new Date("2026-12-06T10:00:00Z");
+  const ok = submitForm(readSnapshot(), school, {}, now);
+  assert.equal(ok.accepted, true);
+  assert.deepEqual(ok.fields.map((f) => f.value), ["Sam Rivera", "10th grade", "Algebra II (A), Biology (B+)"]);
+  // A field typed over keeps the person's value, its source "typed".
+  const typed = submitForm(readSnapshot(), school, { name: "Samuel Rivera" }, now);
+  assert.deepEqual(typed.fields[0], { name: "name", label: "Student's full name", value: "Samuel Rivera", source: "typed", by: "typed" });
+  // CONTROLS: a field the profile does not fill, before any read, after the end.
+  const missing = submitForm(readSnapshot(["Grade: 10th grade."]), school, {}, now);
+  assert.equal(missing.accepted, false);
+  assert.match(missing.why, /Please fill in: Student's full name, Courses completed/);
+  assert.equal(submitForm({ phase: "waiting", answers: [] }, school).accepted, false);
+  assert.equal(submitForm({ ...readSnapshot(), phase: "ended" }, school).accepted, false);
+});
+
+test("school site: the form and its sources in /state.json, Submit through POST /submit, the page says what it is", async () => {
+  let snap = readSnapshot();
+  const visit = { start() {}, stop() {}, snapshot: () => snap };
+  const settings = siteSettings({ SCHOOL_NAME: "Riverside STEM Academy", SCHOOL_FIELDS: "name,grade,activities,awards" });
+  const site = createSite({ oneScan: true, name: settings.name, school: settings.school, makeSession: () => visit });
+  const call = async (method, url, body = "") => {
+    const res = { status: 0, text: "", writeHead(st) { this.status = st; }, end(b) { this.text = String(b ?? ""); } };
+    await site(Object.assign(Readable.from(body ? [body] : []), { method, url }), res);
+    return res;
+  };
+  // Idle: the school's page, "Fill with Keyring", and it says it is a test site with made-up data.
+  const idle = await call("GET", "/");
+  assert.match(idle.text, /Fill with Keyring/);
+  assert.match(idle.text, /Test site, not OAuth\.<\/b> Made-up data only/);
+  assert.equal(JSON.parse((await call("GET", "/state.json")).text).fields.every((f) => f.value === ""), true);
+  // Submit before a visit: refused.
+  await call("POST", "/submit");
+  assert.equal(JSON.parse((await call("GET", "/state.json")).text).submitted.accepted, false);
+  await call("POST", "/start", "how=one-scan");
+  const state = JSON.parse((await call("GET", "/state.json")).text);
+  assert.equal(state.submitted, null, "a new visit clears Submit");
+  assert.equal(state.site, "Riverside STEM Academy");
+  assert.deepEqual(state.fields.map((f) => f.name), ["name", "grade", "activities", "awards"]);
+  assert.ok(state.fields.every((f) => f.value && f.source));
+  const page = (await call("GET", "/")).text;
+  assert.match(page, /From your Keyring profile: “Awards: first place at the regional science fair\.”/);
+  assert.match(page, /Submit application/);
+  assert.equal((await call("POST", "/submit", "name=Sam+Rivera")).status, 303);
+  const sent = JSON.parse((await call("GET", "/state.json")).text).submitted;
+  assert.equal(sent.accepted, true);
+  assert.match((await call("GET", "/")).text, /Application received/);
+  // CONTROL: on the plain test site there is no form and /submit is not a route.
+  const plain = createSite({ makeSession: () => visit });
+  const res = { status: 0, text: "", writeHead(st) { this.status = st; }, end(b) { this.text = String(b ?? ""); } };
+  await plain(Object.assign(Readable.from([]), { method: "POST", url: "/submit" }), res);
+  assert.equal(res.status, 404);
+  snap = readSnapshot();
+});
+
+test("a school's visit asks the CLI for its purpose words and the site marker", () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  try {
+    const seen = [];
+    const capture = (_cmd, args) => {
+      seen.push(args);
+      return { stdin: { write() {} }, stdout: { setEncoding() {}, on() {} }, stderr: { setEncoding() {}, on() {} }, on() {}, kill() {} };
+    };
+    const s = createSession({ plugin: "p", mediatorDid: "did:example:m", label: "Riverside STEM Academy", home, spawn: capture, pollMs: 60000, expiresIn: 7200, purposeText: "Summer program application", fromSite: true });
+    s.start();
+    s.stop();
+    assert.deepEqual(seen[0].slice(-5), ["--expires-in", "7200", "--purpose-description", "Summer program application", "--from-site"]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+/** A one-scan visit whose CLI is `run`, in a home the test can read. */
+function recordedVisit(t, run) {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const s = createSession({
+    plugin: "vta-agent-memory",
+    mediatorDid: "did:example:test-mediator",
+    label: SITE_NAME,
+    home,
+    spawn: run,
+    pollMs: 20,
+  });
+  t.after(() => s.stop());
+  return { s, home, exit: () => JSON.parse(readFileSync(path.join(home, "hcp-connect.exit.json"), "utf8")) };
+}
+
+test("a visit keeps its CLI's stderr and exit record when the tool stops (run 1207-2117's lost Riverside stderr)", async (t) => {
+  // The tool stops at once with its own words, before any hcp event, as Riverside's did.
+  const { s, home, exit } = recordedVisit(t, (_cmd, _args, opts) =>
+    spawn(process.execPath, ["-e", "process.stderr.write('owner lock held elsewhere\\n'); process.exit(1)"], opts),
+  );
+  s.start();
+  await until(s, (x) => x.phase === "failed");
+  assert.equal(readFileSync(path.join(home, "hcp-connect.stderr"), "utf8"), "owner lock held elsewhere\n");
+  const e = exit();
+  assert.equal(e.code, 1);
+  assert.equal(e.granted, false);
+  assert.equal(e.failure.code, "stopped");
+  assert.deepEqual(e.argv.slice(0, 4), ["vta-agent-memory", "hcp", "connect", "--await-vta"]);
+  assert.ok(e.envNames.includes("HOME") && e.envNames.includes("VTI_SECURE_STORE"));
+  // CONTROL: the environment's names only, never a value: HOME's path and VTI_SECURE_STORE's "file" are absent.
+  const raw = readFileSync(path.join(home, "hcp-connect.exit.json"), "utf8");
+  assert.equal(raw.includes(home), false);
+  assert.equal(raw.includes('"file"'), false);
+});
+
+test("a visit the phone declined keeps its record as declined, not stopped", async (t) => {
+  const { s, exit } = recordedVisit(t, (_cmd, args, opts) =>
+    spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, FAKE_VTA_ANSWER: "no" } }),
+  );
+  s.start();
+  await until(s, (x) => x.phase === "failed");
+  const e = exit();
+  // CONTROL against the test above: exit 3 is said-no, which needs no capture.
+  assert.equal(e.code, EXIT_DECLINED);
+  assert.equal(e.failure.code, "declined");
 });

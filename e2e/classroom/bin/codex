@@ -1,0 +1,4 @@
+#!/bin/sh
+# The classroom leg's stand-in for `codex` (../fake-codex.mjs): put first on PATH, by absolute path, for the Tutor's
+# `vta-agent-memory daemon --provider codex` only (e2e/run-classroom.mjs CH7). Never installed anywhere.
+exec node "$(dirname "$0")/../fake-codex.mjs" "$@"
