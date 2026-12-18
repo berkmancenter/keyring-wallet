@@ -174,6 +174,23 @@ export async function adoptAgentIdentities(options: {
   return report
 }
 
+/**
+ * The agent's identity in `communityDid` that Bring back would take on, read the same way: one of its DIDs that a
+ * card from that community is about, the card holding up. Nothing is recorded. A join asks first, so it does not make
+ * a second identity in a community the agent already holds one in: the phone keeps one per community.
+ */
+export async function agentIdentityIn(options: {
+  communityDid: string
+  vtaDid: string
+  cards: AgentCard[]
+  listDids: () => Promise<VtaMintedDid[]>
+  check: (credential: Record<string, unknown>, issuer: string) => Promise<string | undefined>
+}): Promise<string | undefined> {
+  const { byCommunity } = cardsByCommunity(options.cards, await options.listDids(), options.vtaDid)
+  const list = byCommunity.get(options.communityDid) ?? []
+  return (await firstThatHolds(list, options.communityDid, options.check))?.did
+}
+
 type CommunityCard = { id: string; did: string; membership: boolean; from: string; credential: Record<string, unknown> }
 
 /**

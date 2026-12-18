@@ -7,6 +7,8 @@ export const VtiJoinIds = {
   openMyAgent: 'JoinOpenMyAgent',
   /** Waiting to know whether this phone holds an identity in the community, before saying either. */
   checkingAgent: 'JoinCheckingAgent',
+  /** The agent already holds an identity in this community: Bring back is offered instead of a new one. */
+  onAgent: 'JoinOnAgent',
   errorCard: 'JoinErrorCard',
   error: 'JoinError',
   errorDetailsToggle: 'JoinErrorDetailsToggle',

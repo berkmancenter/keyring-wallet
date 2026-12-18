@@ -1985,6 +1985,8 @@
     "MakeIdentityTitle": "Sua identidade para {{community}}",
     "MakeIdentityBody": "Seu agente cria uma nova identidade só para {{community}}. Você confirma com o rosto ou a digital.",
     "AsTitle": "Com qual perfil você entra?",
+    "OnAgentTitle": "Você já tem uma identidade para {{community}}",
+    "OnAgentBody": "Seu agente já guarda sua identidade e seu cartão de {{community}}. Traga-os de volta para este telefone abaixo, em vez de entrar de novo com uma nova identidade.",
     "AsBody": "Você recebe uma nova identidade feita só para {{community}}. Seu perfil preenche o nome dela, uma vez — nada mais fica ligado.",
     "AsBodyUnnamed": "Esta comunidade recebe uma nova identidade feita só para ela. Seu perfil preenche o nome dela, uma vez — nada mais fica vinculado.",
     "AsNoProfile": "Você ainda não tem um perfil — crie um abaixo, ou digite seu nome diante do verificador.",

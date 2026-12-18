@@ -17,6 +17,7 @@ import type { VtaMintedDid } from '../module/VtaClient'
 import { fetchAgentCards, forgetCardReads } from '../module/vtiCardVault'
 import {
   adoptAgentIdentities,
+  agentIdentityIn,
   keyIdsFromDocument,
   visibleContextsOf,
   type AdoptionKeyIds,
@@ -233,6 +234,21 @@ describe("taking on the agent's identities", () => {
       })
     ).rejects.toThrow('did not answer')
     expect(store.setPersona).not.toHaveBeenCalled()
+  })
+})
+
+// Asked before a join, so it does not make a second identity where the agent holds one: nothing is recorded.
+describe("the agent's identity in a community", () => {
+  const elsewhere = { ...membershipCard, id: 'urn:uuid:other-membership', issuer: OTHER_COMMUNITY }
+  it.each([
+    ['a card from it that holds up', membershipCard, holdsUp, PERSONA_DID],
+    ['a card from it that does not hold up', membershipCard, async () => 'revoked', undefined],
+    ["only another community's card", elsewhere, holdsUp, undefined],
+  ])('the agent holds %s', async (_, card, check, expected) => {
+    const vault = await vaultWith(card)
+    const cards = await fetchAgentCards(vault.task)
+    const listDids = async () => [ofPersona]
+    expect(await agentIdentityIn({ communityDid: COMMUNITY, vtaDid: VTA, cards, listDids, check })).toBe(expected)
   })
 })
 

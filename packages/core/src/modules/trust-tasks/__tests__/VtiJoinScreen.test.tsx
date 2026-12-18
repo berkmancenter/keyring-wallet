@@ -29,10 +29,13 @@ const mockEnsurePersona = jest.fn(async () => ({ did: 'did:webvh:QmPersona:p' })
 const mockReadJoinState = jest.fn(async (): Promise<unknown> => ({ kind: 'none' }))
 // Check again's ask for an approved request's card: nothing waits on a card unless a test says so.
 const mockAskForCard = jest.fn(async (): Promise<unknown> => ({ polled: false }))
+// The agent holds no identity in the community unless a test says so.
+const mockHeldOnAgent = jest.fn(async () => false)
 jest.mock('../module/vtiJoin', () => ({
   ensurePersonaFor: (...args: unknown[]) => mockEnsurePersona(...(args as [])),
   readJoinState: (...args: unknown[]) => mockReadJoinState(...(args as [])),
   askForCardIfOwed: (...args: unknown[]) => mockAskForCard(...(args as [])),
+  agentHoldsIdentityIn: (...args: unknown[]) => mockHeldOnAgent(...(args as [])),
 }))
 
 type Setter = { set(next: Record<string, unknown>): void }
@@ -82,6 +85,7 @@ describe('I want to join a community', () => {
     communityTarget.clear()
     communityJourneys.forget()
     mockEnsurePersona.mockClear()
+    mockHeldOnAgent.mockClear()
     // No network in tests: a community that cannot be read, unless a test says otherwise.
     jest.spyOn(vtiAgent, 'fetchManifest').mockRejectedValue(new Error('offline'))
     const mockUseAgent = useAgent as jest.Mock
@@ -331,6 +335,22 @@ describe('I want to join a community', () => {
     await act(async () => fireEvent.press(tree.getByTestId(testIdWithKey('JoinAsContinue'))))
     expect(mockEnsurePersona).toHaveBeenCalledWith(expect.objectContaining({ communityDid: linked }), { fresh: false })
   })
+
+  // An identity made with openvtc on the same agent: Join made a second one, which Bring back then could not keep.
+  it.each([true, false])(
+    'the agent holds an identity in the community (%s): Bring back offered, or one made',
+    async (held) => {
+      mockHeldOnAgent.mockResolvedValueOnce(held)
+      communityTarget.set({ communityDid: linked, name: 'Linked Lab' })
+      const tree = await renderJoin()
+      await act(async () => fireEvent.press(tree.getByTestId(testIdWithKey('JoinStart'))))
+      await act(async () => fireEvent.press(tree.getByTestId(testIdWithKey('JoinAsContinue'))))
+      expect(mockHeldOnAgent).toHaveBeenCalledWith(expect.objectContaining({ communityDid: linked }))
+      expect(mockEnsurePersona).toHaveBeenCalledTimes(held ? 0 : 1)
+      expect(tree.queryByTestId(testIdWithKey('JoinOnAgent')) !== null).toBe(held)
+      expect(tree.queryByTestId(testIdWithKey('AgentGetCardsButton')) !== null).toBe(held)
+    }
+  )
 
   it('Join as can create a profile in the real profile editor', async () => {
     const navigation = useNavigation() as unknown as { navigate: jest.Mock }

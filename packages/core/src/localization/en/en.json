@@ -2106,6 +2106,8 @@
     "MakeIdentityTitle": "Your identity for {{community}}",
     "MakeIdentityBody": "Your agent makes a new identity just for {{community}}. You confirm with your face or fingerprint.",
     "AsTitle": "Who are you joining as?",
+    "OnAgentTitle": "You already have an identity for {{community}}",
+    "OnAgentBody": "Your agent already keeps your identity and card for {{community}}. Bring them back to this phone below, rather than joining again with a new identity.",
     "AsBody": "You get a new identity made just for {{community}}. Your profile fills in its name, once — nothing else is linked.",
     "AsBodyUnnamed": "This community gets a new identity made just for it. Your profile fills in its name, once — nothing else is linked.",
     "AsNoProfile": "You don't have a profile yet — create one below, or type your name when you meet the vetter.",
