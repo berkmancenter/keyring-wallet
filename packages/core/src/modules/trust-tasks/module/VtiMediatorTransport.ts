@@ -56,7 +56,7 @@ import {
 } from '@credo-ts/core'
 import type { DidCommV2EncryptedMessage, DidCommV2KeyAgreementJwk, DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 import { DidCommMessageReceiver, DidCommV2EnvelopeService } from '@credo-ts/didcomm'
-import { tsp, TRUST_TASK_V2_ENVELOPE_TYPE } from '@bifold/trust-tasks'
+import { signDocumentProof, tsp, TRUST_TASK_V2_ENVELOPE_TYPE, wireTimestamp } from '@bifold/trust-tasks'
 
 import { didPrefix } from './didPrefix'
 import { isProblemReport, problemReportWords } from './problemReportWords'
@@ -184,6 +184,46 @@ interface DeliveryMessage {
 // Hermes has no `crypto.randomUUID` — react-native-get-random-values polyfills
 // `getRandomValues` and nothing else — so ids come from Credo's own helper.
 const uuid = () => `urn:uuid:${utils.uuid()}`
+
+/** The mediator's own management tasks (trust-tasks-rs `messaging/*`), as affinidi-messaging-mediator v0.53.0 serves them. */
+export const MEDIATOR_ACCOUNT_UPDATE = 'https://trusttasks.org/spec/messaging/account/update/0.1'
+/**
+ * The ask every task to the mediator carries, a top-level member the spec allows and the proof covers
+ * (affinidi-messaging-sdk `ERROR_FORMAT_MEMBER` = `ERROR_FORMAT_DOCUMENT`, which upstream's own clients send from
+ * 0.46.2): refuse this request with a `trust-task-error` document threaded to the envelope by `thid`, as an answer
+ * is. From v0.54.0 the mediator refuses a request that does not ask with a DIDComm problem-report instead, threaded
+ * by `pthid`; v0.52 and v0.53 (the mailbox's deployed version, deploy/keyring-messaging/mailbox) answer every refusal
+ * with the document and read the member as harmless (trust_task_error.rs at each tag). Upstream withdraws the ask in
+ * its first release after 2027-02-07 and sends the document to all; carrying it then changes nothing. The type is
+ * the literal, so no later key here can shadow one of the document's own.
+ */
+export const MEDIATOR_ASK_ERROR_FORMAT: Readonly<{ 'x-errorFormat': 'trust-task-error' }> = {
+  'x-errorFormat': 'trust-task-error',
+}
+
+/**
+ * The key the mediator holds an account under: the sha256 of its DID, in hex (upstream `did_identity::did_hash`).
+ * Every `messaging/account/*` task names the account by this key, not by the DID.
+ */
+export const mailboxAccountKey = (did: string): string => bytesToHex(sha256(utf8ToBytes(did)))
+
+/**
+ * The ACL a client sets on its own mediator account, as the reference client does on connect (vta-sdk `acl_setup`):
+ * direct and forwarded delivery both ways, and an access list read as a denylist, so any authenticated sender (a
+ * VTA's or a VTC's reply) is delivered. Anonymous receive and invite creation stay at the mediator's default.
+ */
+const OWN_INBOX_ACL = {
+  blocked: false,
+  local: true,
+  sendMessages: true,
+  receiveMessages: true,
+  sendForwarded: true,
+  receiveForwarded: true,
+  accessListMode: 'explicitDeny',
+} as const
+
+/** `<mediator DID> <client DID>` of every inbox opened, or being opened, while the app runs. */
+const openedInboxes = new Set<string>()
 
 /** What the mediator's DID document tells a client, resolved through Credo. */
 export interface VtiMediatorEndpoints {
@@ -408,6 +448,8 @@ export interface VtiClientIdentity {
   /** The DID's own key-agreement verification method id (the `skid` we sign with). */
   kid: string
   senderKey: Kms.PublicJwk<Kms.X25519PublicJwk>
+  /** The KMS id of a borrowed signing key (a persona's); without it the key is read from the DID's record. */
+  signingKmsKeyId?: string
 }
 
 /**
@@ -542,7 +584,8 @@ export async function vtiClientIdentityFromDid(agent: Agent, did: string): Promi
 export async function vtiClientIdentityFromPersona(
   agent: Agent,
   personaDid: string,
-  keyAgreementKmsKeyId: string
+  keyAgreementKmsKeyId: string,
+  signingKmsKeyId?: string
 ): Promise<VtiClientIdentity> {
   const doc = await resolveDidDocumentRetrying(agent, personaDid)
   const keyAgreementRef = doc.keyAgreement?.[0]
@@ -551,7 +594,7 @@ export async function vtiClientIdentityFromPersona(
   if (!vm) throw new Error(`${LOG_PREFIX} ${personaDid} has no keyAgreement verification method`)
   const senderKey = getPublicJwkFromVerificationMethod(vm) as Kms.PublicJwk<Kms.X25519PublicJwk>
   senderKey.keyId = keyAgreementKmsKeyId
-  return { did: personaDid, kid: vm.id, senderKey }
+  return { did: personaDid, kid: vm.id, senderKey, signingKmsKeyId }
 }
 
 /**
@@ -801,6 +844,44 @@ export class VtiMediatorSession {
       await this.startOnce()
     } finally {
       this.starting = false
+    }
+    void this.openOwnInbox()
+  }
+
+  /**
+   * Open this DID's own inbox at the mediator with a signed `messaging/account/update`. A mediator that gives new
+   * accounts a closed access list refuses every delivery to the DID until then, so no reply would ever arrive.
+   * Once per DID and mediator while the app runs, retried at the next start if it failed. Never awaited and never
+   * thrown: a start does not wait on it, and a failure is only said. Harmless where the inbox is already open: the
+   * mediator needs no self-change right to set a value the account already holds.
+   */
+  private async openOwnInbox(): Promise<void> {
+    const key = `${this.mediator.did} ${this.identity.did}`
+    if (openedInboxes.has(key)) return
+    openedInboxes.add(key)
+    try {
+      const document = await signDocumentProof(
+        this.agent,
+        {
+          id: uuid(),
+          type: MEDIATOR_ACCOUNT_UPDATE,
+          issuer: this.identity.did,
+          recipient: this.mediator.did,
+          issuedAt: wireTimestamp(),
+          ...MEDIATOR_ASK_ERROR_FORMAT,
+          payload: { did: mailboxAccountKey(this.identity.did), acl: OWN_INBOX_ACL },
+        },
+        this.identity.did,
+        { proofPurpose: 'authentication', kmsKeyId: this.identity.signingKmsKeyId }
+      )
+      const answer = (await this.ask(document)).body as { type?: unknown } | undefined
+      if (answer?.type !== `${MEDIATOR_ACCOUNT_UPDATE}#response`) throw new Error(`answered ${String(answer?.type)}`)
+      this.agent.config?.logger?.info?.(`${LOG_PREFIX} inbox open for ${didPrefix(this.identity.did)} on ${this.where}`)
+    } catch (error) {
+      openedInboxes.delete(key)
+      releaseWarn(
+        `${LOG_PREFIX} inbox not opened for ${didPrefix(this.identity.did)} on ${this.where}: ${(error as Error).message}`
+      )
     }
   }
 

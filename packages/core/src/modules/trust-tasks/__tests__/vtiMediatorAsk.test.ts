@@ -1,7 +1,17 @@
 import type { DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 import { createHash } from 'crypto'
 
-import { VtiMediatorSession, type VtiClientIdentity, type VtiMediatorEndpoints } from '../module/VtiMediatorTransport'
+import {
+  MEDIATOR_ACCOUNT_UPDATE,
+  VtiMediatorSession,
+  type VtiClientIdentity,
+  type VtiMediatorEndpoints,
+} from '../module/VtiMediatorTransport'
+
+jest.mock('@bifold/trust-tasks', () => ({
+  ...jest.requireActual('@bifold/trust-tasks'),
+  signDocumentProof: jest.fn(async (_agent: unknown, doc: Record<string, unknown>) => ({ ...doc, proof: {} })),
+}))
 
 // `VtiMediatorSession.ask`: a signed Trust Task to the mediator itself, answered by the frame threaded to it. The
 // mailbox uses it for its account at the mediator (walletMailbox.ts): measured against affinidi-messaging-mediator
@@ -27,9 +37,9 @@ const PROBLEM_REPORT = 'https://didcomm.org/report-problem/2.0/problem-report'
 const FORWARD = 'https://didcomm.org/routing/2.0/forward'
 const document = { id: 'urn:uuid:d-1', type: 'https://trusttasks.org/spec/messaging/account/update/0.1', payload: {} }
 
-function sessionAsking() {
+function sessionAsking(who: VtiClientIdentity = identity) {
   const onMessage = jest.fn()
-  const session = new VtiMediatorSession(agent, identity, mediator, { onMessage })
+  const session = new VtiMediatorSession(agent, who, mediator, { onMessage })
   const sent: DidCommV2PlaintextMessage[] = []
   session['send'] = jest.fn(async (plaintext: DidCommV2PlaintextMessage) => {
     sent.push(plaintext)
@@ -174,6 +184,67 @@ describe('asking the mediator', () => {
     })
     await expect(session.ask(document)).rejects.toThrow('socket is not open')
     expect(session['asks'].size).toBe(0)
+    await session.stop()
+  })
+})
+
+describe('opening its own inbox on start', () => {
+  const settle = () => new Promise((resolve) => setImmediate(resolve))
+  const started = async (did: string) => {
+    const asking = sessionAsking({ ...identity, did })
+    asking.session['startOnce'] = jest.fn(async () => undefined)
+    await asking.session.start()
+    await settle()
+    return asking
+  }
+
+  test('a new DID opens its inbox once: a signed account/update for its own account, not sent again on a reopen or a second session', async () => {
+    const did = 'did:key:z6Mk-new-key'
+    const { session, sent, frame } = await started(did)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      type: ENVELOPE,
+      from: did,
+      to: [mediator.did],
+      body: {
+        type: MEDIATOR_ACCOUNT_UPDATE,
+        issuer: did,
+        recipient: mediator.did,
+        proof: {},
+        payload: {
+          did: createHash('sha256').update(did).digest('hex'),
+          acl: { receiveMessages: true, receiveForwarded: true, accessListMode: 'explicitDeny' },
+        },
+      },
+    })
+    await frame({
+      type: ENVELOPE,
+      from: mediator.did,
+      thid: sent[0].id,
+      body: { type: `${MEDIATOR_ACCOUNT_UPDATE}#response` },
+    })
+    await session.start()
+    await settle()
+    expect(sent).toHaveLength(1)
+    const again = await started(did)
+    expect(again.sent).toHaveLength(0)
+    await session.stop()
+    await again.session.stop()
+  })
+
+  test('a refusal leaves start unharmed and is asked again at the next start', async () => {
+    const { session, sent, frame } = await started('did:peer:2.refused')
+    await frame({
+      type: ENVELOPE,
+      from: mediator.did,
+      thid: sent[0].id,
+      body: { type: 'https://trusttasks.org/spec/trust-task-error/0.5', payload: { code: 'selfChangeDenied' } },
+    })
+    await settle()
+    await session.start()
+    await settle()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toMatchObject({ body: { type: MEDIATOR_ACCOUNT_UPDATE } })
     await session.stop()
   })
 })
