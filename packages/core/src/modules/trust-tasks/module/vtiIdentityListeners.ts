@@ -507,7 +507,7 @@ export function defaultListenerFactory(agent: Agent, configuredMediatorDid: stri
     const mediatorDid = own ?? configuredMediatorDid
     if (!mediatorDid) throw new Error('no mediator: the identity names none and none is configured')
     const mediator = await resolveVtiMediator(agent, mediatorDid)
-    const identity = await vtiClientIdentityFromPersona(agent, persona.did, kaKmsKeyId)
+    const identity = await vtiClientIdentityFromPersona(agent, persona.did, kaKmsKeyId, persona.kmsKeyIds?.signing)
     const tspSession = persona.kmsKeyIds?.signing ? await tspSessionForPersona(agent, persona) : undefined
     const who = didPrefix(persona.did)
     // What a listener receives, said in the Release log as the shared session
