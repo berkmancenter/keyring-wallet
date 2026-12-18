@@ -30,13 +30,20 @@ import { testIdWithKey } from '../../../utils/testable'
 import { requestBiometricConfirmationWithUI } from '../../vrc/vrc-biometric'
 import { joinAsks, type JoinAsks, type JoinHolds } from '../module/joinManifest'
 import { GenericRecordsCommunityStore } from '../module/VtiCommunityStore'
-import { GenericRecordsIdentityStore } from '../module/VtiIdentityStore'
+import { GenericRecordsIdentityStore, type VtiPersona } from '../module/VtiIdentityStore'
 import { isUnsupportedJoinVersion, joinRequestRefusal, vtiAgent, type VtiManifest } from '../module/vtiAgent'
 import { communityTarget } from '../module/vtiCommunityLink'
 import { vtaAgent } from '../module/vtaAgent'
 import { VTI_JOIN_STATUS_LATE_EVENT } from '../module/communityChanged'
 import { joinKnown, readFailed, useCommunityJourney, type CommunityJourneyReaders } from '../module/communityJourney'
-import { askForCardIfOwed, ensurePersonaFor, joinCommunity, readJoinState, type CardAsk } from '../module/vtiJoin'
+import {
+  agentHoldsIdentityIn,
+  askForCardIfOwed,
+  ensurePersonaFor,
+  joinCommunity,
+  readJoinState,
+  type CardAsk,
+} from '../module/vtiJoin'
 import { cardAskKey } from './cardAskKey'
 import { joinSeed, keepJoinedProfile } from '../module/vtiJoinSeed'
 
@@ -47,6 +54,7 @@ import { plainError, type PlainError } from './plainError'
 import { claimWords, joinNeedWords } from './claimWords'
 import { DidDetails } from './DidDetails'
 import { DirectoryDisclosureCard } from './DirectoryDisclosureCard'
+import { GetCardsFromAgent } from './GetCardsFromAgent'
 import { JoinAs, useJoinAsChoice } from './JoinAs'
 import ApproverWaitNote from './ApproverWaitNote'
 import { readJoinHolds } from './joinHolds'
@@ -58,6 +66,7 @@ import type { HiddenVettingRefusal } from './hiddenVettingSeam'
 import { useAgentsHoldingIdentity } from './agentsHoldingIdentity'
 import { useCommunity } from './useCommunity'
 import { agentHomeScreen } from './agentHome'
+import { ownHoldings } from './VtaAgentHome'
 import { useVtaDid } from './VtaStatus'
 
 export { identityWord } from './communityName'
@@ -203,6 +212,9 @@ const VtiJoin: React.FC<VtiJoinProps> = ({ config }) => {
   const [checking, setChecking] = useState(false)
   // "Join again" was chosen: the next identity for this community is a new one.
   const [again, setAgain] = useState(false)
+  // The agent already holds an identity here that this phone does not: Bring back is offered, with the phone's
+  // identities of that agent, in place of making a second one.
+  const [heldOnAgent, setHeldOnAgent] = useState<VtiPersona[]>()
   // Which community's manifest has been read (or failed to be): until then a
   // missing name means "not known yet", not "none published".
   const [nameRead, setNameRead] = useState<string>()
@@ -264,6 +276,7 @@ const VtiJoin: React.FC<VtiJoinProps> = ({ config }) => {
   // (Its standing is the store's, per community: nothing to reset.)
   useEffect(() => {
     setAgain(false)
+    setHeldOnAgent(undefined)
     setChanged(false)
     setPlainRequest(false)
     setPrivateRefusal(undefined)
@@ -363,6 +376,19 @@ const VtiJoin: React.FC<VtiJoinProps> = ({ config }) => {
     if (!agent || !vtaDid || !communityDid) return
     setError(undefined)
     setErrorOpen(false)
+    const identityStore = new GenericRecordsIdentityStore(agent)
+    // An identity the agent already holds here (made with openvtc, or on another phone) is offered back, not made again.
+    if (!again) {
+      setBusy(true)
+      const onAgent = await agentHoldsIdentityIn({ agent, identityStore, vtaDid, communityDid })
+      setBusy(false)
+      if (onAgent) {
+        const all = await identityStore.listPersonas().catch((): VtiPersona[] => [])
+        setHeldOnAgent(ownHoldings(all, [], vtaDid).personas)
+        setStep('asks')
+        return
+      }
+    }
     const confirmed = await requestBiometricConfirmationWithUI(agent, name, 'join', {
       title: t('Join.ConfirmTitle'),
       description: t('Join.ConfirmBody', { community: name, interpolation: { escapeValue: false } }),
@@ -382,7 +408,7 @@ const VtiJoin: React.FC<VtiJoinProps> = ({ config }) => {
         await joinCommunity(
           {
             agent,
-            identityStore: new GenericRecordsIdentityStore(agent),
+            identityStore,
             communityStore: new GenericRecordsCommunityStore(agent),
             vtaDid,
             mediatorDid: config?.mediatorDid,
@@ -397,10 +423,7 @@ const VtiJoin: React.FC<VtiJoinProps> = ({ config }) => {
         setStep('asks')
         return
       }
-      await ensurePersonaFor(
-        { agent, identityStore: new GenericRecordsIdentityStore(agent), vtaDid, communityDid },
-        { fresh: again }
-      )
+      await ensurePersonaFor({ agent, identityStore, vtaDid, communityDid }, { fresh: again })
       // Making the identity is what makes this the phone's community.
       communityTarget.choose(communityDid)
       // Seed by copy: the chosen profile fills the identity's name in once.
@@ -1061,6 +1084,21 @@ const VtiJoin: React.FC<VtiJoinProps> = ({ config }) => {
 
   const tp = (key: string, values: Record<string, unknown> = {}) =>
     t(key, { community: name, ...values, interpolation: { escapeValue: false } }) as string
+  // Once the identity is back, where the person stands shows instead (below).
+  if (heldOnAgent && agent && current === 'asks' && !standingShown) {
+    body = (
+      <>
+        <View style={styles.card} testID={testIdWithKey(VtiJoinIds.onAgent)}>
+          <ThemedText variant="headingThree" accessibilityRole="header">
+            {tp('Join.OnAgentTitle')}
+          </ThemedText>
+          <ThemedText>{tp('Join.OnAgentBody')}</ThemedText>
+        </View>
+        <GetCardsFromAgent agent={agent} personas={heldOnAgent} vtaDid={vtaDid} />
+      </>
+    )
+    actions = null
+  }
   if (standingShown && communityDid && standing) {
     const waiting = standing.kind === 'sent' || standing.kind === 'pending'
     const withInvitation = waiting && standing.submission.withInvitation
