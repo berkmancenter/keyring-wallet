@@ -1,5 +1,7 @@
 import { DidCommMediatorPickupStrategy } from '@credo-ts/didcomm'
 
+import { createPickupBoost, PICKUP_ACTIVE_INTERVAL_MS } from './pickupBoost'
+import { forgetPickupBoostsStopped } from './pickupWindows'
 import {
   LIVE_CHECK_INTERVAL_MS,
   LIVE_CHECK_TIMEOUT_MS,
@@ -7,6 +9,7 @@ import {
   appRestartsPickupOnReturn,
   closeAgentSockets,
   createLivePickup,
+  forgetWalletReplacedForPickup,
   livePickupFor,
   setLivePickupEnabled,
   trackingWebSocketClass,
@@ -138,6 +141,64 @@ describe('createLivePickup', () => {
     await pickup.start()
     await jest.advanceTimersByTimeAsync(LIVE_CHECK_INTERVAL_MS)
     expect(messagePickup.pickupMessages).toHaveBeenCalledTimes(1)
+  })
+})
+
+// A status check already running when pickup is paused (a wallet import stops it, or the app goes to the background)
+// can still fail afterwards. Its restart must not start live pickup again.
+describe('createLivePickup: a check in flight when pickup is paused', () => {
+  const failingLater = () => {
+    let fail: (error: Error) => void = () => undefined
+    const made = makeAgent({ pickup: () => new Promise<void>((_resolve, reject) => (fail = reject)) })
+    return { ...made, fail: (message: string) => fail(new Error(message)) }
+  }
+
+  it('fails after the pause: nothing starts again', async () => {
+    const { agent, calls, fail } = failingLater()
+    const pickup = createLivePickup({ agent, logger, closeSockets: () => 0 })
+    await pickup.start()
+    expect(calls).toEqual(['stop', LIVE])
+    const running = pickup.check()
+    await Promise.resolve()
+    await pickup.pause()
+    fail('Timeout has occurred')
+    await expect(running).resolves.toBe(false)
+    // The start's stop and live start, the check's ask, the pause's stop: and no live start after it.
+    expect(calls).toEqual(['stop', LIVE, 'status', 'stop'])
+  })
+
+  it('a pause while the restart is between its stop and its live start: it stays stopped', async () => {
+    const { agent, calls, mediationRecipient } = makeAgent({
+      pickup: async () => {
+        throw new Error('Timeout has occurred')
+      },
+    })
+    const pickup = createLivePickup({ agent, logger, closeSockets: () => 0 })
+    await pickup.start()
+    // The restart's stop lets the pause in before the live start.
+    let pausing: Promise<void> | undefined
+    mediationRecipient.stopMessagePickup.mockImplementationOnce(async () => {
+      calls.push('stop')
+      pausing = pickup.pause()
+      await pausing
+    })
+    await pickup.check()
+    await pausing
+    expect(calls.filter((c) => c === LIVE)).toHaveLength(1)
+  })
+
+  it('CONTROL: with no pause, the same failed check starts live pickup again; and a new start clears the pause', async () => {
+    const { agent, calls, fail } = failingLater()
+    const pickup = createLivePickup({ agent, logger, closeSockets: () => 0 })
+    await pickup.start()
+    const running = pickup.check()
+    await Promise.resolve()
+    fail('Timeout has occurred')
+    await running
+    expect(calls).toEqual(['stop', LIVE, 'status', 'stop', LIVE])
+    await pickup.pause()
+    await pickup.start()
+    expect(calls.slice(-3)).toEqual(['stop', 'stop', LIVE])
   })
 })
 
@@ -295,5 +356,64 @@ describe('livePickupFor', () => {
     await jest.advanceTimersByTimeAsync(LIVE_CHECK_INTERVAL_MS)
     expect(first.messagePickup.pickupMessages).not.toHaveBeenCalled()
     jest.useRealTimers()
+  })
+})
+
+// A wallet import stops pickup before the agent is shut down: the 1 s windows (the app's own timers), then live or
+// polling pickup; and for the rest of this run of the app no return to the foreground restarts any of it.
+describe('appMessagePickupLifecycle: a wallet import', () => {
+  const restartOnReturn = jest.fn(async () => undefined)
+  beforeEach(() => {
+    restartOnReturn.mockClear()
+    forgetWalletReplacedForPickup()
+    forgetPickupBoostsStopped()
+    jest.useFakeTimers()
+  })
+  afterEach(() => {
+    forgetWalletReplacedForPickup()
+    forgetPickupBoostsStopped()
+    setLivePickupEnabled(false)
+    jest.useRealTimers()
+  })
+
+  it.each([
+    ['polling', false],
+    ['live', true],
+  ])('%s: the running 1 s window stops at once, then pickup stops', async (_mode, live) => {
+    setLivePickupEnabled(live)
+    const { agent, calls } = makeAgent()
+    const pickupOnce = jest.fn(async () => undefined)
+    const window = createPickupBoost({ pickupOnce })
+    window.boost()
+    await jest.advanceTimersByTimeAsync(PICKUP_ACTIVE_INTERVAL_MS)
+    expect(pickupOnce).toHaveBeenCalledTimes(1)
+    await appMessagePickupLifecycle(logger, restartOnReturn).onWalletReplace?.(agent)
+    expect(calls).toEqual(['stop'])
+    await jest.advanceTimersByTimeAsync(PICKUP_ACTIVE_INTERVAL_MS * 5)
+    expect(pickupOnce).toHaveBeenCalledTimes(1)
+    // A new window asked for afterwards opens nothing.
+    window.boost()
+    await jest.advanceTimersByTimeAsync(PICKUP_ACTIVE_INTERVAL_MS * 5)
+    expect(pickupOnce).toHaveBeenCalledTimes(1)
+  })
+
+  it('no return to the foreground restarts pickup afterwards, by either handler', async () => {
+    const { agent } = makeAgent()
+    const lifecycle = appMessagePickupLifecycle(logger, restartOnReturn)
+    await lifecycle.onWalletReplace?.(agent)
+    await lifecycle.onForeground(agent)
+    expect(restartOnReturn).not.toHaveBeenCalled()
+    expect(appRestartsPickupOnReturn('background', 'active')).toBe(false)
+  })
+
+  it('CONTROL: without an import, a return restarts pickup and a window ticks', async () => {
+    const { agent } = makeAgent()
+    await appMessagePickupLifecycle(logger, restartOnReturn).onForeground(agent)
+    expect(restartOnReturn).toHaveBeenCalledTimes(1)
+    expect(appRestartsPickupOnReturn('background', 'active')).toBe(true)
+    const pickupOnce = jest.fn(async () => undefined)
+    createPickupBoost({ pickupOnce }).boost()
+    await jest.advanceTimersByTimeAsync(PICKUP_ACTIVE_INTERVAL_MS)
+    expect(pickupOnce).toHaveBeenCalledTimes(1)
   })
 })

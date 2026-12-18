@@ -1,13 +1,14 @@
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native'
 import React from 'react'
 import { container } from 'tsyringe'
-import { Keyboard } from 'react-native'
+import { DeviceEventEmitter, Keyboard } from 'react-native'
 
+import { EventTypes } from '../../src/constants'
 import { ContainerProvider } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
 import { AuthContext } from '../../src/contexts/auth'
 import { StoreProvider, defaultState } from '../../src/contexts/store'
-import reducer from '../../src/contexts/reducers/store'
+import reducer, { DispatchAction } from '../../src/contexts/reducers/store'
 import PINEnter from '../../src/screens/PINEnter'
 import { testIdWithKey } from '../../src/utils/testable'
 import authContext from '../contexts/auth'
@@ -243,6 +244,61 @@ describe('PINEnter Screen', () => {
     await waitFor(() => expect(setAuthenticatedMock).toHaveBeenCalled())
     expect(mockAuthContext.checkWalletPIN).toHaveBeenNthCalledWith(1, '111111')
     expect(mockAuthContext.checkWalletPIN).toHaveBeenNthCalledWith(2, '123456')
+  })
+
+  test('the PIN could not be checked: a problem is shown, no attempt is counted, and the person can try again', async () => {
+    const setAuthenticatedMock = jest.fn()
+    const mockAuthContext = {
+      ...authContext,
+      checkWalletPIN: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('the store could not be read'))
+        .mockRejectedValueOnce(new Error('the store could not be read'))
+        .mockResolvedValueOnce(false),
+    }
+    const actions: string[] = []
+    const watching: typeof reducer = (state, action) => {
+      actions.push(action.type)
+      return reducer(state, action)
+    }
+    const problems: { code?: number }[] = []
+    const sub = DeviceEventEmitter.addListener(EventTypes.ERROR_ADDED, (error) => problems.push(error))
+    const main = new MainContainer(container.createChildContainer()).init()
+    const tree = render(
+      <ContainerProvider value={main}>
+        <StoreProvider initialState={{ ...defaultState }} reducer={watching}>
+          <AuthContext.Provider value={mockAuthContext}>
+            <PINEnter setAuthenticated={setAuthenticatedMock} />
+          </AuthContext.Provider>
+        </StoreProvider>
+      </ContainerProvider>
+    )
+    const enter = () => tree.getByTestId(testIdWithKey('Enter'))
+    try {
+      for (let i = 1; i <= 2; i++) {
+        await act(async () => {
+          // Typed the first time; the second time the button is pressed, which it can be again.
+          if (i === 1) fireEvent.changeText(tree.getByTestId(testIdWithKey('EnterPIN')), '123456')
+          else fireEvent.press(enter())
+        })
+        await waitFor(() => expect(problems).toHaveLength(i))
+        expect(problems[i - 1].code).toBe(1041)
+        // Not a wrong PIN: nothing is said about tries, the field is not emptied, no attempt is counted.
+        expect(tree.queryAllByText(/PINEnter\.IncorrectPIN/)).toHaveLength(0)
+        expect(tree.getByTestId(testIdWithKey('EnterPIN')).props.value).not.toBe('')
+        expect(actions).not.toContain(DispatchAction.ATTEMPT_UPDATED)
+        // The button can be pressed again.
+        await waitFor(() => expect(enter().props.accessibilityState?.disabled).toBe(false))
+      }
+      expect(setAuthenticatedMock).not.toHaveBeenCalled()
+      // CONTROL: a wrong PIN, on the same screen, is counted.
+      await act(async () => {
+        fireEvent.press(enter())
+      })
+      await waitFor(() => expect(actions).toContain(DispatchAction.ATTEMPT_UPDATED))
+    } finally {
+      sub.remove()
+    }
   })
 
   test('pin is submitted when pin input is filled', async () => {

@@ -240,6 +240,8 @@ const PINEnter: React.FC<PINEnterProps> = ({ setAuthenticated }) => {
           1041
         )
         DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+        // The PIN was not checked: the person can try again.
+        setContinueEnabled(true)
       }
     },
     [

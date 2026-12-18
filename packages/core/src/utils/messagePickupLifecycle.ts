@@ -16,6 +16,19 @@ export interface MessagePickupLifecycle {
   onBackground(agent: Agent): Promise<void>
   /** The app came back to the foreground and was not locked out. */
   onForeground(agent: Agent): Promise<void>
+  /**
+   * The wallet's store is about to be replaced (a wallet import): stop every pickup this app runs, and start none
+   * again for the rest of this run of the app, a return to the foreground included. The app is started again after
+   * an import. Optional: without it the import stops pickup as `onBackground` does.
+   */
+  onWalletReplace?(agent: Agent): Promise<void>
+}
+
+/** Set once the wallet's store is being replaced in this run of the app: no return to the foreground restarts pickup. */
+let walletReplaced = false
+/** For tests: a run of the app in which no wallet has been replaced. */
+export function forgetWalletReplaced(): void {
+  walletReplaced = false
 }
 
 export const defaultMessagePickupLifecycle: MessagePickupLifecycle = {
@@ -23,6 +36,8 @@ export const defaultMessagePickupLifecycle: MessagePickupLifecycle = {
     await agent.modules.didcomm.mediationRecipient.stopMessagePickup()
   },
   onForeground: async (agent) => {
+    // A wallet being replaced, or replaced, in this run of the app: pickup stays stopped until the app is started again.
+    if (walletReplaced) return
     // Stop before starting, and name the strategy explicitly. Both matter:
     // initiateMessagePickup SUBSCRIBES A NEW polling loop rather than
     // replacing the running one, so without the stop every foreground
@@ -36,5 +51,9 @@ export const defaultMessagePickupLifecycle: MessagePickupLifecycle = {
       undefined,
       DidCommMediatorPickupStrategy.PickUpV2
     )
+  },
+  onWalletReplace: async (agent) => {
+    walletReplaced = true
+    await agent.modules.didcomm.mediationRecipient.stopMessagePickup()
   },
 }

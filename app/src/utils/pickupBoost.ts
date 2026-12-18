@@ -2,6 +2,7 @@ import { Agent } from '@credo-ts/core'
 import { DidCommEventTypes, DidCommMessageProcessedEvent, DidCommMessageSentEvent } from '@credo-ts/didcomm'
 
 import { isLivePickupEnabled } from './livePickup'
+import { pickupWindowsStopped, windowStarted, windowStopped } from './pickupWindows'
 
 /**
  * How often the app asks its mediator for new messages while it is open.
@@ -53,6 +54,7 @@ export const createPickupBoost = ({
   const stop = () => {
     if (timer) clearInterval(timer)
     timer = undefined
+    windowStopped(stop)
   }
 
   const tick = async () => {
@@ -73,8 +75,10 @@ export const createPickupBoost = ({
 
   return {
     boost: () => {
+      if (pickupWindowsStopped()) return
       until = now() + PICKUP_ACTIVE_WINDOW_MS
       if (!timer) timer = setInterval(() => void tick(), PICKUP_ACTIVE_INTERVAL_MS)
+      windowStarted(stop)
     },
     stop,
   }
