@@ -1,3 +1,10 @@
+> [!WARNING]
+> # DEPRECATED
+> This repository is deprecated and will be archived. Please use one of these:
+>
+> - **[OpenVTC/openvti-keyring](https://github.com/OpenVTC/openvti-keyring)**: the official reference client of the Verifiable Trust Infrastructure (VTI) project.
+> - **[mickens-lab/keyring-wallet](https://github.com/mickens-lab/keyring-wallet)**: new work and development by the Applied Technology Lab.
+
 <p align="center">
   <img src="app/ios/Media.xcassets/AppIcon.appiconset/keyring_icon_black_1024.png" alt="Keyring" width="128" />
 </p>
