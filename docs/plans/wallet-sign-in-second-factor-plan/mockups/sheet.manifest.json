@@ -1,0 +1,19 @@
+{
+  "regenerate": "node --experimental-strip-types scripts/plans/mockup-kit/kit.ts sheet docs/plans/wallet-sign-in-second-factor-plan/mockups",
+  "layout": 1,
+  "tokens": "0e768796902f",
+  "columns": 3,
+  "width": 1968,
+  "height": 1752,
+  "sheet": {
+    "file": "sheet.png",
+    "sha256": "cc8cb62137d24046dc8a52d42eddef3d937687ab9220b101b88642eae84bad9a"
+  },
+  "svgs": {
+    "01-review-member.svg": "baadec4496d7fd74ec90474c7eca6c7986c4e6b073aca5c1d392a4da631373a3",
+    "02-review-admin.svg": "7cab211e4517f48cb71d70147c5f338855d761498f4f8262b3a1b516e330fe39",
+    "03-unknown-audience.svg": "e051624ef2b6cf0dea27c6368273ab0e382af8922d60e04a0377548927b08ad8",
+    "04-approver-request.svg": "0c486aa5db5d3af72ca3db91d9c62c3312be52a11e4bedcf8f62fa160f57db43",
+    "05-console-key.svg": "b751c9021e9e08dc6d4e2fe0706ef53898dfb304a3a981585d7983547cab20e8"
+  }
+}
