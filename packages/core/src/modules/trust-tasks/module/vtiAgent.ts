@@ -1775,7 +1775,12 @@ class VtiAgentController {
           throw new Error("vtiAgent: the persona is its agent's own DID; the phone never signs in as its agent")
         const kaKmsKeyId = options.persona.kmsKeyIds?.keyAgreement
         if (!kaKmsKeyId) throw new Error('vtiAgent: the persona has no borrowed key-agreement key')
-        identity = await vtiClientIdentityFromPersona(agent, options.persona.did, kaKmsKeyId)
+        identity = await vtiClientIdentityFromPersona(
+          agent,
+          options.persona.did,
+          kaKmsKeyId,
+          options.persona.kmsKeyIds?.signing
+        )
         // A persona without a borrowed signing key can still ride DIDComm; it
         // just cannot sign a TSP frame, and says so in the state.
         if (options.persona.kmsKeyIds?.signing) {

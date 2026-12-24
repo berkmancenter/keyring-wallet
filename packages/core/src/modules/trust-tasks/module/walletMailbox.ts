@@ -1,14 +1,15 @@
 import { type Agent, TypedArrayEncoder, utils } from '@credo-ts/core'
 import type { DidCommOutboundPackage, DidCommOutboundTransport, DidCommV2PlaintextMessage } from '@credo-ts/didcomm'
 import { DidCommMessageReceiver } from '@credo-ts/didcomm'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { signDocumentProof, wireTimestamp } from '@bifold/trust-tasks'
 
 import { didPrefix } from './didPrefix'
 import { releaseWarn } from './releaseLog'
 import {
   createPeerDidNamingUri,
+  mailboxAccountKey,
+  MEDIATOR_ACCOUNT_UPDATE,
+  MEDIATOR_ASK_ERROR_FORMAT,
   resolveVtiMediator,
   vtiClientIdentityFromDid,
   type VtiClientIdentity,
@@ -46,29 +47,9 @@ import {
 export const LOG_PREFIX = '[TrustTasks:WalletMailbox]'
 export const WALLET_MAILBOX_RECORD_TYPE = 'keyring:walletMailbox'
 const FORWARD = 'https://didcomm.org/routing/2.0/forward'
-/** The mediator's own management tasks (trust-tasks-rs `messaging/*`), as affinidi-messaging-mediator v0.53.0 serves them. */
-export const MEDIATOR_ACCOUNT_UPDATE = 'https://trusttasks.org/spec/messaging/account/update/0.1'
+export { MEDIATOR_ACCOUNT_UPDATE, MEDIATOR_ASK_ERROR_FORMAT, mailboxAccountKey }
 export const MEDIATOR_WAKE_SET = 'https://trusttasks.org/spec/messaging/wake/set/0.1'
 export const MEDIATOR_WAKE_REQUEST = 'https://trusttasks.org/spec/messaging/wake/request/0.1'
-/**
- * The ask every task to the mediator carries, a top-level member the spec allows and the proof covers
- * (affinidi-messaging-sdk `ERROR_FORMAT_MEMBER` = `ERROR_FORMAT_DOCUMENT`, which upstream's own clients send from
- * 0.46.2): refuse this request with a `trust-task-error` document threaded to the envelope by `thid`, as an answer
- * is. From v0.54.0 the mediator refuses a request that does not ask with a DIDComm problem-report instead, threaded
- * by `pthid`; v0.52 and v0.53 (the mailbox's deployed version, deploy/keyring-messaging/mailbox) answer every refusal
- * with the document and read the member as harmless (trust_task_error.rs at each tag). Upstream withdraws the ask in
- * its first release after 2027-02-07 and sends the document to all; carrying it then changes nothing. The type is
- * the literal, so no later key here can shadow one of the document's own.
- */
-export const MEDIATOR_ASK_ERROR_FORMAT: Readonly<{ 'x-errorFormat': 'trust-task-error' }> = {
-  'x-errorFormat': 'trust-task-error',
-}
-
-/**
- * The key the mediator holds an account under: the sha256 of its DID, in hex (upstream `did_identity::did_hash`).
- * Every `messaging/account/*` task names the account by this key, not by the DID.
- */
-export const mailboxAccountKey = (did: string): string => bytesToHex(sha256(utf8ToBytes(did)))
 
 /** A push gateway's handle for this phone, as `messaging/wake/set` carries it. */
 export interface MailboxWakeHandle {
