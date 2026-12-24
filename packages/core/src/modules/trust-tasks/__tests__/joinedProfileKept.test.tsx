@@ -28,6 +28,7 @@ jest.mock('../module/vtiJoin', () => ({
   ensurePersonaFor: (...args: unknown[]) => mockEnsurePersona(...(args as [])),
   readJoinState: (...args: unknown[]) => mockReadJoinState(...(args as [])),
   joinCommunity: (...args: unknown[]) => mockJoinCommunity(...(args as [])),
+  agentHoldsIdentityIn: async () => false,
 }))
 // What the reader makes of the manifest, and what the phone holds: given by each test.
 const mockJoinAsks = jest.fn()

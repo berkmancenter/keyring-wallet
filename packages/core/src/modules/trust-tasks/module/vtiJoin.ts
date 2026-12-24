@@ -29,8 +29,10 @@ import {
 } from './VtiCommunityStore'
 import { GenericRecordsIdentityStore, type VtiIdentityStore, type VtiPersona } from './VtiIdentityStore'
 import { canSignAs, personaForCommunity, VtiKeysNotHeld, VtiNoIdentity } from './sharedIdentity'
+import { agentIdentityIn } from './vtiAdoptIdentities'
 import { selfRemoveRefusal, vtiAgent, VtiSentNoAnswer, type JoinRequestStatus, type VtiVerdict } from './vtiAgent'
 import { cardStandingOf, recordCardRevocation } from './vtiCardStanding'
+import { cardsOnPhone, fetchAgentCards, type VaultTask } from './vtiCardVault'
 import { checkDeliveredCard, deliveredCardCheck, VtiCardStatusUnreadable } from './vtiDeliveredCheck'
 import { reciprocateIfOwed } from './vtiReciprocate'
 import { receiveIssue, roleNameOf, VTI_CARD_REFUSED_EVENT } from './vtiInbox'
@@ -89,6 +91,34 @@ export async function ensurePersonaFor(
   // client that waits for it, and a second socket for the same DID would not.
   const client = vtaAgent.client(deps.agent, deps.vtaDid, deps.identityStore)
   return client.ensurePersona({ communityDid: deps.communityDid })
+}
+
+/**
+ * Whether the agent already holds an identity in the community that this phone does not, one made with openvtc or on
+ * another phone (vtiAdoptIdentities). Join offers to bring it back rather than make a second one, which Bring back
+ * could then not keep beside it. An agent that cannot be asked counts as holding none: the join goes on as before.
+ */
+export async function agentHoldsIdentityIn(
+  deps: Pick<VtiJoinDeps, 'agent' | 'identityStore' | 'vtaDid' | 'communityDid'>
+): Promise<boolean> {
+  const { agent, vtaDid, communityDid } = deps
+  try {
+    if (await deps.identityStore.getPersona(communityDid, vtaDid)) return false
+    await vtaAgent.connect(agent, vtaDid)
+    const client = vtaAgent.client(agent, vtaDid, deps.identityStore)
+    const task: VaultTask = <T>(type: string, payload: Record<string, unknown>) => client.task<T>(type, payload)
+    const onPhone = await cardsOnPhone(new GenericRecordsCommunityStore(agent))
+    const did = await agentIdentityIn({
+      communityDid,
+      vtaDid,
+      cards: await fetchAgentCards(task, undefined, onPhone),
+      listDids: () => client.listDids(),
+      check: (credential, issuer) => checkDeliveredCard(agent, credential, issuer),
+    })
+    return Boolean(did)
+  } catch {
+    return false
+  }
 }
 
 export async function joinCommunity(

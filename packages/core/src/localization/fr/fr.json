@@ -2072,6 +2072,8 @@
     "MakeIdentityTitle": "Votre identité pour {{community}}",
     "MakeIdentityBody": "Votre agent crée une nouvelle identité pour {{community}} seulement. Vous confirmez avec votre visage ou votre empreinte.",
     "AsTitle": "Sous quel profil rejoignez-vous ?",
+    "OnAgentTitle": "Vous avez déjà une identité pour {{community}}",
+    "OnAgentBody": "Votre agent garde déjà votre identité et votre carte pour {{community}}. Ramenez-les sur ce téléphone ci-dessous, plutôt que de rejoindre à nouveau avec une nouvelle identité.",
     "AsBody": "Vous recevez une nouvelle identité créée pour {{community}} seulement. Votre profil en remplit le nom, une fois — rien d’autre n’est lié.",
     "AsBodyUnnamed": "Cette communauté reçoit une nouvelle identité créée rien que pour elle. Votre profil en remplit le nom, une seule fois — rien d'autre n'est lié.",
     "AsNoProfile": "Vous n'avez pas encore de profil — créez-en un ci-dessous, ou saisissez votre nom devant le vérificateur.",
